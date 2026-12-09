@@ -1267,3 +1267,34 @@ html[lang="en"] .waitlist-leader-head{grid-template-columns:minmax(0,1fr) 96px 5
 .waitlist-stats h2{min-height:22px}
 .waitlist-stats .waitlist-rank-value{font-size:40px}
 .referral-cycle{display:inline-flex;align-items:center;justify-content:center;min-width:48px;padding:3px 8px;border-radius:999px;background:#e6f3ff;color:#0076d6;font-size:12px;font-weight:800}
+
+/* RePay shared design tokens */
+:root{
+  --brand:#008CFF;
+  --brand-pressed:#0076D9;
+  --surface:#FFFFFF;
+  --surface-soft:#F6F7F7;
+  --text:#2E323A;
+  --text-muted:#747B8B;
+  --border-soft:#E8ECF1;
+  --success:#00E0BA;
+  --danger:#FF0060;
+  --warning:#FFE372;
+  --radius-card:24px;
+  --radius-action:24px;
+}
+button:focus-visible,a:focus-visible,#transaction-note:focus{
+  outline:3px solid color-mix(in srgb,var(--brand) 38%,transparent);
+  outline-offset:3px;
+}
+.person,.amount-card,.balance-card,.transaction-card,.waitlist-card,.saved-bank-card{
+  border-radius:var(--radius-card);
+}
+#login-next,.home-actions button:not(#withdraw-button),.profile-save,#bank-save,.avatar-done,.waitlist-username button,.return-button{
+  border-radius:var(--radius-action);
+  transition:background-color .16s ease,box-shadow .16s ease,transform .16s ease;
+}
+#login-next:hover,.home-actions button:not(#withdraw-button):hover,.profile-save:hover,#bank-save:hover,.avatar-done:hover,.waitlist-username button:hover{
+  background-color:var(--brand-pressed);
+  box-shadow:0 4px 12px #008CFF2B;
+}
