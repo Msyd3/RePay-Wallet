@@ -75,7 +75,7 @@ function validate(data) {
 }
 async function loadSavedAvatars(current) {
   try {
-    const endpoint = new URL('https://repay-control-api.onrender.com/api/wallet/avatars');
+    const endpoint = new URL('https://repaycontrol-trlhqd.tarout.app/api/wallet/avatars');
     endpoint.searchParams.set('id', current.id);
     const response = await fetch(endpoint, { credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(7000) });
     if (!response.ok || transaction !== current) return;
