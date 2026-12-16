@@ -1,6 +1,6 @@
 "use strict";
 const notifyDemoOpened = async ({ transactionId }) => {
-  const endpoint = new URL(`api/transfer-reviews/${encodeURIComponent(RePay.safeId(transactionId))}/opened`, "https://repay-poc.onrender.com/");
+  const endpoint = new URL(`api/transfer-reviews/${encodeURIComponent(RePay.safeId(transactionId))}/opened`, "https://repay-whatsapp-gateway-xtnyng.tarout.app/");
   const response = await fetch(endpoint, { method: "POST", credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error("Unable to notify");
 };
@@ -9,8 +9,8 @@ const forcePaid = true;
 window.REPAY_CONFIG = Object.freeze({
   demo: false,
   forcePaid,
-  transactionApiOrigin: "https://repay-poc.onrender.com",
-  transactionEndpoint: "https://repay-poc.onrender.com/api/transfer-reviews/",
+  transactionApiOrigin: "https://repay-whatsapp-gateway-xtnyng.tarout.app",
+  transactionEndpoint: "https://repay-whatsapp-gateway-xtnyng.tarout.app/api/transfer-reviews/",
   onRequestOtp: data => RePay.api("/api/auth/otp/request", { method: "POST", data }),
   onVerifyOtp: data => RePay.api("/api/auth/otp/verify", { method: "POST", data }),
   onResendOtp: data => RePay.api("/api/auth/otp/resend", { method: "POST", data }),
