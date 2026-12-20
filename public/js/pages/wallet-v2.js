@@ -2,14 +2,16 @@
 (() => {
 const root=document.getElementById("wallet"), overlay=document.getElementById("overlay");
 const params=new URLSearchParams(location.search);
-if ((location.pathname==="/" || location.pathname==="/index.html") && params.has("id")) {
-  location.replace("/summary/"+location.search+location.hash); return;
+const reviewId=value=>/^[a-f0-9]{32}$/.test(value||"")?value:null;
+const legacyId=location.pathname.match(/^\/approval\/([a-f0-9]{32})\/?$/)?.[1]||reviewId(params.get("id"));
+if((location.pathname==="/" || location.pathname==="/index.html" || location.pathname.startsWith("/approval/") || location.pathname==="/approval") && legacyId){
+  location.replace("/summary/?id="+legacyId); return;
 }
 const readLocale=()=>{try{return localStorage.getItem("repay-wallet-language")==="en"?"en":"ar"}catch{return "ar"}};
 let lang=readLocale(), preview=params.get("preview")==="1", profile=null, apiReady=false, loading=!preview, modal=null, lastFocus=null, cards=[{brand:"Visa",last4:"4242"}], demoName="", demoEmail="", avatarId="", challenge=null, approvalDecision=null;
 const t=(ar,en)=>lang==="ar"?ar:en;
 const routes=["profile","cards","transactions","add-card","approval","login","otp"];
-const page=()=>{const p=location.pathname.replace(/^\/|\/$/g,"").replace(/\.html$/,"");return routes.includes(p)?p:"profile"};
+const page=()=>{const p=location.pathname.replace(/^\/|\/$/g,"").replace(/\.html$/,"");if(p==="cards/add")return "add-card";if(/^approval\/[a-f0-9]{32}$/.test(p))return "approval";if(/^transactions\/[a-f0-9]{32}$/.test(p))return "transactions";return routes.includes(p)?p:"profile"};
 function el(tag, cls="", value=""){const x=document.createElement(tag);if(cls)x.className=cls;if(value)x.textContent=value;return x}
 function append(parent,...children){for(const child of children)if(child)parent.append(child);return parent}
 function btn(label,fn,cls=""){const b=el("button",cls,label);b.type="button";b.addEventListener("click",fn);return b}
@@ -19,7 +21,7 @@ const title=(label)=>el("h1","",label), muted=(label)=>el("p","muted",label), sp
 function note(label){return el("p","notice",label)}
 function toast(label){document.querySelector(".toast")?.remove();const n=el("div","toast",label);n.setAttribute("role","status");document.body.append(n);setTimeout(()=>n.remove(),3500)}
 function applyLanguage(){document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";try{localStorage.setItem("repay-wallet-language",lang)}catch{}}
-function go(p,replace=false){closeSheet(false);const url=(p==="profile"?"/":"/"+p+"/")+(preview?"?preview=1":"");history[replace?"replaceState":"pushState"]({}, "",url);render();window.scrollTo(0,0)}
+function go(p,replace=false){closeSheet(false);const url=(p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/")+(preview?"?preview=1":"");history[replace?"replaceState":"pushState"]({}, "",url);render();window.scrollTo(0,0)}
 function group(...rows){return append(el("section","group"),...rows)}
 function row(label,value,action){const content=action?btn("",action,"row"):el("div","row");const val=el("div","value");if(value)append(val,el("span","",value));if(action)append(val,el("span","chevron",t("‹","›")));return append(content,el("strong","",label),val)}
 function avatar(id="",small=false){return /^remoji-(0[1-9]|10)$/.test(id)?image("/assets/avatars/"+id+"-still.svg","avatar",t("الصورة الشخصية","Avatar")):el("span","avatar avatar-default")}

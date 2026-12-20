@@ -23,7 +23,7 @@ for (const name of await readdir(output)) {
 }
 const cleanRoutes = [
   ['summary', 'summary.html'], ['login', 'index.html'], ['otp', 'index.html'],
-  ['home', 'index.html'], ['profile', 'index.html'], ['cards', 'index.html'], ['transactions', 'index.html'], ['add-card', 'index.html'], ['approval', 'index.html'], ['success', 'success.html'],
+  ['home', 'index.html'], ['profile', 'index.html'], ['cards', 'index.html'], ['transactions', 'index.html'], ['add-card', 'index.html'], ['cards/add', 'index.html'], ['approval', 'index.html'], ['success', 'success.html'],
   ['failure', 'failure.html'], ['expired', 'expired.html']
 ];
 for (const [route, page] of cleanRoutes) {

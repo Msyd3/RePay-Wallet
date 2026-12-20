@@ -11,7 +11,7 @@ for (const file of all.filter(f => f.endsWith('.js'))) {
 }
 const appRoutes = new Map([
   ['/', 'index.html'], ['/summary/', 'summary.html'], ['/login/', 'index.html'], ['/otp/', 'index.html'],
-  ['/home/', 'index.html'], ['/profile/', 'index.html'], ['/cards/', 'index.html'], ['/transactions/', 'index.html'], ['/add-card/', 'index.html'], ['/approval/', 'index.html'], ['/waitlist/', 'waitlist/index.html'], ['/success/', 'success.html'], ['/failure/', 'failure.html']
+  ['/home/', 'index.html'], ['/profile/', 'index.html'], ['/cards/', 'index.html'], ['/transactions/', 'index.html'], ['/add-card/', 'index.html'], ['/cards/add/', 'index.html'], ['/approval/', 'index.html'], ['/waitlist/', 'waitlist/index.html'], ['/success/', 'success.html'], ['/failure/', 'failure.html']
 ]);
 for (const file of all.filter(f => f.endsWith('.html'))) {
   const html = await readFile(file, 'utf8');
@@ -20,7 +20,7 @@ for (const file of all.filter(f => f.endsWith('.html'))) {
   for (const match of html.matchAll(/(?:src|href)="([^"#?]+)(?:[?#][^"]*)?"/g)) {
     if (/^https?:/.test(match[1])) continue;
     if (match[1].startsWith('/')) {
-      const target = appRoutes.get(match[1]);
+      const target = appRoutes.get(match[1]) || (/^\/(?:js|css|assets)\//.test(match[1]) ? match[1].slice(1) : null);
       assert.ok(target && all.some(f => resolve(f) === resolve('public', target)), `Unknown app route ${match[1]} in ${file}`);
       continue;
     }
