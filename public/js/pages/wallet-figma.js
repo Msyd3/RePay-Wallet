@@ -79,6 +79,8 @@
     if(area.childNodes.length)(f.classList.contains("fig-auth")||screen===2||screen===8?(q(f,"Content")||f):f).append(area);
   }
   function project(root,screen,lang,preview,approved){
+    // Responsive native views handle dynamic profile values, cards and card details.
+    if(["profile","cards","card-detail"].includes(screen)){root.classList.remove("fig-shell");return}
     const index={login:0,otp:1,"add-card":2,approval:3,profile:4,cards:8,transactions:9}[screen];
     // Unverified wallet services and legacy transfers keep their existing safe state screens.
     const canProject=preview||screen==="login"||screen==="otp"||screen==="profile"&&!!root.querySelector(".actions .text-danger")||screen==="cards"&&!!root.querySelector(".card-record")||screen==="add-card"&&!!root.querySelector(".test-card-picker");
@@ -149,3 +151,4 @@
   }
   window.RePayPixel={frame,project,projectSheet};
 })();
+
