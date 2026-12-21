@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 const source=await readFile('public/js/pages/wallet-v2.js','utf8');
 
 // Minimal DOM surface to exercise the native settings controller without a browser.
-function runtime(locale='en',initial='/'){
+function runtime(locale='en',initial='/',{preview=true,api}={}){
   const document={activeElement:null};
   const nodes=new Set();
   class Element{
@@ -34,17 +34,21 @@ function runtime(locale='en',initial='/'){
   const root=new Element('main'),overlay=new Element('div'),body=new Element('body');
   body.append(root,overlay);
   document.createElement=t=>new Element(t);document.getElementById=id=>id==='wallet'?root:overlay;document.documentElement=new Element('html');document.body=body;document.querySelector=s=>body.querySelector(s);document.addEventListener=()=>{};
-  const location={pathname:initial,search:'?preview=1',get href(){return 'https://wallet.example'+this.pathname+this.search}};
+  const location={pathname:initial,search:preview?'?preview=1':'',get href(){return 'https://wallet.example'+this.pathname+this.search}};
   const listeners={},stack=[{state:{},url:location.href}];let i=0;
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
-  const context={document,location,history,URLSearchParams,localStorage:{getItem:()=>locale,setItem(){}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout(){},console};
+  const storage=new Map();
+  const context={document,location,history,URLSearchParams,localStorage:{getItem:()=>locale,setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout(){},console};
   vm.createContext(context);vm.runInContext(source,context);
-  return {root,overlay,history,document};
+  return {root,overlay,history,document,location,storage};
 }
 for(const lang of ['ar','en']){
   test(lang+' profile avatar preview and save',()=>{
     const {root,overlay}=runtime(lang);
+    assert.equal(root.querySelector('.profile-header').querySelector('h1'),null);
+    assert.equal(root.querySelector('.profile-header').querySelector('.profile-name'),null);
+    assert.ok(root.querySelector('.settings-row').textContent.includes(lang==='ar'?'الاسم':'Name'));
     root.querySelector('.identity').click();
     const selected=overlay.querySelectorAll('.avatar-option')[5];selected.click();
     assert.match(overlay.querySelector('.avatar-preview').children[0].src,/remoji-06/);
@@ -55,6 +59,9 @@ for(const lang of ['ar','en']){
   });
   test(lang+' detail switches, back, confirm and remove card',()=>{
     const {root,overlay,history}=runtime(lang,'/cards/');
+    const cardText=root.querySelector('.card-list-copy');
+    assert.equal(cardText.children[0].textContent,'Visa');
+    assert.equal(cardText.children[1].textContent,'•••• 4242');
     root.querySelector('.card-list-row').click();
     assert.equal(root.querySelectorAll('[role="switch"]').length,2);
     assert.equal(root.querySelectorAll('[role="switch"]')[0].getAttribute('aria-checked'),'true');
@@ -72,3 +79,47 @@ for(const lang of ['ar','en']){
     assert.ok(root.querySelector('.empty'));
   });
 }
+
+const settled=()=>new Promise(resolve=>setImmediate(resolve));
+for(const lang of ['ar','en']){
+  test(lang+' verification preview uses a sample masked number',()=>{
+    const {root}=runtime(lang,'/otp/');
+    assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••78/);
+  });
+  test(lang+' verification shows only masked digits after a confirmed request',async()=>{
+    const sent=[];
+    const api=async(path,options)=>{
+      if(path==='/api/session')return {csrfToken:'test'};
+      if(path==='/api/profile')throw Error('Not signed in');
+      if(path==='/api/auth/otp/request'){sent.push(options.data.phone);return {status:'sent',challengeId:'test-challenge'};}
+      if(path==='/api/auth/otp/resend')return {status:'sent',challengeId:'resent-challenge'};
+      throw Error('Unexpected API');
+    };
+    const {root,location,storage}=runtime(lang,'/login/',{preview:false,api});
+    await settled();
+    root.querySelector('input').value=lang==='ar'?'٠٥١٢٣٤٥٦٧٨':'0512345678';
+    root.querySelector('.primary').click();
+    await settled();
+    assert.equal(sent[0],'+966512345678');
+    assert.equal(location.pathname,'/otp/');
+    assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••78/);
+    assert.doesNotMatch(root.textContent,/0512345678|966512345678/);
+    assert.doesNotMatch(location.href,/0512345678|966512345678|test-challenge/);
+    assert.deepEqual([...storage.keys()],['repay-wallet-language']);
+    root.querySelector('.link-button').click();await settled();
+    assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••78/);
+    root.querySelector('.back').click();
+    assert.equal(location.pathname,'/login/');
+    root.querySelector('input').value='0555555559';
+    root.querySelector('.primary').click();await settled();
+    assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••59/);
+  });
+}
+test('an unconfirmed OTP response cannot claim it was requested',async()=>{
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');return {status:'failed',challengeId:'not-confirmed'};};
+  const {root,location}=runtime('en','/login/',{preview:false,api});await settled();
+  root.querySelector('input').value='0512345678';
+  root.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/login/');
+  assert.equal(root.querySelector('.primary').disabled,false);
+});
