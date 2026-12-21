@@ -114,7 +114,7 @@
     if(index===8){
       const list=q(f,"Cards list");if(list){list.classList.add("fig-card-list");list.replaceChildren(...old.querySelectorAll(".card-record,.empty"));}
     }
-    if(index===9){for(const x of qa(f,"Agent transaction")){x.removeAttribute("role");x.removeAttribute("tabindex");x.classList.add("fig-readonly-transaction");const a=q(x,"Amount · SAR symbol");if(a)a.classList.add("fig-debit")}}
+    if(index===9){for(const x of qa(f,"Agent transaction")){x.removeAttribute("role");x.removeAttribute("tabindex");x.classList.add("fig-readonly-transaction");const a=q(x,"Amount · SAR symbol");if(a){a.classList.add("fig-debit");for(const symbol of a.querySelectorAll("img"))symbol.src="/assets/sar-ink.svg";}}}
     extra(f,old,preview,index,lang);
     root.replaceChildren(f);
   }

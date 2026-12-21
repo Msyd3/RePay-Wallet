@@ -40,8 +40,8 @@
 .fig-page .card-record small{font-family:"Tajarib Typeface:Medium"}
 .fig-page .card-record .text-danger{font-family:"Tajarib Typeface:Medium"}
 .fig-page .fig-readonly-transaction{cursor:default!important}
-.fig-page .fig-debit,.fig-page .fig-debit p{color:#ff3b30!important}
-.fig-page .fig-debit img{filter:brightness(0) saturate(100%) invert(35%) sepia(91%) saturate(2678%) hue-rotate(337deg) brightness(104%) contrast(106%)}
+.fig-page .fig-debit,.fig-page .fig-debit p{color:#1d1d1f!important}
+.fig-page .fig-debit img{filter:none}
 .fig-page.fig-auth{display:flex!important;flex-direction:column;justify-content:center;align-items:center;min-height:100dvh!important;height:auto!important;padding:24px;gap:12px}
 .fig-page.fig-auth>[data-name="Content"]{margin:0 auto!important;width:min(480px,100%)!important;flex:none}
 .fig-page.fig-auth.fig-mobile>div,.fig-page.fig-auth.fig-mobile>a{max-width:100%;flex-shrink:0}
