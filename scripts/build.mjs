@@ -12,12 +12,28 @@ if (demo) {
   const fixture = await readFile('tests/fixtures/demo.json', 'utf8');
   await writeFile(`${output}/js/config.js`, config.replace('demo: false', 'demo: true') + `\nwindow.REPAY_CONFIG = Object.freeze({ ...window.REPAY_CONFIG, onPay: null, onCancel: null, onRequestOtp: null, onResendOtp: null, onVerifyOtp: null, onLogout: null, onSaveProfile: null, onLoadBankAccount: null, onSaveBankAccount: null, onDeleteBankAccount: null });\nwindow.REPAY_DEMO = ${fixture};\n`);
 }
+// Older cached wallet controllers still request the legacy SVG names.
+// Serve the exact approved PNG artwork at those paths too (no external SVG resources).
+for (let i = 1; i <= 10; i++) {
+  const id = `remoji-${String(i).padStart(2, '0')}`;
+  const png = await readFile(`${output}/assets/avatars/${id}.png`);
+  const artwork = png.toString('base64');
+  const alias = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512"><image width="512" height="512" xlink:href="data:image/png;base64,${artwork}"/></svg>\n`;
+  for (const suffix of ['.svg', '-still.svg'])
+    await writeFile(`${output}/assets/avatars/${id}${suffix}`, alias);
+}
 for (const name of await readdir(output)) {
   if (!name.endsWith('.html')) continue;
   let html = await readFile(`${output}/${name}`, 'utf8');
   for (const match of html.matchAll(/(?:src|href)="((?:js|css)\/[^"?]+)"/g)) {
-    const hash = createHash('sha256').update(await readFile(`${output}/${match[1]}`)).digest('hex').slice(0,12);
-    html = html.replaceAll(`"${match[1]}"`, `"${match[1]}?v=${hash}"`);
+    const contents = await readFile(`${output}/${match[1]}`);
+    const hash = createHash('sha256').update(contents).digest('hex').slice(0,12);
+    // Switch to a new stable pathname so older CDN/browser cache entries
+    // cannot be reused, even if a cache ignores query strings. Retain both
+    // paths on future deploys; hash query strings still version each update.
+    const versioned = match[1].replace(/(\.[^.]+)$/, '.current$1');
+    await writeFile(`${output}/${versioned}`, contents);
+    html = html.replaceAll(`"${match[1]}"`, `"${versioned}?v=${hash}"`);
   }
   await writeFile(`${output}/${name}`, html);
 }
@@ -33,3 +49,4 @@ for (const [route, page] of cleanRoutes) {
 }
 for (const oldPage of ['login.html', 'otp.html', 'home.html', 'profile.html', 'summary.html']) await cp(resolve(output, 'index.html'), resolve(output, oldPage));
 console.log(`Built ${demo ? 'demo' : 'production'} frontend in ${output}`);
+
