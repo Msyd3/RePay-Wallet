@@ -51,10 +51,10 @@ for(const lang of ['ar','en']){
     assert.ok(root.querySelector('.settings-row').textContent.includes(lang==='ar'?'الاسم':'Name'));
     root.querySelector('.identity').click();
     const selected=overlay.querySelectorAll('.avatar-option')[5];selected.click();
-    assert.match(overlay.querySelector('.avatar-preview').children[0].src,/remoji-06/);
+    assert.equal(overlay.querySelector('.avatar-preview').children[0].src,'/assets/avatars/remoji-06.png');
     assert.equal(selected.getAttribute('aria-pressed'),'true');
     overlay.querySelector('.primary').click();
-    assert.match(root.querySelector('.identity').children[0].src,/remoji-06/);
+    assert.equal(root.querySelector('.identity').children[0].src,'/assets/avatars/remoji-06.png');
     assert.ok(root.querySelector('.account-delete'));
   });
   test(lang+' detail switches, back, confirm and remove card',()=>{
@@ -122,4 +122,31 @@ test('an unconfirmed OTP response cannot claim it was requested',async()=>{
   root.querySelector('.primary').click();await settled();
   assert.equal(location.pathname,'/login/');
   assert.equal(root.querySelector('.primary').disabled,false);
+});
+
+test('all ten approved avatars are local transparent 512px PNG assets',async()=>{
+  for(let i=1;i<=10;i++){
+    const id='remoji-'+String(i).padStart(2,'0');
+    const png=await readFile('public/assets/avatars/'+id+'.png');
+    assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+    assert.equal(png.readUInt32BE(16),512);
+    assert.equal(png.readUInt32BE(20),512);
+    assert.equal(png[25],6); // RGBA
+  }
+});
+for(const lang of ['ar','en'])test(lang+' transactions use the RePay ink currency symbol',()=>{
+  const {root}=runtime(lang,'/transactions/');
+  const amounts=root.querySelectorAll('.txn .amount');
+  assert.equal(amounts.length,2);
+  for(const amount of amounts)assert.equal(amount.children[0].src,'/assets/sar-ink.svg');
+});
+test('transaction currency ink is the brand black in both layouts',async()=>{
+  const svg=await readFile('public/assets/sar-ink.svg','utf8');
+  assert.match(svg,/fill: #1d1d1f;/);
+  const css=await readFile('public/css/wallet-v2.css','utf8');
+  const figCss=await readFile('public/css/wallet-figma.css','utf8');
+  const fig=await readFile('public/js/pages/wallet-figma.js','utf8');
+  assert.match(css,/\.txn \.amount\{color:#1d1d1f\}/);
+  assert.match(figCss,/\.fig-debit p\{color:#1d1d1f!important\}/);
+  assert.match(fig,/symbol\.src="\/assets\/sar-ink\.svg"/);
 });
