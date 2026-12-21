@@ -5,7 +5,7 @@ const notifyDemoOpened = async ({ transactionId }) => {
   if (!response.ok) throw new Error("Unable to notify");
 };
 // Temporary pilot setting. Set to false when server-confirmed payment status is restored.
-const forcePaid = true;
+const forcePaid = false;
 window.REPAY_CONFIG = Object.freeze({
   demo: false,
   forcePaid,
@@ -21,7 +21,7 @@ window.REPAY_CONFIG = Object.freeze({
   onSaveProfile: data => RePay.api("/api/profile", { method: "PATCH", data }),
   onDemoOpened: notifyDemoOpened,
   // The pilot confirms visually without calling a live payment provider.
-  onPay: forcePaid ? async () => ({ status: "paid" }) : null,
+  onPay: null,
   onCancel: ({ transactionId }) => RePay.api(`/api/transactions/${RePay.safeId(transactionId)}/cancel`, { method: "POST" })
 });
 

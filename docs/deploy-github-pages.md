@@ -1,24 +1,4 @@
-# GitHub Pages and Render deployment
+# GitHub Pages + Tarout deployment
+Keep the existing GitHub Actions Pages deployment and custom domain wallet.repay.sa. Do not change DNS or set up Render. Frontend code contains only the public HTTPS API hostname, no service credentials. Backend is RePay-POC on Tarout with the existing shared PostgreSQL directory and OTP delivery through WhatsApp.
 
-## Frontend on GitHub Pages
-
-1. Merge the GitHub Pages deployment workflow to `main`.
-2. In the repository, open **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**.
-3. After the `Deploy wallet to GitHub Pages` workflow completes, open **Settings → Pages → Custom domain**, enter `wallet.repay.sa`, and save.
-4. At the DNS provider that manages `repay.sa` (for example Cloudflare or the domain registrar), create:
-   - Type: `CNAME`
-   - Name/Host: `wallet`
-   - Target: `msyd3.github.io`
-   - TTL: Auto/default
-5. Remove only a conflicting record for the `wallet` host. Keep unrelated records, including the root `repay.sa` and WhatsApp service records.
-6. Return to **Settings → Pages**, wait for DNS verification, then enable **Enforce HTTPS**.
-
-GitHub Pages does not host DNS records. The CNAME record must be added at the provider whose nameservers manage `repay.sa`. Do not point `wallet` to a Render host if the frontend is being published by GitHub Pages.
-
-The build creates clean page URLs: `/summary/`, `/login/`, `/otp/`, `/home/`, `/profile/`, `/success/`, and `/failure/`.
-
-## Wallet API on Render
-
-GitHub Pages serves static frontend files only. The Wallet repository documents API routes such as `/api/auth/otp/request`, `/api/profile`, `/api/wallet`, and `/api/transactions/{id}`, but does not contain a server implementing them. The existing WhatsApp webhook service is not a compatible wallet API.
-
-For a secure production connection, deploy or identify a separate wallet API service on Render, add a custom domain such as `api.repay.sa` to that service, and create a DNS CNAME for `api` pointing to the exact Render hostname shown in that service's settings. Configure the backend to allow requests from `https://wallet.repay.sa`, including credentialed CORS and secure session cookies. Then configure the frontend's API base URL to `https://api.repay.sa` and ensure the backend implements the documented routes. Never put the Meta access token or other server credentials in the frontend.
+The restricted identity pilot pins all API calls to https://repay-whatsapp-gateway-xtnyng.tarout.app. It uses exact origin CORS without cookies, CSRF for mutations, and 15-minute opaque session tokens held only in memory. A refresh or closed tab requires a fresh login; a stable first-party session/BFF is a future production upgrade. Existing /summary?id= links now require authenticated account ownership and record a demo acknowledgement only, never a charge. Payment, vault, verified email, account deletion, and settlement stay disabled. Test the registered user's OTP through an active WhatsApp conversation before release.

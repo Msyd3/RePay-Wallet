@@ -22,7 +22,7 @@ for (const name of await readdir(output)) {
   await writeFile(`${output}/${name}`, html);
 }
 const cleanRoutes = [
-  ['summary', 'summary.html'], ['login', 'index.html'], ['otp', 'index.html'],
+  ['summary', 'index.html'], ['login', 'index.html'], ['otp', 'index.html'],
   ['home', 'index.html'], ['profile', 'index.html'], ['cards', 'index.html'], ['transactions', 'index.html'], ['add-card', 'index.html'], ['cards/add', 'index.html'], ['approval', 'index.html'], ['success', 'success.html'],
   ['failure', 'failure.html'], ['expired', 'expired.html']
 ];
@@ -31,5 +31,5 @@ for (const [route, page] of cleanRoutes) {
   await mkdir(routeDir, { recursive: true });
   await cp(resolve(output, page), resolve(routeDir, 'index.html'));
 }
-for (const oldPage of ['login.html', 'otp.html', 'home.html', 'profile.html']) await cp(resolve(output, 'index.html'), resolve(output, oldPage));
+for (const oldPage of ['login.html', 'otp.html', 'home.html', 'profile.html', 'summary.html']) await cp(resolve(output, 'index.html'), resolve(output, oldPage));
 console.log(`Built ${demo ? 'demo' : 'production'} frontend in ${output}`);
