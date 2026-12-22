@@ -13,9 +13,13 @@ if(pendingTransfer && (location.pathname==="/" || location.pathname==="/index.ht
 const readLocale=()=>{try{return localStorage.getItem("repay-wallet-language")==="en"?"en":"ar"}catch{return "ar"}};
 let transferReview=null,transferError=false,transferLoading=false;
 let lang=readLocale(), preview=internalDemo&&!pendingTransfer&&params.get("preview")==="1", profile=null, apiReady=false, loading=!preview, modal=null, lastFocus=null, cards=[{id:"visa",brand:"Visa",last4:"4242"}], savedCards=null, cardLoading=false, cardLoadError=false, demoName="", demoEmail="", avatarId="", challenge=null, maskedOtpPhone=null, approvalDecision=null;
+// The exact version must match the approved PDF pair and the server.
+const legalVersion = null;
+const legalFiles={privacy:"/legal/privacy.pdf",terms:"/legal/terms.pdf"};
+let signupData=null,authOrigin="login",authBusy=false;
 let previewPrimaryId="visa", previewAgentCards=new Set(), cardBackend="legacy", cardSaving=false;
 const t=(ar,en)=>lang==="ar"?ar:en;
-const routes=["profile","cards","transactions","add-card","approval","login","otp"];
+const routes=["profile","cards","transactions","add-card","approval","login","register","otp"];
 const page=()=>{const p=location.pathname.replace(/^\/|\/$/g,"").replace(/\.html$/,"");if(p==="cards/add")return "add-card";if(p==="cards"&&history.state?.cardDetailId)return "card-detail";if(p==="summary")return "approval";if(/^approval\/[a-f0-9]{32}$/.test(p))return "approval";if(/^transactions\/[a-f0-9]{32}$/.test(p))return "transactions";return routes.includes(p)?p:"profile"};
 function el(tag, cls="", value=""){const x=document.createElement(tag);if(cls)x.className=cls;if(value)x.textContent=value;return x}
 function append(parent,...children){for(const child of children)if(child)parent.append(child);return parent}
@@ -26,7 +30,7 @@ const title=(label)=>el("h1","",label), muted=(label)=>el("p","muted",label), sp
 function note(label){return el("p","notice",label)}
 function toast(label){document.querySelector(".toast")?.remove();const n=el("div","toast",label);n.setAttribute("role","status");document.body.append(n);setTimeout(()=>n.remove(),3500)}
 function applyLanguage(){document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";try{localStorage.setItem("repay-wallet-language",lang)}catch{}}
-function go(p,replace=false){closeSheet(false);if(p==="login"){challenge=null;maskedOtpPhone=null;}const path=p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/";const query=preview?"?preview=1":pendingTransfer&&["login","otp","approval"].includes(p)?"?id="+pendingTransfer:"";history[replace?"replaceState":"pushState"]({}, "",path+query);render();window.scrollTo(0,0)}
+function go(p,replace=false){closeSheet(false);if(p==="login"||p==="register"){challenge=null;maskedOtpPhone=null;signupData=null;authOrigin=p;}const path=p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/";const query=preview?"?preview=1":pendingTransfer&&["login","register","otp","approval"].includes(p)?"?id="+pendingTransfer:"";history[replace?"replaceState":"pushState"]({}, "",path+query);render();window.scrollTo(0,0)}
 function group(...rows){return append(el("section","group"),...rows)}
 function row(label,value,action){const content=action?btn("",action,"row"):el("div","row");const val=el("div","value");if(value)append(val,el("span","",value));return append(content,el("strong","",label),val)}
 function avatar(id="",small=false){return /^remoji-(0[1-9]|10)$/.test(id)?image("/assets/avatars/"+id+".png","avatar",t("الصورة الشخصية","Avatar")):el("span","avatar avatar-default")}
@@ -71,7 +75,16 @@ function chooseAvatar(){
 }
 function editName(){if(!available()){go("login");return}const f=field(t("الاسم","Name"),t("اسم تجريبي","Example name"),"text",preview?demoName:profile.fullName||"");f.i.maxLength=80;sheet(t("تعديل الاسم","Edit name"),t("حدّث اسم العرض","Update your display name"),[f.l,primary(t("حفظ","Save"),async()=>{const value=f.i.value.trim();if(value.length<2){toast(t("أدخل اسمًا صالحًا","Enter a valid name"));return}if(preview){demoName=value;closeSheet();render();return}try{profile=await RePay.api("/api/profile",{method:"PATCH",data:{fullName:value}});closeSheet();render()}catch{toast(t("تعذر حفظ الاسم","Could not save name"))}}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])}
 function editEmail(){if(!available()){go("login");return}const f=field(t("البريد الإلكتروني","Email"),"name@example.com","email",preview?demoEmail:profile.email||"");if(!preview)f.i.readOnly=true;sheet(t("تعديل البريد الإلكتروني","Edit email"),t("تحقق من بريدك الجديد قبل الحفظ","Verify your new email before saving"),[f.l,primary(t("متابعة","Continue"),()=>{if(!preview){noService();return}if(!f.i.value.endsWith("@example.com")){toast(t("استخدم بريدًا تجريبيًا ينتهي بـ example.com","Use an example.com test email"));return}demoEmail=f.i.value;closeSheet();render()}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])}
-function legal(type){sheet(type==="privacy"?t("سياسة الخصوصية","Privacy policy"):t("الشروط والأحكام","Terms & conditions"),t("سيتم إتاحة النص المعتمد قبل الإطلاق.","The approved policy will be available before launch."),[secondary(t("إغلاق","Close"),()=>closeSheet())])}
+function legalLink(type){
+  const a=el("a","legal-link",type==="privacy"?t("سياسة الخصوصية","Privacy policy"):t("الشروط والأحكام","Terms and conditions"));
+  if(legalVersion){a.href=legalFiles[type];a.target="_blank";a.rel="noopener noreferrer";}
+  else{a.setAttribute("aria-disabled","true");}
+  return a;
+}
+function legal(type){
+  const heading=type==="privacy"?t("سياسة الخصوصية","Privacy policy"):t("الشروط والأحكام","Terms & conditions");
+  sheet(heading,legalVersion?"":t("سيتم إتاحة النص المعتمد قبل التسجيل.","The approved document will be available before registration."),[legalVersion?legalLink(type):null,secondary(t("إغلاق","Close"),()=>closeSheet())],{native:true})
+}
 function settingsRow(label,value,action,icon){
   const r=row(label,value,action);r.classList.add("settings-row");
   const labelBox=append(el("div","settings-label"),el("span","settings-icon icon-"+icon),r.querySelector("strong"));
@@ -197,12 +210,114 @@ function otpDescription(){
   if(phone)return t("تم طلب إرسال رمز تحقق إلى الرقم ","Verification code requested for ")+"\u2066"+phone+"\u2069";
   return t("أدخل رمز التحقق المرسل إلى رقم جوالك.","Enter the verification code for your mobile number.");
 }
-function login(){root.append(nav(),append(el("div","auth-heading"),image(assets+"b9233c54be36e33e.png","logo"),title(t("التسجيل","Sign up")),muted(t("أدخل رقم جوالك للمتابعة","Enter your mobile number to continue"))));const f=field(t("رقم الجوال","Mobile number"),"05X XXX XXXX","tel");f.i.inputMode="numeric";f.i.maxLength=16;f.i.dir="ltr";f.i.setAttribute("aria-label",t("رقم الجوال","Mobile number"));f.i.readOnly=!apiReady||preview;const wrap=append(el("div","phone-field"),f.i);root.append(wrap);const send=primary(t("متابعة","Continue"),async()=>{const raw=RePay.digits(f.i.value).replace(/[\s-]/g,"");const val=raw.replace(/^\+?966/,"").replace(/^0/,"");if(!/^5\d{8}$/.test(val)){toast(t("أدخل رقم جوال سعودي صالح","Enter a valid Saudi mobile number"));return}send.disabled=true;challenge=null;maskedOtpPhone=null;try{const result=await RePay.api("/api/auth/otp/request",{method:"POST",data:{phone:"+966"+val}});if(result.status!=="sent")throw Error("Unconfirmed challenge");challenge=RePay.safeId(result.challengeId);maskedOtpPhone="05"+"•".repeat(6)+val.slice(-2);go("otp")}catch{toast(t("تعذر إرسال رمز التحقق","Unable to send verification code"));send.disabled=false}});send.disabled=!apiReady||preview;root.append(send);if(loading)root.append(note(t("جارٍ التحقق من الاتصال…","Checking connection…")));else if(!apiReady||preview){root.append(note(t("تسجيل الدخول غير متاح حاليًا.","Sign-in is currently unavailable.")));if(internalDemo)root.append(btn(t("تجربة رمز التحقق","Preview verification"),()=>{if(!internalDemo||pendingTransfer){noService();return}preview=true;go("otp")},"link-button"))}}
-function otp(){root.append(nav("login"),append(el("div","auth-heading"),image(assets+"b9233c54be36e33e.png","logo"),title(t("رمز التحقق","Verification code")),muted(otpDescription())));const f=field(t("رمز التحقق","Verification code"),"000000","text");f.i.classList.add("otp");f.i.inputMode="numeric";f.i.maxLength=6;f.i.readOnly=preview||!challenge;f.i.value=preview?"000000":"";root.append(f.l,btn(t("إعادة إرسال الرمز","Resend code"),async()=>{if(preview){toast(t("هذا رمز تجريبي فقط","Sample code only"));return}if(!challenge)return;try{const r=await RePay.api("/api/auth/otp/resend",{method:"POST",data:{challengeId:challenge}});if(r.status!=="sent")throw Error("Unconfirmed challenge");challenge=RePay.safeId(r.challengeId);toast(t("تم طلب إرسال الرمز","Code requested"))}catch{noService()}},"link-button"));const verify=primary(t("تحقق","Verify"),async()=>{if(preview){go("profile");return}const code=RePay.digits(f.i.value);if(!challenge||!/^\d{6}$/.test(code)){toast(t("أدخل الرمز الصحيح","Enter the correct code"));return}try{const r=await RePay.api("/api/auth/otp/verify",{method:"POST",data:{challengeId:challenge,code}});if(r.status!=="verified")throw Error();profile=await RePay.api("/api/profile");challenge=null;maskedOtpPhone=null;savedCards=null;cardLoadError=false;go(profile.registrationRequired?"profile":pendingTransfer?"approval":"profile")}catch{toast(t("تعذر التحقق من الرمز","Unable to verify code"))}});verify.disabled=!preview&&!challenge;root.append(verify)}
-function completeRegistration(){root.classList.remove("fig-shell");root.classList.add("registration-form");root.append(append(el("div","auth-heading"),image(assets+"b9233c54be36e33e.png","logo"),title(t("اسمك الثنائي","Your full name")),muted(t("أكمل تسجيل حسابك في ري باي","Complete your RePay account"))));const f=field(t("الاسم الثنائي","Full name"),t("الاسم الأول والأخير","First and last name"));f.i.maxLength=80;f.i.autocomplete="name";const submit=primary(t("متابعة","Continue"),async()=>{submit.disabled=true;try{profile=await RePay.api("/api/auth/register",{method:"POST",data:{fullName:f.i.value.trim()}});if(profile.registrationRequired)throw Error();go(pendingTransfer?"approval":"profile",true)}catch{toast(t("أدخل اسمك الثنائي الصحيح","Enter your valid full name"));submit.disabled=false}});root.append(f.l,submit)}
-function render(){applyLanguage();root.replaceChildren();root.classList.remove("registration-form");root.dataset.screen=page();if(profile?.registrationRequired){completeRegistration();return}if(!preview&&!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,"add-card":addCard,approval,login,otp};screens[page()]();window.RePayPixel?.project(root,page(),lang,preview,approvalDecision)}
+function normalizedName(value){
+  const name=String(value??"").trim().replace(/\s+/gu," ");
+  const words=name.split(" ");
+  return name.length<=80&&words.length===2&&words.every(w=>/^\p{L}[\p{L}\p{M}]*$/u.test(w)&&[...w].filter(x=>/\p{L}/u.test(x)).length>=3)?name:null;
+}
+function numericField(f,max){
+  const normalize=()=>{f.i.value=RePay.digits(f.i.value).replace(/[^0-9]/g,"").slice(0,max)};
+  f.i.inputMode="numeric";f.i.maxLength=max;f.i.dir="ltr";f.i.addEventListener("input",normalize);return normalize;
+}
+function authHeading(heading,description){
+  return append(el("div","auth-heading"),image(assets+"b9233c54be36e33e.png","logo","RePay"),title(heading),description?muted(description):null);
+}
+function loadingLogo(){
+  const box=append(el("div","repay-loading"),image(assets+"b9233c54be36e33e.png","loading-logo",""));
+  box.setAttribute("role","status");box.setAttribute("aria-label",t("جارٍ التحميل","Loading"));return box;
+}
+function beginAuthBusy(){
+  if(authBusy)return null;
+  authBusy=true;
+  const indicator=append(el("div","auth-loading-overlay"),loadingLogo());
+  document.body.append(indicator);root.setAttribute("aria-busy","true");
+  return ()=>{authBusy=false;indicator.remove();root.setAttribute("aria-busy","false")};
+}
+function signupConsent(){
+  const consent=el("input","consent-checkbox");consent.type="checkbox";consent.checked=false;consent.required=true;consent.disabled=!legalVersion;consent.setAttribute("aria-label",t("أوافق على سياسة الخصوصية والشروط والأحكام","I accept the privacy policy and terms and conditions"));
+  const copy=append(el("label","consent-copy"),el("span","",t("أوافق على ","I agree to the ")),legalLink("privacy"),el("span","",t(" و"," and ")),legalLink("terms"));
+  consent.id="wallet-consent";copy.setAttribute("for","wallet-consent");
+  const row=append(el("div","consent-row"),consent,copy);
+  return {row,consent};
+}
+function authForm(signup=false,verified=false){
+  root.classList.add("auth-native");
+  root.append(authHeading(signup?t("إنشاء حساب جديد","Create an account"):t("تسجيل الدخول","Sign in"),signup?t("أنشئ حسابك في ري باي","Create your RePay account"):t("أدخل رقم جوالك للمتابعة","Enter your mobile number to continue")));
+  let name=null,consent=null;
+  if(signup){name=field(t("الاسم الثنائي","Full name"),t("الاسم الأول والأخير","First and last name"),"text",signupData?.fullName||"");name.i.autocomplete="name";name.i.maxLength=80;root.append(name.l)}
+  const phone=field(t("رقم الجوال","Mobile number"),"05XXXXXXXX","tel",verified?(profile?.phone||maskedOtpPhone||""):"");
+  phone.i.setAttribute("aria-label",t("رقم الجوال","Mobile number"));phone.i.autocomplete="tel-national";
+  phone.i.readOnly=verified||!apiReady||preview;
+  if(!verified)numericField(phone,10);else phone.i.dir="ltr";
+  root.append(phone.l);
+  if(signup){const c=signupConsent();consent=c.consent;root.append(c.row);if(!legalVersion)root.append(note(t("إنشاء الحساب متاح بعد نشر سياسة الخصوصية والشروط المعتمدة.","Registration becomes available when the approved privacy policy and terms are published.")))}
+  const send=primary(t("متابعة","Continue"),async()=>{
+    if(authBusy)return;
+    const fullName=signup?normalizedName(name.i.value):null;
+    if(signup&&!fullName){toast(t("أدخل اسمًا ثنائيًا، كل اسم ثلاثة حروف على الأقل.","Enter two names, each at least three letters."));return}
+    if(signup&&(!legalVersion||!consent.checked)){toast(t("وافق على سياسة الخصوصية والشروط والأحكام للمتابعة.","Accept the privacy policy and terms to continue."));return}
+    const local=RePay.digits(phone.i.value).replace(/[^0-9]/g,"");
+    if(!verified&&!/^05[0-9]{8}$/.test(local)){toast(t("أدخل رقم جوال سعودي من 10 أرقام.","Enter a valid 10-digit Saudi mobile number."));return}
+    const done=beginAuthBusy();if(!done)return;
+    send.disabled=true;
+    try{
+      if(signup)signupData={fullName,acceptedTerms:true,legalVersion};
+      if(verified){await finishRegistration();return}
+      challenge=null;maskedOtpPhone=null;authOrigin=signup?"register":"login";
+      const result=await RePay.api("/api/auth/otp/request",{method:"POST",data:{phone:"+966"+local.slice(1)}});
+      if(result.status!=="sent")throw Error("Unconfirmed challenge");
+      challenge=RePay.safeId(result.challengeId);maskedOtpPhone="05"+"•".repeat(6)+local.slice(-2);go("otp");
+    }catch(e){toast(e.status===429?t("انتظر قليلًا قبل طلب رمز جديد.","Wait before requesting a new code."):verified?t("تعذر إنشاء الحساب.","Unable to create your account."):t("تعذر إرسال رمز التحقق. حاول مرة أخرى.","Unable to send the verification code. Try again."));}
+    finally{send.disabled=false;done()}
+  });
+  send.disabled=!apiReady||preview||signup&&!legalVersion;root.append(send);
+  if(!apiReady&&!preview)root.append(note(t("تسجيل الدخول غير متاح حاليًا.","Sign-in is currently unavailable.")));
+  if(verified){
+    root.append(btn(t("العودة لتسجيل الدخول","Back to sign in"),async()=>{if(authBusy)return;try{await RePay.api("/api/auth/logout",{method:"POST"});profile=null;signupData=null;go("login",true)}catch{noService()}}, "auth-switch link-button"));
+  }else{
+    const switchRow=append(el("div","auth-switch-row"),el("span","",signup?t("مسجل من قبل؟","Already registered?"):t("ما عندك حساب؟","New to RePay?")),btn(signup?t("تسجيل الدخول","Sign in"):t("حساب جديد","Create an account"),()=>go(signup?"login":"register"),"auth-switch link-button"));
+    root.append(switchRow)
+  }
+  if(internalDemo&&preview)root.append(btn(t("تجربة رمز التحقق","Preview verification"),()=>go("otp"),"link-button"));
+}
+function login(){authForm(false)}
+function register(){authForm(true)}
+async function finishRegistration(){
+  if(!signupData?.acceptedTerms||signupData.legalVersion!==legalVersion||!legalVersion)throw Error("Consent required");
+  const result=await RePay.api("/api/auth/register",{method:"POST",data:signupData});
+  if(result.registrationRequired)throw Error("Registration incomplete");
+  profile=result;signupData=null;go(pendingTransfer?"approval":"profile",true);
+}
+function otp(){
+  root.append(nav(authOrigin),authHeading(t("رمز التحقق","Verification code"),otpDescription()));
+  const f=field(t("رمز التحقق","Verification code"),"000000","text");f.i.classList.add("otp");numericField(f,6);f.i.autocomplete="one-time-code";f.i.readOnly=preview||!challenge;f.i.value=preview?"000000":"";root.append(f.l);
+  const resend=btn(t("إعادة إرسال الرمز","Resend code"),async()=>{
+    if(preview){toast(t("هذا رمز تجريبي فقط","Sample code only"));return}
+    if(!challenge||authBusy)return;const done=beginAuthBusy();if(!done)return;resend.disabled=true;
+    try{const r=await RePay.api("/api/auth/otp/resend",{method:"POST",data:{challengeId:challenge}});if(r.status!=="sent")throw Error();challenge=RePay.safeId(r.challengeId);toast(t("تم طلب إرسال الرمز","Code requested"))}
+    catch(e){toast(e.status===429?t("انتظر قليلًا قبل طلب رمز جديد.","Wait before requesting a new code."):t("تعذر إرسال الرمز.","Unable to send the code."))}finally{resend.disabled=false;done()}
+  },"link-button");root.append(resend);
+  const verify=primary(t("تحقق","Verify"),async()=>{
+    if(preview){go("profile");return}const code=RePay.digits(f.i.value);
+    if(!challenge||!/^\d{6}$/.test(code)){toast(t("أدخل الرمز الصحيح","Enter the correct code"));return}
+    const done=beginAuthBusy();if(!done)return;verify.disabled=true;
+    try{const r=await RePay.api("/api/auth/otp/verify",{method:"POST",data:{challengeId:challenge,code}});if(r.status!=="verified")throw Error();
+      profile=await RePay.api("/api/profile");challenge=null;maskedOtpPhone=null;savedCards=null;cardLoadError=false;
+      if(profile.registrationRequired){
+        if(authOrigin==="register"&&signupData){
+          try{await finishRegistration()}catch{go("register",true);toast(t("تعذر إكمال التسجيل. حاول مرة أخرى.","Unable to complete registration. Try again."))}
+        }else{go("register",true);toast(t("لا يوجد حساب مسجل بهذا الرقم. أنشئ حسابك.","No account was found for this number. Create one."))}
+      }else{signupData=null;go(pendingTransfer?"approval":"profile",true)}
+    }catch{toast(t("تعذر التحقق من الرمز","Unable to verify code"))}
+    finally{verify.disabled=false;done()}
+  });verify.disabled=!preview&&!challenge;root.append(verify);
+}
+function completeRegistration(){
+  root.classList.remove("fig-shell");root.classList.add("registration-form");authForm(true,true);
+}
+function render(){applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading&&!preview){root.append(loadingLogo());return}if(profile?.registrationRequired){completeRegistration();return}if(!preview&&!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,"add-card":addCard,approval,login,register,otp};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,preview,approvalDecision)}
 matchMedia("(min-width:600px)").addEventListener("change",()=>{closeSheet(false);render()});window.addEventListener("popstate",()=>{closeSheet(false);render()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modal)closeSheet();if(e.key==="Tab"&&modal){const nodes=[...modal.querySelectorAll("button:not(:disabled),input:not(:disabled),[role=button]:not([aria-disabled=true])")];if(nodes.length&&e.shiftKey&&document.activeElement===nodes[0]){e.preventDefault();nodes.at(-1).focus()}else if(nodes.length&&!e.shiftKey&&document.activeElement===nodes.at(-1)){e.preventDefault();nodes[0].focus()}}});
-window.addEventListener("repay-session-expired",()=>{profile=null;savedCards=null;cardLoadError=false;challenge=null;transferReview=null;transferError=false;approvalDecision=null;go("login",true);toast(t("انتهت الجلسة، سجل الدخول من جديد","Session expired. Please sign in again"));});
+window.addEventListener("repay-session-expired",()=>{profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;transferReview=null;transferError=false;approvalDecision=null;go("login",true);toast(t("انتهت الجلسة، سجل الدخول من جديد","Session expired. Please sign in again"));});
 render();
 if(!preview){(async()=>{try{const r=await RePay.api("/api/session");apiReady=typeof r.csrfToken==="string"&&r.csrfToken.length>0;if(apiReady){try{const p=await RePay.api("/api/profile");if(typeof p.fullName==="string")profile=p}catch{}}}catch{}finally{loading=false;if(page()==="otp"&&!challenge){go("login",true);return}render()}})()}
 })();
