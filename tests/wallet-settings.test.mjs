@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 const source=await readFile('public/js/pages/wallet-v2.js','utf8');
 
 // Minimal DOM surface to exercise the native settings controller without a browser.
-function runtime(locale='en',initial='/',{preview=true,api}={}){
+function runtime(locale='en',initial='/',{preview=true,internalDemo=preview,api}={}){
   const document={activeElement:null};
   const nodes=new Set();
   class Element{
@@ -40,7 +40,7 @@ function runtime(locale='en',initial='/',{preview=true,api}={}){
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
   const storage=new Map();
   const context={document,location,history,URLSearchParams,localStorage:{getItem:()=>locale,setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout(){},console};
-  vm.createContext(context);vm.runInContext(source,context);
+  vm.createContext(context);vm.runInContext(internalDemo?source.replace("const internalDemo = false;", "const internalDemo = true;"):source,context);
   return {root,overlay,history,document,location,storage};
 }
 for(const lang of ['ar','en']){
@@ -151,37 +151,31 @@ test('transaction currency ink is the brand black in both layouts',async()=>{
   assert.match(fig,/symbol\.src="\/assets\/sar-ink\.svg"/);
 });
 
-test("authenticated vault cards use persisted test metadata and server-confirmed preferences",async()=>{
-  const v={id:"a".repeat(32),brand:"Visa",last4:"4242",isPrimary:true,agentEnabled:false,isTest:true};
-  const m={id:"b".repeat(32),brand:"mada",last4:"0002",isPrimary:false,agentEnabled:false,isTest:true};
-  let server=[v];const calls=[];
-  const api=async(path,options)=>{
+for(const lang of ["ar","en"])test(lang+" production query cannot activate preview or access synthetic card data",async()=>{
+  const calls=[];
+  const api=async(path)=>{
+    calls.push(path);
     if(path==="/api/session")return {csrfToken:"test"};
-    if(path==="/api/profile")return {fullName:"Demo User",phone:"05••••••78"};
-    if(path==="/api/wallet/test-cards"&&!options)return {backend:"vault",cards:server.map(c=>({...c}))};
-    calls.push([path,options.data]); 
-    if(path==="/api/wallet/test-cards"&&options.data.fixture==="mada"){server.push(m);return {}}
-    if(path.endsWith("/primary")){for(const c of server)c.isPrimary=c.id===options.data.id;return {}}
-    if(path.endsWith("/agent")){server.find(c=>c.id===options.data.id).agentEnabled=options.data.enabled;return {}}
-    if(path.endsWith("/remove")){server=server.filter(c=>c.id!==options.data.id);if(server.length)server[0].isPrimary=true;return {}}
-    throw Error("unexpected");
+    if(path==="/api/profile")return {fullName:"Verified User",phone:"+966511111111"};
+    throw Error("unexpected: "+path);
   };
-  const {root,overlay,history}=runtime("en","/cards/",{preview:false,api});await settled();await settled();
-  assert.equal(root.querySelectorAll(".card-list-row").length,1);
-  root.querySelectorAll(".icon-btn")[1].click();
-  root.querySelector("select").value="mada";root.querySelector(".primary").click();await settled();await settled();
-  assert.equal(root.querySelectorAll(".card-list-row").length,2);
-  root.querySelectorAll(".card-list-row")[1].click();assert.equal(root.querySelectorAll('[role="switch"]')[0].disabled,false);
-  root.querySelectorAll('[role="switch"]')[0].click();await settled();await settled();
-  assert.equal(root.querySelectorAll('[role="switch"]')[0].getAttribute("aria-checked"),"true");
-  root.querySelectorAll('[role="switch"]')[1].click();await settled();await settled();
-  assert.equal(root.querySelectorAll('[role="switch"]')[1].getAttribute("aria-checked"),"true");
-  root.querySelector(".card-remove").click();overlay.querySelector(".danger").click();await settled();await settled();
-  assert.equal(root.querySelectorAll(".card-list-row").length,1);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[
-    ["/api/wallet/test-cards",{fixture:"mada"}],
-    ["/api/wallet/test-cards/primary",{id:m.id}],
-    ["/api/wallet/test-cards/agent",{id:m.id,enabled:true}],
-    ["/api/wallet/test-cards/remove",{id:m.id}]
-  ]);
+  for(const path of ["/","/cards/","/cards/add/","/transactions/","/approval/"]){
+    const {root,location}=runtime(lang,path,{preview:true,internalDemo:false,api});await settled();await settled();
+    assert.equal(location.search,"");
+    assert.doesNotMatch(root.textContent,/Demo user|Example Store|4242|Preview|معاينة|تجريبي|249\.00/);
+    assert.equal(root.querySelectorAll(".card-list-row").length,0);
+    assert.equal(root.querySelectorAll(".test-card-picker").length,0);
+    assert.equal(root.querySelectorAll(".txn").length,0);
+    assert.equal(root.querySelectorAll(".approval-actions").length,0);
+    if(path==="/cards/add/")assert.equal(root.querySelectorAll("input").length,0);
+  }
+  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"));
+});
+test("production requires a real session instead of a dummy profile",async()=>{
+  const {root,location}=runtime("en","/",{preview:true,internalDemo:false,api:async path=>{if(path==="/api/session")return {csrfToken:"test"};throw Error("not signed in")}});
+  await settled();await settled();
+  assert.equal(location.pathname,"/login/");
+  assert.equal(location.search,"");
+  assert.equal(root.querySelector(".identity"),null);
+  assert.doesNotMatch(root.textContent,/preview|demo/i);
 });
