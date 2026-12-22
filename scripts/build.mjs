@@ -11,8 +11,9 @@ if (demo) {
   const controllerPath = `${output}/js/pages/wallet-v2.js`;
   const controller = await readFile(controllerPath, 'utf8');
   const demoMarker = 'const internalDemo = false;';
-  if (!controller.includes(demoMarker)) throw new Error('Missing wallet demo build marker');
-  await writeFile(controllerPath, controller.replace(demoMarker, 'const internalDemo = true;'));
+  const otpMarker = 'const demoOtp = null;';
+  if (!controller.includes(demoMarker) || !controller.includes(otpMarker)) throw new Error('Missing wallet demo build marker');
+  await writeFile(controllerPath, controller.replace(demoMarker, 'const internalDemo = true;').replace(otpMarker, 'const demoOtp = "123456";'));
   const config = await readFile('public/js/config.js', 'utf8');
   const fixture = await readFile('tests/fixtures/demo.json', 'utf8');
   await writeFile(`${output}/js/config.js`, config.replace('demo: false', 'demo: true') + `\nwindow.REPAY_CONFIG = Object.freeze({ ...window.REPAY_CONFIG, onPay: null, onCancel: null, onRequestOtp: null, onResendOtp: null, onVerifyOtp: null, onLogout: null, onSaveProfile: null, onLoadBankAccount: null, onSaveBankAccount: null, onDeleteBankAccount: null });\nwindow.REPAY_DEMO = ${fixture};\n`);
@@ -30,6 +31,8 @@ for (let i = 1; i <= 10; i++) {
 for (const name of await readdir(output)) {
   if (!name.endsWith('.html')) continue;
   let html = await readFile(`${output}/${name}`, 'utf8');
+  // Local demo pages must never contact production, even if loaded without preview=1.
+  if (demo) html = html.replace(/<head(?:\s[^>]*)?>/i, match => match + `<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">`);
   for (const match of html.matchAll(/(?:src|href)="((?:js|css)\/[^"?]+)"/g)) {
     const contents = await readFile(`${output}/${match[1]}`);
     const hash = createHash('sha256').update(contents).digest('hex').slice(0,12);
