@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 const source=await readFile('public/js/pages/wallet-v2.js','utf8');
 
 // Minimal DOM surface to exercise the native settings controller without a browser.
-function runtime(locale='en',initial='/',{preview=true,internalDemo=preview,api}={}){
+function runtime(locale='en',initial='/',{preview=true,internalDemo=preview,api,legalVersion=null}={}){
   const document={activeElement:null};
   const nodes=new Set();
   class Element{
@@ -40,7 +40,7 @@ function runtime(locale='en',initial='/',{preview=true,internalDemo=preview,api}
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
   const storage=new Map();
   const context={document,location,history,URLSearchParams,localStorage:{getItem:()=>locale,setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout(){},console};
-  vm.createContext(context);vm.runInContext(internalDemo?source.replace("const internalDemo = false;", "const internalDemo = true;"):source,context);
+  vm.createContext(context);const runnable=(internalDemo?source.replace("const internalDemo = false;", "const internalDemo = true;"):source).replace("const legalVersion = null;","const legalVersion = "+JSON.stringify(legalVersion)+";");vm.runInContext(runnable,context);
   return {root,overlay,history,document,location,storage};
 }
 for(const lang of ['ar','en']){
@@ -178,4 +178,67 @@ test("production requires a real session instead of a dummy profile",async()=>{
   assert.equal(location.search,"");
   assert.equal(root.querySelector(".identity"),null);
   assert.doesNotMatch(root.textContent,/preview|demo/i);
+});
+
+for(const lang of ["ar","en"])test(lang+" login is default, and signup validates both names, mobile and legal consent",async()=>{
+  const calls=[];
+  let verified=false,registered=false;
+  const api=async(path,options)=>{
+    calls.push([path,options?.data]);
+    if(path==="/api/session")return {csrfToken:"test"};
+    if(path==="/api/profile"){
+      if(!verified)throw Error("Not signed in");
+      return {fullName:registered?"سالم أحمد":"",registrationRequired:!registered,phone:"05••••••78"};
+    }
+    if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"test"};
+    if(path==="/api/auth/otp/verify"){verified=true;return {status:"verified"}}
+    if(path==="/api/auth/register"){registered=true;return {fullName:"سالم أحمد",registrationRequired:false,phone:"05••••••78"}}
+    throw Error("unexpected");
+  };
+  const {root,location,document}=runtime(lang,"/",{preview:false,api,legalVersion:"test-document-version"});
+  await settled();assert.equal(location.pathname,"/login/");
+  assert.match(root.querySelector("h1").textContent,/تسجيل الدخول|Sign in/);
+  root.querySelector(".auth-switch").click();
+  assert.equal(location.pathname,"/register/");
+  const [name,phone,consent]=root.querySelectorAll("input");
+  phone.value="٠٥١٢٣٤٥٦٧٨٩١";phone.handlers.input[0]();assert.equal(phone.value,"0512345678");assert.equal(phone.maxLength,10);
+  assert.equal(consent.checked,false);
+  assert.equal(root.querySelectorAll(".legal-link").length,2);
+  assert.equal(root.querySelectorAll(".legal-link")[0].href,"/legal/privacy.pdf");
+  for(const bad of ["محمد","سالم أب","سالم أحمد محمد","سالم 123"]){
+    name.value=bad;consent.checked=true;root.querySelector(".primary").click();await settled();
+    assert.equal(calls.filter(x=>x[0].includes("/otp/request")).length,0);
+  }
+  name.value=" سالم   أحمد ";consent.checked=false;root.querySelector(".primary").click();await settled();
+  assert.equal(calls.filter(x=>x[0].includes("/otp/request")).length,0);
+  consent.checked=true;root.querySelector(".primary").click();await settled();
+  assert.equal(location.pathname,"/otp/");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0].includes("/otp/request"))[1])),{phone:"+966512345678"});
+  const code=root.querySelector("input");code.value="١٢٣٤٥٦٧";code.handlers.input[0]();assert.equal(code.value,"123456");
+  root.querySelector(".primary").click();await settled();await settled();
+  assert.equal(location.pathname,"/");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==="/api/auth/register")[1])),{fullName:"سالم أحمد",acceptedTerms:true,legalVersion:"test-document-version"});
+  assert.equal(document.querySelector(".auth-loading-overlay"),null);
+});
+test("signup fails closed while approved PDFs are missing",async()=>{
+  const {root}=runtime("en","/register/",{preview:false,api:async path=>{if(path==="/api/session")return {csrfToken:"test"};throw Error("Not signed in")}});
+  await settled();
+  assert.equal(root.querySelector(".primary").disabled,true);
+  assert.equal(root.querySelector(".consent-checkbox").disabled,true);
+  assert.equal(root.querySelectorAll(".legal-link")[0].href,undefined);
+});
+test("provider failure does not display a fake code screen; loading logo and top toast",async()=>{
+  let resolve;
+  const calls=[];
+  const api=async(path)=>{calls.push(path);if(path==="/api/session")return{csrfToken:"test"};if(path==="/api/profile")throw Error("not signed in");return new Promise(r=>resolve=r)};
+  const {root,document,location}=runtime("en","/login/",{preview:false,api});await settled();
+  root.querySelector("input").value="0512345678";root.querySelector(".primary").click();
+  assert.ok(document.querySelector(".auth-loading-overlay").querySelector(".loading-logo"));
+  resolve({status:"failed"});await settled();
+  assert.equal(location.pathname,"/login/");
+  assert.equal(document.querySelector(".auth-loading-overlay"),null);
+  assert.ok(document.querySelector(".toast"));
+  const css=await readFile("public/css/wallet-v2.css","utf8");
+  assert.match(css,/\.toast\{position:fixed;top:/);
+  assert.match(css,/\.loading-logo\{[^}]+filter:grayscale\(1\)/);
 });

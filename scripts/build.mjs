@@ -43,7 +43,7 @@ for (const name of await readdir(output)) {
   await writeFile(`${output}/${name}`, html);
 }
 const cleanRoutes = [
-  ['summary', 'index.html'], ['login', 'index.html'], ['otp', 'index.html'],
+  ['summary', 'index.html'], ['login', 'index.html'], ['register', 'index.html'], ['otp', 'index.html'],
   ['home', 'index.html'], ['profile', 'index.html'], ['cards', 'index.html'], ['transactions', 'index.html'], ['add-card', 'index.html'], ['cards/add', 'index.html'], ['approval', 'index.html'], ['success', 'success.html'],
   ['failure', 'failure.html'], ['expired', 'expired.html']
 ];
