@@ -215,12 +215,31 @@ function normalizedName(value){
   const words=name.split(" ");
   return name.length<=80&&words.length===2&&words.every(w=>/^\p{L}[\p{L}\p{M}]*$/u.test(w)&&[...w].filter(x=>/\p{L}/u.test(x)).length>=3)?name:null;
 }
+function normalizedEmail(value){
+  const email=String(value??"").trim(),parts=email.split("@");
+  if(email.length>254||parts.length!==2||parts[0].length>64)return null;
+  const local=parts[0],labels=parts[1].split(".");
+  if(!/^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/.test(local)||labels.length<2||!labels.every(label=>/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)))return null;
+  return local+"@"+parts[1].toLowerCase();
+}
 function numericField(f,max){
   const normalize=()=>{f.i.value=RePay.digits(f.i.value).replace(/[^0-9]/g,"").slice(0,max)};
   f.i.inputMode="numeric";f.i.maxLength=max;f.i.dir="ltr";f.i.addEventListener("input",normalize);return normalize;
 }
-function authHeading(heading,description){
-  return append(el("div","auth-heading"),image(assets+"b9233c54be36e33e.png","logo","RePay"),title(heading),description?muted(description):null);
+function authHeading(heading,description,withLogo=true){
+  return append(el("div","auth-heading"),withLogo?image(assets+"b9233c54be36e33e.png","logo","RePay"):null,title(heading),description?muted(description):null);
+}
+function authField(label,placeholder,type,value=""){
+  const f=field(label,placeholder,type,value);
+  f.l.classList.add("auth-field");
+  f.l.replaceChildren(el("span","auth-field-label",label),f.i);
+  return f;
+}
+function authFooter(){
+  const contact=el("a","auth-contact",t("تواصل معنا","Contact us"));
+  contact.href="mailto:hi@repay.sa";
+  const links=append(el("div","auth-footer-links"),legalVersion?legalLink("privacy"):btn(t("سياسة الخصوصية","Privacy policy"),()=>legal("privacy"),"legal-link"),legalVersion?legalLink("terms"):btn(t("الشروط والأحكام","Terms and conditions"),()=>legal("terms"),"legal-link"));
+  return append(el("footer","auth-footer"),contact,links);
 }
 function loadingLogo(){
   const box=append(el("div","repay-loading"),image(assets+"b9233c54be36e33e.png","loading-logo",""));
@@ -242,26 +261,32 @@ function signupConsent(){
 }
 function authForm(signup=false,verified=false){
   root.classList.add("auth-native");
-  root.append(authHeading(signup?t("إنشاء حساب جديد","Create an account"):t("تسجيل الدخول","Sign in"),signup?t("أنشئ حسابك في ري باي","Create your RePay account"):t("أدخل رقم جوالك للمتابعة","Enter your mobile number to continue")));
-  let name=null,consent=null;
-  if(signup){name=field(t("الاسم الثنائي","Full name"),t("الاسم الأول والأخير","First and last name"),"text",signupData?.fullName||"");name.i.autocomplete="name";name.i.maxLength=80;root.append(name.l)}
-  const phone=field(t("رقم الجوال","Mobile number"),"05XXXXXXXX","tel",verified?(profile?.phone||maskedOtpPhone||""):"");
-  phone.i.setAttribute("aria-label",t("رقم الجوال","Mobile number"));phone.i.autocomplete="tel-national";
+  const brand=append(el("header","auth-brand"),image(assets+"b9233c54be36e33e.png","auth-brand-logo","RePay"));
+  const panel=append(el("section","auth-panel"),authHeading(signup?t("إنشاء حساب جديد","Create an account"):t("تسجيل الدخول","Sign in"),signup?t("أنشئ حسابك في ري باي","Create your RePay account"):t("أدخل رقم جوالك للمتابعة","Enter your mobile number to continue"),false));
+  const fields=el("div","auth-fields");panel.append(fields);
+  root.append(brand,panel,authFooter());
+  let name=null,email=null,consent=null;
+  if(signup){name=authField(t("الاسم الثنائي","Full name"),t("الاسم الأول والأخير","First and last name"),"text",signupData?.fullName||"");name.i.autocomplete="name";name.i.maxLength=80;name.i.required=true;fields.append(name.l);
+    email=authField(t("البريد الإلكتروني","Email address"),"name@example.com","email",signupData?.email||"");email.i.autocomplete="email";email.i.maxLength=254;email.i.dir="ltr";email.i.required=true;fields.append(email.l)}
+  const phone=authField(t("رقم الجوال","Mobile number"),"05XXXXXXXX","tel",verified?(profile?.phone||maskedOtpPhone||""):"");
+  phone.i.setAttribute("aria-label",t("رقم الجوال","Mobile number"));phone.i.autocomplete="tel-national";phone.i.required=true;
   phone.i.readOnly=verified||!apiReady||preview;
   if(!verified)numericField(phone,10);else phone.i.dir="ltr";
-  root.append(phone.l);
-  if(signup){const c=signupConsent();consent=c.consent;root.append(c.row);if(!legalVersion)root.append(note(t("إنشاء الحساب متاح بعد نشر سياسة الخصوصية والشروط المعتمدة.","Registration becomes available when the approved privacy policy and terms are published.")))}
+  fields.append(phone.l);
+  if(signup){const c=signupConsent();consent=c.consent;fields.append(c.row);if(!legalVersion)fields.append(el("p","auth-legal-note",t("إنشاء الحساب متاح بعد نشر سياسة الخصوصية والشروط المعتمدة.","Registration becomes available when the approved privacy policy and terms are published.")))}
   const send=primary(t("متابعة","Continue"),async()=>{
     if(authBusy)return;
     const fullName=signup?normalizedName(name.i.value):null;
+    const contactEmail=signup?normalizedEmail(email.i.value):null;
     if(signup&&!fullName){toast(t("أدخل اسمًا ثنائيًا، كل اسم ثلاثة حروف على الأقل.","Enter two names, each at least three letters."));return}
+    if(signup&&!contactEmail){toast(t("أدخل بريدًا إلكترونيًا صالحًا.","Enter a valid email address."));return}
     if(signup&&(!legalVersion||!consent.checked)){toast(t("وافق على سياسة الخصوصية والشروط والأحكام للمتابعة.","Accept the privacy policy and terms to continue."));return}
     const local=RePay.digits(phone.i.value).replace(/[^0-9]/g,"");
     if(!verified&&!/^05[0-9]{8}$/.test(local)){toast(t("أدخل رقم جوال سعودي من 10 أرقام.","Enter a valid 10-digit Saudi mobile number."));return}
     const done=beginAuthBusy();if(!done)return;
     send.disabled=true;
     try{
-      if(signup)signupData={fullName,acceptedTerms:true,legalVersion};
+      if(signup)signupData={fullName,email:contactEmail,acceptedTerms:true,legalVersion};
       if(verified){await finishRegistration();return}
       challenge=null;maskedOtpPhone=null;authOrigin=signup?"register":"login";
       const result=await RePay.api("/api/auth/otp/request",{method:"POST",data:{phone:"+966"+local.slice(1)}});
@@ -270,15 +295,15 @@ function authForm(signup=false,verified=false){
     }catch(e){toast(e.status===429?t("انتظر قليلًا قبل طلب رمز جديد.","Wait before requesting a new code."):verified?t("تعذر إنشاء الحساب.","Unable to create your account."):t("تعذر إرسال رمز التحقق. حاول مرة أخرى.","Unable to send the verification code. Try again."));}
     finally{send.disabled=false;done()}
   });
-  send.disabled=!apiReady||preview||signup&&!legalVersion;root.append(send);
-  if(!apiReady&&!preview)root.append(note(t("تسجيل الدخول غير متاح حاليًا.","Sign-in is currently unavailable.")));
+  send.disabled=!apiReady||preview||signup&&!legalVersion;panel.append(send);
+  if(!apiReady&&!preview)panel.append(note(t("تسجيل الدخول غير متاح حاليًا.","Sign-in is currently unavailable.")));
   if(verified){
-    root.append(btn(t("العودة لتسجيل الدخول","Back to sign in"),async()=>{if(authBusy)return;try{await RePay.api("/api/auth/logout",{method:"POST"});profile=null;signupData=null;go("login",true)}catch{noService()}}, "auth-switch link-button"));
+    panel.append(btn(t("العودة لتسجيل الدخول","Back to sign in"),async()=>{if(authBusy)return;try{await RePay.api("/api/auth/logout",{method:"POST"});profile=null;signupData=null;go("login",true)}catch{noService()}}, "auth-switch link-button"));
   }else{
     const switchRow=append(el("div","auth-switch-row"),el("span","",signup?t("مسجل من قبل؟","Already registered?"):t("ما عندك حساب؟","New to RePay?")),btn(signup?t("تسجيل الدخول","Sign in"):t("حساب جديد","Create an account"),()=>go(signup?"login":"register"),"auth-switch link-button"));
-    root.append(switchRow)
+    panel.append(switchRow)
   }
-  if(internalDemo&&preview)root.append(btn(t("تجربة رمز التحقق","Preview verification"),()=>go("otp"),"link-button"));
+  if(internalDemo&&preview)panel.append(btn(t("تجربة رمز التحقق","Preview verification"),()=>go("otp"),"link-button"));
 }
 function login(){authForm(false)}
 function register(){authForm(true)}

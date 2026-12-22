@@ -198,26 +198,34 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   const {root,location,document}=runtime(lang,"/",{preview:false,api,legalVersion:"test-document-version"});
   await settled();assert.equal(location.pathname,"/login/");
   assert.match(root.querySelector("h1").textContent,/تسجيل الدخول|Sign in/);
+  assert.ok(root.querySelector(".auth-brand-logo"));assert.ok(root.querySelector(".auth-panel .auth-field-label"));
+  assert.equal(root.querySelectorAll("input").length,1);
+  assert.equal(root.querySelector(".auth-footer .auth-contact").href,"mailto:hi@repay.sa");
+  assert.deepEqual(root.querySelectorAll(".auth-footer .legal-link").map(a=>a.href),["/legal/privacy.pdf","/legal/terms.pdf"]);
   root.querySelector(".auth-switch").click();
   assert.equal(location.pathname,"/register/");
-  const [name,phone,consent]=root.querySelectorAll("input");
+  const [name,email,phone,consent]=root.querySelectorAll("input");
+  assert.equal(email.type,"email");assert.equal(email.required,true);assert.equal(root.querySelectorAll(".auth-field").length,3);
   phone.value="٠٥١٢٣٤٥٦٧٨٩١";phone.handlers.input[0]();assert.equal(phone.value,"0512345678");assert.equal(phone.maxLength,10);
   assert.equal(consent.checked,false);
-  assert.equal(root.querySelectorAll(".legal-link").length,2);
-  assert.equal(root.querySelectorAll(".legal-link")[0].href,"/legal/privacy.pdf");
+  assert.equal(root.querySelectorAll(".consent-row .legal-link").length,2);
+  assert.equal(root.querySelectorAll(".consent-row .legal-link")[0].href,"/legal/privacy.pdf");
+  email.value="person@Example.com";
   for(const bad of ["محمد","سالم أب","سالم أحمد محمد","سالم 123"]){
     name.value=bad;consent.checked=true;root.querySelector(".primary").click();await settled();
     assert.equal(calls.filter(x=>x[0].includes("/otp/request")).length,0);
   }
   name.value=" سالم   أحمد ";consent.checked=false;root.querySelector(".primary").click();await settled();
   assert.equal(calls.filter(x=>x[0].includes("/otp/request")).length,0);
-  consent.checked=true;root.querySelector(".primary").click();await settled();
+  consent.checked=true;
+  for(const bad of ["", "person", "person@example", "person..name@example.com", "person@-example.com"]){email.value=bad;root.querySelector(".primary").click();await settled();assert.equal(calls.filter(x=>x[0].includes("/otp/request")).length,0)}
+  email.value="person@Example.com";root.querySelector(".primary").click();await settled();
   assert.equal(location.pathname,"/otp/");
   assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0].includes("/otp/request"))[1])),{phone:"+966512345678"});
   const code=root.querySelector("input");code.value="١٢٣٤٥٦٧";code.handlers.input[0]();assert.equal(code.value,"123456");
   root.querySelector(".primary").click();await settled();await settled();
   assert.equal(location.pathname,"/");
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==="/api/auth/register")[1])),{fullName:"سالم أحمد",acceptedTerms:true,legalVersion:"test-document-version"});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==="/api/auth/register")[1])),{fullName:"سالم أحمد",email:"person@example.com",acceptedTerms:true,legalVersion:"test-document-version"});
   assert.equal(document.querySelector(".auth-loading-overlay"),null);
 });
 test("signup fails closed while approved PDFs are missing",async()=>{
@@ -240,5 +248,7 @@ test("provider failure does not display a fake code screen; loading logo and top
   assert.ok(document.querySelector(".toast"));
   const css=await readFile("public/css/wallet-v2.css","utf8");
   assert.match(css,/\.toast\{position:fixed;top:/);
-  assert.match(css,/\.loading-logo\{[^}]+filter:grayscale\(1\)/);
+  assert.match(css,/\.loading-logo\{[^}]*width:38px;height:38px;[^}]+filter:grayscale\(1\)/);
+  assert.match(css,/\.wallet>\.repay-loading\{position:fixed;inset:0;[^}]+place-items:center/);
+  assert.match(css,/\.auth-loading-overlay\{position:fixed;inset:0;[^}]+place-items:center/);
 });

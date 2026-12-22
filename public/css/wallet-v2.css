@@ -121,24 +121,42 @@
 @media(max-width:360px){.settings-row{padding-inline:11px;gap:7px}.settings-label{gap:8px}.settings-row .settings-label strong{font-size:15px}.settings-row .value{font-size:14px}.avatar-sheet .avatar-grid{gap:7px}}
 @media(prefers-reduced-motion:reduce){.card-switch{transition:none}}
 
-/* Native sign-in/sign-up layouts; use the approved logo, type and ink. */
-.wallet.auth-native,.wallet.registration-form{max-width:430px;min-height:100dvh;padding: max(24px,env(safe-area-inset-top)) 24px 24px;justify-content:flex-start;gap:16px}
-.wallet.auth-native .auth-heading{padding:0 0 12px;gap:8px}
-.wallet.auth-native .auth-heading .logo{width:100px;height:100px;margin:0 0 18px}
-.wallet.auth-native .field{font-weight:500;gap:8px}
-.wallet.auth-native .input{height:54px;font-size:16px;border-radius:18px;background:var(--surface)}
-.wallet.auth-native .pill{width:100%}
-.auth-switch-row{display:flex;justify-content:center;align-items:center;gap:6px;color:var(--muted);font-size:14px;text-align:center}
-.auth-switch{color:var(--ink,#1d1d1f);font-size:14px;font-weight:700;padding:8px 0}
-.consent-row{display:flex;align-items:flex-start;gap:10px;font-size:14px;color:var(--ink,#1d1d1f)}
-.consent-checkbox{margin:3px 0 0;min-width:19px;width:19px;height:19px;accent-color:#1d1d1f}
+/* RePay authentication: compact brand, vertically balanced form and in-flow footer. */
+.wallet.auth-native,.wallet.registration-form{--auth-ink:#1d1d1f;--auth-surface:#f3f3f5;max-width:430px;min-height:100dvh;padding:max(24px,env(safe-area-inset-top)) 24px max(22px,env(safe-area-inset-bottom));justify-content:flex-start;gap:24px}
+.auth-brand{width:100%;display:flex;align-items:center;justify-content:center;flex:none}
+.auth-brand-logo{display:block;width:56px;height:56px;object-fit:contain}
+.auth-panel{width:100%;display:flex;flex-direction:column;gap:18px;margin-block:auto;min-width:0}
+.wallet.auth-native .auth-heading{padding:0 0 5px;gap:7px;align-items:center;text-align:center}
+.wallet.auth-native .auth-heading h1{font-size:27px;line-height:1.3;letter-spacing:0;font-weight:700;color:var(--auth-ink)}
+.wallet.auth-native .auth-heading .muted{font-size:16px;font-weight:400;line-height:1.5;color:#68686b}
+.auth-fields{display:flex;flex-direction:column;gap:10px;width:100%}
+.wallet.auth-native .auth-field{display:flex;gap:2px;justify-content:center;min-height:66px;padding:10px 16px;background:var(--auth-surface);border:1px solid transparent;border-radius:16px;font-weight:400;transition:border-color .15s,background .15s}
+.auth-field-label{font-size:13px;line-height:1.25;font-weight:500;color:#68686b}
+.wallet.auth-native .auth-field .input{border:0;background:transparent;height:25px;min-height:25px;padding:0;font-size:17px;line-height:1.4;font-weight:400;color:var(--auth-ink);border-radius:0;outline:none}
+.wallet.auth-native .auth-field .input::placeholder{color:#89898d;opacity:1}
+.wallet.auth-native .auth-field:focus-within{border-color:#008cff;background:#f0f7ff}
+[dir=rtl] .wallet.auth-native .auth-field .input[dir=ltr]{text-align:right}
+.wallet.auth-native .auth-panel>.primary{width:100%;min-height:54px;padding:13px 16px;border-radius:18px;background:var(--auth-ink);color:#fff;font-size:16px;font-weight:500}
+.wallet.auth-native .auth-panel>.primary:disabled{opacity:1;background:#e5e5e8;color:#707074}
+.auth-switch-row{display:flex;justify-content:center;align-items:baseline;flex-wrap:wrap;gap:6px;color:#68686b;font-size:14px;text-align:center}
+.auth-switch{color:var(--auth-ink,#1d1d1f);font-size:14px;font-weight:500;padding:8px 0}
+.consent-row{display:flex;align-items:flex-start;gap:9px;font-size:13px;color:var(--auth-ink,#1d1d1f);margin:5px 1px 0}
+.consent-checkbox{margin:2px 0 0;flex:none;width:19px;height:19px;accent-color:#1d1d1f}
 .consent-copy{line-height:1.6;text-align:start;font-weight:400}
 .legal-link{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .legal-link[aria-disabled=true]{color:inherit;cursor:default}
-.repay-loading{display:grid;place-items:center;min-height:112px;width:100%;margin:0 auto}
-.loading-logo{width:78px;height:78px;object-fit:contain;filter:grayscale(1);opacity:.65;animation:repayLoading 1.2s ease-in-out infinite}
-@keyframes repayLoading{0%,100%{transform:scale(.9);opacity:.38}50%{transform:scale(1);opacity:.82}}
-.auth-loading-overlay{position:fixed;inset:0;background:rgba(255,255,255,.94);display:grid;place-items:center;z-index:25}
-.wallet>.repay-loading{min-height:70dvh}
-@media(prefers-reduced-motion:reduce){.loading-logo{animation:none;opacity:.75}}
-@media(min-width:600px){.wallet.auth-native,.wallet.registration-form{padding-top:48px}}
+.auth-legal-note{font-size:12px;line-height:1.5;color:#68686b;padding-inline:1px}
+.auth-footer{display:flex;flex-direction:column;align-items:center;gap:14px;flex:none;width:100%;padding-top:4px}
+.auth-contact{color:var(--auth-ink,#1d1d1f);background:var(--auth-surface,#f3f3f5);border-radius:14px;min-height:42px;padding:11px 22px;text-decoration:none;line-height:1.25;font-size:14px;font-weight:500;display:flex;align-items:center;justify-content:center}
+.auth-footer-links{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;column-gap:16px;row-gap:8px;font-size:12px;color:#68686b;line-height:1.4;text-align:center}
+.auth-footer-links .legal-link{padding:4px 0;font-weight:400;text-decoration:none}
+.auth-footer-links .legal-link:hover{text-decoration:underline}
+/* A single small gray RePay mark, exactly centered on the viewport. */
+.repay-loading{display:grid;place-items:center;width:100%;margin:0}
+.loading-logo{width:38px;height:38px;object-fit:contain;filter:grayscale(1);opacity:.6;animation:repayLoading 1.25s ease-in-out infinite}
+@keyframes repayLoading{0%,100%{transform:scale(.92);opacity:.32}50%{transform:scale(1);opacity:.72}}
+.auth-loading-overlay{position:fixed;inset:0;background:rgba(255,255,255,.96);display:grid;place-items:center;z-index:25}
+.wallet>.repay-loading{position:fixed;inset:0;width:100%;height:100%;display:grid;place-items:center}
+@media(prefers-reduced-motion:reduce){.loading-logo{animation:none;opacity:.65}.wallet.auth-native .auth-field{transition:none}}
+@media(min-width:600px){.wallet.auth-native,.wallet.registration-form{padding-top:36px;padding-bottom:28px}}
+@media(max-height:650px){.wallet.auth-native,.wallet.registration-form{gap:18px}.auth-panel{gap:14px}.auth-footer{gap:9px}}
