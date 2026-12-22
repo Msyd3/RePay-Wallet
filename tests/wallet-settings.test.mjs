@@ -215,6 +215,7 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   assert.equal(location.pathname,"/register/");
   const [name,email,phone,consent]=root.querySelectorAll("input");
   assert.equal(email.type,"email");assert.equal(email.required,true);assert.equal(root.querySelectorAll(".auth-field").length,3);
+  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"05XXXXXXXX");
   phone.value="٠٥١٢٣٤٥٦٧٨٩١";phone.handlers.input[0]();assert.equal(phone.value,"0512345678");assert.equal(phone.maxLength,10);
   assert.equal(consent.checked,false);
   assert.equal(root.querySelectorAll(".consent-row .legal-link").length,2);
