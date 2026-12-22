@@ -268,8 +268,8 @@ function authForm(signup=false,verified=false){
   const fields=el("div","auth-fields");panel.append(fields);
   root.append(brand,panel,authFooter());
   let name=null,email=null,consent=null;
-  if(signup){name=authField(t("الاسم الثنائي","Full name"),t("الاسم الأول والأخير","First and last name"),"text",signupData?.fullName||"");name.i.autocomplete="name";name.i.maxLength=80;name.i.required=true;fields.append(name.l);
-    email=authField(t("البريد الإلكتروني","Email address"),"name@example.com","email",signupData?.email||"");email.i.autocomplete="email";email.i.maxLength=254;email.i.dir="ltr";email.i.required=true;fields.append(email.l)}
+  if(signup){name=authField(t("الاسم الثنائي","Full name"),"","text",signupData?.fullName||"");name.i.autocomplete="name";name.i.maxLength=80;name.i.required=true;fields.append(name.l);
+    email=authField(t("البريد الإلكتروني","Email address"),"","email",signupData?.email||"");email.i.autocomplete="email";email.i.maxLength=254;email.i.dir="ltr";email.i.required=true;fields.append(email.l)}
   const phone=authField(t("رقم الجوال","Mobile number"),"05XXXXXXXX","tel",verified?(profile?.phone||maskedOtpPhone||""):"");
   phone.i.setAttribute("aria-label",t("رقم الجوال","Mobile number"));phone.i.autocomplete="tel-national";phone.i.required=true;
   phone.i.readOnly=verified||!apiReady||preview;
