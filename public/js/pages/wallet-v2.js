@@ -11,7 +11,7 @@ if(pendingTransfer && (location.pathname==="/" || location.pathname==="/index.ht
 const readLocale=()=>{try{return localStorage.getItem("repay-wallet-language")==="en"?"en":"ar"}catch{return "ar"}};
 let transferReview=null,transferError=false,transferLoading=false;
 let lang=readLocale(), preview=!pendingTransfer&&params.get("preview")==="1", profile=null, apiReady=false, loading=!preview, modal=null, lastFocus=null, cards=[{id:"visa",brand:"Visa",last4:"4242"}], savedCards=null, cardLoading=false, cardLoadError=false, demoName="", demoEmail="", avatarId="", challenge=null, maskedOtpPhone=null, approvalDecision=null;
-let previewPrimaryId="visa", previewAgentCards=new Set();
+let previewPrimaryId="visa", previewAgentCards=new Set(), cardBackend="legacy", cardSaving=false;
 const t=(ar,en)=>lang==="ar"?ar:en;
 const routes=["profile","cards","transactions","add-card","approval","login","otp"];
 const page=()=>{const p=location.pathname.replace(/^\/|\/$/g,"").replace(/\.html$/,"");if(p==="cards/add")return "add-card";if(p==="cards"&&history.state?.cardDetailId)return "card-detail";if(p==="summary")return "approval";if(/^approval\/[a-f0-9]{32}$/.test(p))return "approval";if(/^transactions\/[a-f0-9]{32}$/.test(p))return "transactions";return routes.includes(p)?p:"profile"};
@@ -96,7 +96,30 @@ function profileScreen(){
 }
 const fixtures=[{id:"visa",brand:"Visa",last4:"4242"},{id:"mada",brand:"mada",last4:"0002"},{id:"mastercard",brand:"Mastercard",last4:"4444"}];
 function cardTile(card){const logo=image("/assets/networks/"+card.brand.toLowerCase()+".svg","network-logo",card.brand);return append(el("div","card-tile"),logo,el("small","",("XXXX "+card.last4)))}
-function fetchCards(){if(preview||!profile||cardLoading||savedCards!==null||cardLoadError)return;cardLoading=true;RePay.api("/api/wallet/test-cards").then(r=>{if(!Array.isArray(r.cards))throw Error();savedCards=r.cards.filter(c=>fixtures.some(f=>f.brand===c.brand&&f.last4===c.last4)&&/^[a-f0-9]{32}$/.test(c.id))}).catch(()=>cardLoadError=true).finally(()=>{cardLoading=false;if(["cards","card-detail"].includes(page()))render()})}
+function fetchCards(){
+  if(preview||!profile||cardLoading||savedCards!==null||cardLoadError)return;
+  const account=profile;cardLoading=true;
+  RePay.api("/api/wallet/test-cards").then(r=>{
+    if(profile!==account||preview)return;
+    const isVault=r.backend==="vault";
+    if(!Array.isArray(r.cards)||r.cards.length>3||r.cards.some(c=>!c||!fixtures.some(f=>f.brand===c.brand&&f.last4===c.last4)||!/^[a-f0-9]{32}$/.test(c.id)))throw Error();
+    if(isVault&&(r.cards.some(c=>c.isTest!==true||typeof c.isPrimary!=="boolean"||typeof c.agentEnabled!=="boolean")||r.cards.filter(c=>c.isPrimary).length!==(r.cards.length?1:0)))throw Error();
+    if(new Set(r.cards.map(c=>c.id)).size!==r.cards.length||new Set(r.cards.map(c=>c.brand)).size!==r.cards.length)throw Error();
+    cardBackend=isVault?"vault":"legacy";
+    savedCards=r.cards.map(c=>({id:c.id,brand:c.brand,last4:c.last4,isPrimary:isVault&&c.isPrimary,agentEnabled:isVault&&c.agentEnabled}));
+  }).catch(()=>{if(profile===account){cardBackend="legacy";cardLoadError=true}}).finally(()=>{cardLoading=false;if(["cards","card-detail"].includes(page()))render()})
+}
+function cardMutating(){return cardSaving||cardLoading}
+async function updateVaultCard(c,operation,enabled){
+  if(preview||cardBackend!=="vault"||!profile||cardMutating())return;
+  const account=profile;cardSaving=true;render();
+  try{
+    await RePay.api("/api/wallet/test-cards/"+operation,{method:"POST",data:operation==="agent"?{id:c.id,enabled}:{id:c.id}});
+    if(profile!==account||preview)return;
+    savedCards=null;cardLoadError=false;
+  }catch{if(profile===account)toast(t("تعذر تحديث البطاقة","Unable to update card"))}
+  finally{cardSaving=false;if(profile===account&&["cards","card-detail"].includes(page()))render()}
+}
 function beginCardDetails(card){
   history.pushState({cardDetailId:card.id},"",location.href);
   render();window.scrollTo(0,0)
@@ -116,7 +139,7 @@ function cardListRow(c){
   b.setAttribute("aria-label",cardName(c)+" •••• "+c.last4);
   const art=append(el("span","card-brand-icon"),image("/assets/networks/"+c.brand.toLowerCase()+".svg","network-logo",""));
   const text=append(el("div","stack card-list-copy"),el("strong","",cardName(c)),el("small","masked-card","•••• "+c.last4));
-  append(b,art,text,preview&&previewPrimaryId===c.id?el("span","primary-tag",t("أساسية","Primary")):null,el("span","row-chevron"));
+  append(b,art,text,(preview?previewPrimaryId===c.id:c.isPrimary)?el("span","primary-tag",t("أساسية","Primary")):null,el("span","row-chevron"));
   return b;
 }
 function cardsScreen(){
@@ -129,7 +152,11 @@ function removeCard(c){
   confirm(t("حذف البطاقة؟","Delete card?"),cardName(c)+" •••• "+c.last4,t("حذف البطاقة","Delete card"),async()=>{
     try{
       if(preview){cards=cards.filter(x=>x.id!==c.id);if(previewPrimaryId===c.id)previewPrimaryId=null;previewAgentCards.delete(c.id)}
-      else{await RePay.api("/api/wallet/test-cards/remove",{method:"POST",data:{id:c.id}});savedCards=savedCards.filter(x=>x.id!==c.id)}
+      else{
+        if(cardSaving)return;const account=profile;cardSaving=true;
+        try{await RePay.api("/api/wallet/test-cards/remove",{method:"POST",data:{id:c.id}});if(profile!==account||preview)return;savedCards=null;cardLoadError=false}
+        finally{cardSaving=false}
+      }
       closeSheet(false);go("cards",true);
     }catch{toast(t("تعذر حذف البطاقة","Unable to delete card"))}
   },{native:true})
@@ -150,13 +177,13 @@ function cardDetailScreen(){
   if(!c){root.append(el("div","empty",t("البطاقة غير متاحة","Card unavailable")),secondary(t("العودة للبطاقات","Back to cards"),()=>go("cards",true)));return}
   const art=append(el("div","payment-card-art"),el("span","card-art-accent"),image("/assets/networks/"+c.brand.toLowerCase()+".svg","payment-card-network",c.brand),el("span","payment-card-number","•••• "+c.last4));
   art.dataset.brand=c.brand.toLowerCase();
-  const isPrimary=preview&&previewPrimaryId===c.id;
+  const isPrimary=preview?previewPrimaryId===c.id:c.isPrimary===true;
   const summary=append(el("div","card-detail-hero"),art,el("h2","",cardName(c)),isPrimary?el("span","primary-tag",t("البطاقة الأساسية","Primary card")):null);
-  const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{previewPrimaryId=value?c.id:null;render()},!preview);
-  const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("تتطلب كل عملية موافقتك","Every purchase requires your approval"),preview&&previewAgentCards.has(c.id),value=>{if(value)previewAgentCards.add(c.id);else previewAgentCards.delete(c.id);render()},!preview);
-  const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));
+  const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{if(preview){previewPrimaryId=value?c.id:null;render()}else if(value)updateVaultCard(c,"primary")},!preview&&(cardBackend!=="vault"||cardMutating()||isPrimary));
+  const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("تفضيل تجريبي فقط، لا يصرّح بالدفع","Test preference only, not payment authorization"),preview?previewAgentCards.has(c.id):c.agentEnabled===true,value=>{if(preview){if(value)previewAgentCards.add(c.id);else previewAgentCards.delete(c.id);render()}else updateVaultCard(c,"agent",value)},!preview&&(cardBackend!=="vault"||cardMutating()));
+  const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));remove.disabled=cardMutating();
   root.append(summary,group(primarySetting,agentSetting,remove));
-  if(!preview)root.append(muted(t("إعدادات البطاقة الأساسية وشراء الوكيل غير مرتبطة بالخادم بعد.","Primary card and agent purchase settings are not connected yet.")));
+  if(!preview&&cardBackend!=="vault")root.append(muted(t("إعدادات البطاقة الأساسية وشراء الوكيل غير مرتبطة بالخادم بعد.","Primary card and agent purchase settings are not connected yet.")));
 }
 function transactionScreen(){root.append(nav(),title(t("العمليات","Transactions")));if(!preview){root.append(note(t("سجل عمليات الوكيل غير متصل بعد.","Agent transaction history is not connected yet.")),btn(t("استعراض عمليات تجريبية","Explore sample transactions"),enablePreview,"link-button"));return}root.append(demoNote());for(const item of [["249.00",t("شراء إلكتروني · متجر تجريبي","Online purchase · Example Store"),"20 Dec 2026 · 2:37 PM"],["650.00",t("حجز رحلة","Flight booking"),"19 Dec 2026 · 9:15 AM"]]){const card=append(el("div","txn"),avatar(),append(el("div","stack"),el("strong","","Re"),el("small","",item[1]),el("small","",item[2])),money(item[0],true));root.append(card)}}
 function addCard(){root.append(nav("cards",null,true),append(el("div","hero"),append(el("div","card-icon"),image(assets+"fc1017414bca29e4.svg")),title(t("إضافة بطاقة دفع","Add a payment card")),muted(t("احفظ بطاقتك في خزنة ري باي","Save your card in your RePay Vault"))));root.append(note(t("بطاقات تجريبية فقط. لا تدخل أي بيانات بنكية حقيقية.","Test cards only. Never enter real bank card details.")));const name=field(t("اسم حامل البطاقة","Cardholder name"),t("الاسم على البطاقة","Name on card"),"text","",true),number=field(t("رقم البطاقة","Card number"),"XXXX XXXX XXXX XXXX","text","",true),expiry=field(t("تاريخ الانتهاء","Expiry date"),"MM / YY","text","",true),cvv=field("CVV","XXX","text","",true);for(const f of [number,expiry,cvv])f.i.dir="ltr";root.append(name.l,number.l,append(el("div","field-row"),expiry.l,cvv.l));
