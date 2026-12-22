@@ -3,6 +3,7 @@
 const root=document.getElementById("wallet"), overlay=document.getElementById("overlay");
 const params=new URLSearchParams(location.search);
 const internalDemo = false; // Enabled only by the separate local demo build.
+const demoOtp = null; // Replaced only by the isolated demo build.
 if(!internalDemo&&params.has("preview")){params.delete("preview");const query=params.toString();history.replaceState(history.state,"",location.pathname+(query?"?"+query:""));}
 const reviewId=value=>/^[a-f0-9]{32}$/.test(value||"")?value:null;
 const pathReview=location.pathname.match(/^\/approval\/([a-f0-9]{32})\/?$/)?.[1]||null;
@@ -239,7 +240,8 @@ function authFooter(){
   const contact=el("a","auth-contact",t("تواصل معنا","Contact us"));
   contact.href="mailto:hi@repay.sa";
   const links=append(el("div","auth-footer-links"),legalVersion?legalLink("privacy"):btn(t("سياسة الخصوصية","Privacy policy"),()=>legal("privacy"),"legal-link"),legalVersion?legalLink("terms"):btn(t("الشروط والأحكام","Terms and conditions"),()=>legal("terms"),"legal-link"));
-  return append(el("footer","auth-footer"),contact,links);
+  links.append(contact);
+  return append(el("footer","auth-footer"),links);
 }
 function loadingLogo(){
   const box=append(el("div","repay-loading"),image(assets+"b9233c54be36e33e.png","loading-logo",""));
@@ -273,7 +275,7 @@ function authForm(signup=false,verified=false){
   phone.i.readOnly=verified||!apiReady||preview;
   if(!verified)numericField(phone,10);else phone.i.dir="ltr";
   fields.append(phone.l);
-  if(signup){const c=signupConsent();consent=c.consent;fields.append(c.row);if(!legalVersion)fields.append(el("p","auth-legal-note",t("إنشاء الحساب متاح بعد نشر سياسة الخصوصية والشروط المعتمدة.","Registration becomes available when the approved privacy policy and terms are published.")))}
+  if(signup){const c=signupConsent();consent=c.consent;fields.append(c.row)}
   const send=primary(t("متابعة","Continue"),async()=>{
     if(authBusy)return;
     const fullName=signup?normalizedName(name.i.value):null;
@@ -315,7 +317,7 @@ async function finishRegistration(){
 }
 function otp(){
   root.append(nav(authOrigin),authHeading(t("رمز التحقق","Verification code"),otpDescription()));
-  const f=field(t("رمز التحقق","Verification code"),"000000","text");f.i.classList.add("otp");numericField(f,6);f.i.autocomplete="one-time-code";f.i.readOnly=preview||!challenge;f.i.value=preview?"000000":"";root.append(f.l);
+  const f=field(t("رمز التحقق","Verification code"),"000000","text");f.i.classList.add("otp");numericField(f,6);f.i.autocomplete="one-time-code";f.i.readOnly=!preview&&!challenge;f.i.value="";root.append(f.l);
   const resend=btn(t("إعادة إرسال الرمز","Resend code"),async()=>{
     if(preview){toast(t("هذا رمز تجريبي فقط","Sample code only"));return}
     if(!challenge||authBusy)return;const done=beginAuthBusy();if(!done)return;resend.disabled=true;
@@ -323,7 +325,8 @@ function otp(){
     catch(e){toast(e.status===429?t("انتظر قليلًا قبل طلب رمز جديد.","Wait before requesting a new code."):t("تعذر إرسال الرمز.","Unable to send the code."))}finally{resend.disabled=false;done()}
   },"link-button");root.append(resend);
   const verify=primary(t("تحقق","Verify"),async()=>{
-    if(preview){go("profile");return}const code=RePay.digits(f.i.value);
+    const code=RePay.digits(f.i.value);
+    if(preview){if(internalDemo&&demoOtp&&code===demoOtp){go("profile");return}toast(t("أدخل الرمز التجريبي الصحيح","Enter the correct sample code"));return}
     if(!challenge||!/^\d{6}$/.test(code)){toast(t("أدخل الرمز الصحيح","Enter the correct code"));return}
     const done=beginAuthBusy();if(!done)return;verify.disabled=true;
     try{const r=await RePay.api("/api/auth/otp/verify",{method:"POST",data:{challengeId:challenge,code}});if(r.status!=="verified")throw Error();
