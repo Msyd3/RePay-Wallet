@@ -150,3 +150,38 @@ test('transaction currency ink is the brand black in both layouts',async()=>{
   assert.match(figCss,/\.fig-debit p\{color:#1d1d1f!important\}/);
   assert.match(fig,/symbol\.src="\/assets\/sar-ink\.svg"/);
 });
+
+test("authenticated vault cards use persisted test metadata and server-confirmed preferences",async()=>{
+  const v={id:"a".repeat(32),brand:"Visa",last4:"4242",isPrimary:true,agentEnabled:false,isTest:true};
+  const m={id:"b".repeat(32),brand:"mada",last4:"0002",isPrimary:false,agentEnabled:false,isTest:true};
+  let server=[v];const calls=[];
+  const api=async(path,options)=>{
+    if(path==="/api/session")return {csrfToken:"test"};
+    if(path==="/api/profile")return {fullName:"Demo User",phone:"05••••••78"};
+    if(path==="/api/wallet/test-cards"&&!options)return {backend:"vault",cards:server.map(c=>({...c}))};
+    calls.push([path,options.data]); 
+    if(path==="/api/wallet/test-cards"&&options.data.fixture==="mada"){server.push(m);return {}}
+    if(path.endsWith("/primary")){for(const c of server)c.isPrimary=c.id===options.data.id;return {}}
+    if(path.endsWith("/agent")){server.find(c=>c.id===options.data.id).agentEnabled=options.data.enabled;return {}}
+    if(path.endsWith("/remove")){server=server.filter(c=>c.id!==options.data.id);if(server.length)server[0].isPrimary=true;return {}}
+    throw Error("unexpected");
+  };
+  const {root,overlay,history}=runtime("en","/cards/",{preview:false,api});await settled();await settled();
+  assert.equal(root.querySelectorAll(".card-list-row").length,1);
+  root.querySelectorAll(".icon-btn")[1].click();
+  root.querySelector("select").value="mada";root.querySelector(".primary").click();await settled();await settled();
+  assert.equal(root.querySelectorAll(".card-list-row").length,2);
+  root.querySelectorAll(".card-list-row")[1].click();assert.equal(root.querySelectorAll('[role="switch"]')[0].disabled,false);
+  root.querySelectorAll('[role="switch"]')[0].click();await settled();await settled();
+  assert.equal(root.querySelectorAll('[role="switch"]')[0].getAttribute("aria-checked"),"true");
+  root.querySelectorAll('[role="switch"]')[1].click();await settled();await settled();
+  assert.equal(root.querySelectorAll('[role="switch"]')[1].getAttribute("aria-checked"),"true");
+  root.querySelector(".card-remove").click();overlay.querySelector(".danger").click();await settled();await settled();
+  assert.equal(root.querySelectorAll(".card-list-row").length,1);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[
+    ["/api/wallet/test-cards",{fixture:"mada"}],
+    ["/api/wallet/test-cards/primary",{id:m.id}],
+    ["/api/wallet/test-cards/agent",{id:m.id,enabled:true}],
+    ["/api/wallet/test-cards/remove",{id:m.id}]
+  ]);
+});
