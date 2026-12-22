@@ -40,7 +40,7 @@ function runtime(locale='en',initial='/',{preview=true,internalDemo=preview,api,
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
   const storage=new Map();
   const context={document,location,history,URLSearchParams,localStorage:{getItem:()=>locale,setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout(){},console};
-  vm.createContext(context);const runnable=(internalDemo?source.replace("const internalDemo = false;", "const internalDemo = true;"):source).replace("const legalVersion = null;","const legalVersion = "+JSON.stringify(legalVersion)+";");vm.runInContext(runnable,context);
+  vm.createContext(context);const runnable=(internalDemo?source.replace("const internalDemo = false;", "const internalDemo = true;").replace("const demoOtp = null;", 'const demoOtp = "123456";'):source).replace("const legalVersion = null;","const legalVersion = "+JSON.stringify(legalVersion)+";");vm.runInContext(runnable,context);
   return {root,overlay,history,document,location,storage};
 }
 for(const lang of ['ar','en']){
@@ -85,6 +85,15 @@ for(const lang of ['ar','en']){
   test(lang+' verification preview uses a sample masked number',()=>{
     const {root}=runtime(lang,'/otp/');
     assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••78/);
+  });
+  test(lang+' isolated demo accepts only its fixed sample code without contacting the API',()=>{
+    const calls=[];
+    const {root,location}=runtime(lang,'/otp/',{api:(...args)=>{calls.push(args);throw Error('Demo must not call server')}});
+    root.querySelector('input').value='111111';root.querySelector('.primary').click();
+    assert.equal(location.pathname,'/otp/');
+    root.querySelector('input').value=lang==='ar'?'١٢٣٤٥٦':'123456';root.querySelector('.primary').click();
+    assert.equal(location.pathname,'/');
+    assert.equal(calls.length,0);
   });
   test(lang+' verification shows only masked digits after a confirmed request',async()=>{
     const sent=[];
@@ -200,7 +209,7 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   assert.match(root.querySelector("h1").textContent,/تسجيل الدخول|Sign in/);
   assert.ok(root.querySelector(".auth-brand-logo"));assert.ok(root.querySelector(".auth-panel .auth-field-label"));
   assert.equal(root.querySelectorAll("input").length,1);
-  assert.equal(root.querySelector(".auth-footer .auth-contact").href,"mailto:hi@repay.sa");
+  assert.equal(root.querySelector(".auth-footer-links .auth-contact").href,"mailto:hi@repay.sa");
   assert.deepEqual(root.querySelectorAll(".auth-footer .legal-link").map(a=>a.href),["/legal/privacy.pdf","/legal/terms.pdf"]);
   root.querySelector(".auth-switch").click();
   assert.equal(location.pathname,"/register/");
@@ -233,6 +242,7 @@ test("signup fails closed while approved PDFs are missing",async()=>{
   await settled();
   assert.equal(root.querySelector(".primary").disabled,true);
   assert.equal(root.querySelector(".consent-checkbox").disabled,true);
+  assert.equal(root.querySelector(".auth-legal-note"),null);
   assert.equal(root.querySelectorAll(".legal-link")[0].href,undefined);
 });
 test("provider failure does not display a fake code screen; loading logo and top toast",async()=>{
@@ -251,4 +261,28 @@ test("provider failure does not display a fake code screen; loading logo and top
   assert.match(css,/\.loading-logo\{[^}]*width:38px;height:38px;[^}]+filter:grayscale\(1\)/);
   assert.match(css,/\.wallet>\.repay-loading\{position:fixed;inset:0;[^}]+place-items:center/);
   assert.match(css,/\.auth-loading-overlay\{position:fixed;inset:0;[^}]+place-items:center/);
+});
+
+test("auth layout uses a small header mark, direction-aware heading and compact footer",async()=>{
+  const css=await readFile("public/css/wallet-v2.css","utf8");
+  assert.match(css,/\.auth-brand-logo\{[^}]*width:40px;height:40px/);
+  assert.match(css,/\.wallet\.auth-native\{[^}]*grid-template-rows:1fr auto 1fr/);
+  assert.match(css,/\.wallet\.auth-native \.auth-heading\{[^}]*align-items:flex-start;text-align:start/);
+  assert.match(css,/\.auth-panel>\.primary\+\.auth-switch-row[^}]*margin-block-start:calc\(4px - 18px\)/);
+  assert.match(css,/\.auth-footer-links \.legal-link,\.auth-footer-links \.auth-contact\{/);
+});
+test("the sample code cannot verify a production account without server confirmation",async()=>{
+  const calls=[];
+  const api=async(path,options)=>{
+    if(path==="/api/session")return {csrfToken:"test"};
+    if(path==="/api/profile")throw Error("Not signed in");
+    if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"test"};
+    if(path==="/api/auth/otp/verify"){calls.push(options.data.code);return {status:"rejected"}}
+    throw Error("Unexpected API");
+  };
+  const {root,location}=runtime("en","/login/",{preview:false,api});await settled();
+  root.querySelector("input").value="0512345678";root.querySelector(".primary").click();await settled();
+  root.querySelector("input").value="123456";root.querySelector(".primary").click();await settled();
+  assert.deepEqual(calls,["123456"]);assert.equal(location.pathname,"/otp/");
+  assert.equal(root.querySelector(".profile-header"),null);
 });
