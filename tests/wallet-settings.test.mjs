@@ -287,3 +287,25 @@ test("the sample code cannot verify a production account without server confirma
   assert.deepEqual(calls,["123456"]);assert.equal(location.pathname,"/otp/");
   assert.equal(root.querySelector(".profile-header"),null);
 });
+
+test("allowlisted preview enters only synthetic wallet via separate verification and no query toggle",async()=>{
+  const calls=[];
+  const api=async(path,options)=>{
+    calls.push([path,options?.data]);
+    if(path==="/api/session")return {csrfToken:"test"};
+    if(path==="/api/profile")throw Error("Not signed in");
+    if(path==="/api/auth/otp/request")return {status:"preview_challenge",challengeId:"sample"};
+    if(path==="/api/auth/otp/preview-verify")return {status:"preview_verified"};
+    throw Error("Unexpected API "+path);
+  };
+  const {root,location}=runtime("ar","/login/",{preview:false,api});await settled();
+  root.querySelector("input").value="0500000078";root.querySelector(".primary").click();await settled();
+  assert.equal(location.pathname,"/otp/");
+  assert.equal(calls.find(c=>c[0]==="/api/auth/otp/request")[1].allowPreview,true);
+  assert.match(root.querySelector(".auth-heading .muted").textContent,/تجريبي/);
+  root.querySelector("input").value="١٢٣٤٥٦";root.querySelector(".primary").click();await settled();
+  assert.equal(location.pathname,"/");assert.equal(location.search,"");
+  assert.match(root.textContent,/معاينة تجريبية/);
+  assert.equal(calls.filter(c=>c[0]==="/api/profile").length,1);
+  assert.ok(!calls.some(c=>c[0]==="/api/auth/otp/verify"));
+});
