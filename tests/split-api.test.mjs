@@ -61,3 +61,18 @@ test("synthetic vault preferences use the pinned wallet API, not the vault direc
   assert.ok(calls.every(c=>c.url.startsWith("https://repay-whatsapp-gateway-xtnyng.tarout.app/")));
   assert.equal(calls[2].opts.headers["X-CSRF-Token"],C);
 });
+
+test("preview verification never rotates credentials or authenticates",async()=>{
+  const calls=[];
+  const r=run(async(url,opts)=>{
+    calls.push({path:url.pathname,auth:opts.headers.Authorization});
+    if(url.pathname==="/api/session")return json({csrfToken:C,sessionToken:A});
+    if(url.pathname==="/api/auth/otp/preview-verify")return json({status:"preview_verified"});
+    if(url.pathname==="/api/profile")return json({},401);
+    throw Error("unexpected");
+  });
+  const verified=await r.api("/api/auth/otp/preview-verify",{method:"POST",data:{challengeId:C,code:"123456"}});
+  assert.equal(verified.status,"preview_verified");
+  await assert.rejects(r.api("/api/profile"));
+  assert.equal(calls.at(-1).auth,"Bearer "+A);
+});
