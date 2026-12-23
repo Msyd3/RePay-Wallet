@@ -65,9 +65,9 @@ for(const lang of ['ar','en']){
     root.querySelector('.card-list-row').click();
     assert.equal(root.querySelectorAll('[role="switch"]').length,2);
     assert.equal(root.querySelectorAll('[role="switch"]')[0].getAttribute('aria-checked'),'true');
+    assert.equal(root.querySelectorAll('[role="switch"]')[0].disabled,true);
     root.querySelectorAll('[role="switch"]')[0].click();
-    assert.equal(root.querySelectorAll('[role="switch"]')[0].getAttribute('aria-checked'),'false');
-    root.querySelectorAll('[role="switch"]')[0].click();
+    assert.equal(root.querySelectorAll('[role="switch"]')[0].getAttribute('aria-checked'),'true');
     root.querySelectorAll('[role="switch"]')[1].click();
     assert.equal(root.querySelectorAll('[role="switch"]')[1].getAttribute('aria-checked'),'true');
     history.back();root.querySelector('.card-list-row').click();
@@ -308,4 +308,30 @@ test("allowlisted preview enters only synthetic wallet via separate verification
   assert.match(root.textContent,/معاينة تجريبية/);
   assert.equal(calls.filter(c=>c[0]==="/api/profile").length,1);
   assert.ok(!calls.some(c=>c[0]==="/api/auth/otp/verify"));
+});
+
+for(const lang of ["ar","en"])test(lang+" preview always has one primary while cards exist and promotes on deletion",()=>{
+  const {root,overlay}=runtime(lang,"/cards/add/");
+  root.querySelector("select").value="mastercard";
+  root.querySelector(".primary").click();
+  assert.equal(root.querySelectorAll(".card-list-row").length,2);
+  assert.equal(root.querySelectorAll(".primary-tag").length,1);
+  root.querySelectorAll(".card-list-row")[1].click();
+  assert.equal(root.querySelectorAll('[role="switch"]')[0].disabled,false);
+  root.querySelectorAll('[role="switch"]')[0].click();
+  assert.equal(root.querySelectorAll('[role="switch"]')[0].disabled,true);
+  assert.equal(root.querySelectorAll('[role="switch"]')[0].getAttribute("aria-checked"),"true");
+  root.querySelector(".card-remove").click();overlay.querySelector(".danger").click();
+  assert.equal(root.querySelectorAll(".card-list-row").length,1);
+  assert.equal(root.querySelectorAll(".primary-tag").length,1);
+  root.querySelector(".card-list-row").click();
+  assert.equal(root.querySelectorAll('[role="switch"]')[0].getAttribute("aria-checked"),"true");
+  root.querySelector(".card-remove").click();overlay.querySelector(".danger").click();
+  assert.equal(root.querySelectorAll(".card-list-row").length,0);
+  assert.equal(root.querySelectorAll(".primary-tag").length,0);
+  root.querySelectorAll(".nav button")[1].click();
+  root.querySelector("select").value="mada";
+  root.querySelector(".primary").click();
+  assert.equal(root.querySelectorAll(".card-list-row").length,1);
+  assert.equal(root.querySelectorAll(".primary-tag").length,1);
 });
