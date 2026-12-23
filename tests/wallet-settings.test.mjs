@@ -335,3 +335,33 @@ for(const lang of ["ar","en"])test(lang+" preview always has one primary while c
   assert.equal(root.querySelectorAll(".card-list-row").length,1);
   assert.equal(root.querySelectorAll(".primary-tag").length,1);
 });
+
+test("approved preview starts with clean synthetic cards on the next sign-in",async()=>{
+  const api=async(path)=>{
+    if(path==="/api/session")return {csrfToken:"test"};
+    if(path==="/api/profile")throw Error("Not signed in");
+    if(path==="/api/auth/otp/request")return {status:"preview_challenge",challengeId:"sample"};
+    if(path==="/api/auth/otp/preview-verify")return {status:"preview_verified"};
+    throw Error("Unexpected API "+path);
+  };
+  const {root,overlay,location}=runtime("en","/login/",{preview:false,api});await settled();
+  async function login(){
+    root.querySelector("input").value="0500000078";root.querySelector(".primary").click();await settled();
+    root.querySelector("input").value="123456";root.querySelector(".primary").click();await settled();
+    assert.equal(location.pathname,"/");
+  }
+  await login();
+  root.querySelectorAll("button").find(b=>b.textContent==="Cards").click();
+  root.querySelector(".card-list-row").click();
+  root.querySelector(".card-remove").click();overlay.querySelector(".danger").click();
+  assert.equal(root.querySelectorAll(".card-list-row").length,0);
+  root.querySelector(".back").click();
+  root.querySelectorAll("button").find(b=>b.textContent==="Sign out").click();
+  overlay.querySelector(".primary").click();
+  assert.equal(location.pathname,"/login/");
+  await login();
+  root.querySelectorAll("button").find(b=>b.textContent==="Cards").click();
+  assert.equal(root.querySelectorAll(".card-list-row").length,1);
+  assert.equal(root.querySelectorAll(".primary-tag").length,1);
+  assert.match(root.querySelector(".card-list-row").textContent,/4242/);
+});
