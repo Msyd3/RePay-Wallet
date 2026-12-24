@@ -226,8 +226,8 @@ function subscriptionScreen(){
   root.append(append(el("section","subs-hero"),money(remaining.toFixed(2),true),el("p","muted",caption)));
   const rings=el("div","subs-rings");rings.setAttribute("aria-hidden","true");for(let i=0;i<9;i++)rings.append(el("span"));
   const chevron=point=>{const c=el("span","subs-chevron point-"+point);c.setAttribute("aria-hidden","true");return c};
-  const prev=btn("",()=>{subscriptionMonthOffset--;subscriptionFlip=-1;render()},"icon-btn subs-prev");prev.append(chevron(lang==="ar"?"right":"left"));prev.setAttribute("aria-label",t("الشهر السابق","Previous month"));
-  const next=btn("",()=>{subscriptionMonthOffset++;subscriptionFlip=1;render()},"icon-btn subs-next");next.append(chevron(lang==="ar"?"left":"right"));next.setAttribute("aria-label",t("الشهر التالي","Next month"));
+  const prev=btn("",()=>{subscriptionMonthOffset--;subscriptionFlip=-1;render()},"icon-btn subs-prev");prev.append(chevron("left"));prev.setAttribute("aria-label",t("الشهر السابق","Previous month"));
+  const next=btn("",()=>{subscriptionMonthOffset++;subscriptionFlip=1;render()},"icon-btn subs-next");next.append(chevron("right"));next.setAttribute("aria-label",t("الشهر التالي","Next month"));
   const calHead=append(el("div","subs-cal-head"),append(el("h2","subs-month"),el("span","subs-month-name",monthName+" "),el("span","subs-year",String(year))),append(el("div","subs-cal-nav"),prev,next));
   const weekdays=lang==="ar"?["الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"]:["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
   const grid=el("div","subs-grid");
