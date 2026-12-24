@@ -11,7 +11,7 @@ const pendingTransfer=pathReview||reviewId(params.get("id"));
 if(pendingTransfer && (location.pathname==="/" || location.pathname==="/index.html" || location.pathname.replace(/\/$/,"")==="/summary" || location.pathname==="/summary.html" || pathReview)){
   location.replace("/approval/?id="+pendingTransfer);return;
 }
-const readLocale=()=>{try{return localStorage.getItem("repay-wallet-language")==="en"?"en":"ar"}catch{return "ar"}};
+const readLocale=()=>{try{const saved=localStorage.getItem("repay-wallet-language");if(saved==="ar"||saved==="en")return saved}catch{}const device=(typeof navigator!=="undefined"&&(navigator.languages?.[0]||navigator.language))||"ar";return String(device).toLowerCase().startsWith("ar")?"ar":"en"};
 let transferReview=null,transferError=false,transferLoading=false;
 let lang=readLocale(), preview=internalDemo&&!pendingTransfer&&params.get("preview")==="1", profile=null, apiReady=false, loading=!preview, modal=null, lastFocus=null, cards=[{id:"visa",brand:"Visa",last4:"4242"}], savedCards=null, cardLoading=false, cardLoadError=false, demoName="", demoEmail="", avatarId="", challenge=null, maskedOtpPhone=null, maskedOtpEmail=null, approvalDecision=null;
 // The exact version must match the approved PDF pair and the server.
@@ -30,7 +30,8 @@ const assets="/assets/wallet-v2/";
 const title=(label)=>el("h1","",label), muted=(label)=>el("p","muted",label), spacer=()=>el("div","spacer");
 function note(label){return el("p","notice",label)}
 function toast(label){document.querySelector(".toast")?.remove();const n=el("div","toast",label);n.setAttribute("role","status");document.body.append(n);setTimeout(()=>n.remove(),3500)}
-function applyLanguage(){document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";try{localStorage.setItem("repay-wallet-language",lang)}catch{}}
+function applyLanguage(){document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr"}
+function persistLanguage(){try{localStorage.setItem("repay-wallet-language",lang)}catch{}}
 function go(p,replace=false){closeSheet(false);if(p==="login"||p==="register"){challenge=null;maskedOtpPhone=null;maskedOtpEmail=null;signupData=null;previewChallenge=false;authOrigin=p;}const path=p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/";const query=preview&&internalDemo?"?preview=1":pendingTransfer&&["login","register","otp","approval"].includes(p)?"?id="+pendingTransfer:"";history[replace?"replaceState":"pushState"]({}, "",path+query);render();window.scrollTo(0,0)}
 function group(...rows){return append(el("section","group"),...rows)}
 function row(label,value,action){const content=action?btn("",action,"row"):el("div","row");const val=el("div","value");if(value)append(val,el("span","",value));return append(content,el("strong","",label),val)}
@@ -53,7 +54,7 @@ function sheet(heading,description,content,{avatarPicker=false,native=false}={})
 function confirm(heading,description,label,fn,options){sheet(heading,description,[btn(label,fn,"pill danger"),secondary(t("إلغاء","Cancel"),()=>closeSheet())],options)}
 function available(){return preview||!!profile}
 function noService(){toast(t("هذه الخدمة غير مرتبطة بالخادم بعد.","This service is not connected yet."))}
-function showLanguage(){let selected=lang;const list=group();for(const [code,label] of [["ar","العربية"],["en","English"]]){const b=btn("",()=>{selected=code;for(const c of list.children)c.querySelector("span").textContent=c.dataset.code===selected?"✓":""},"lang-choice");b.dataset.code=code;append(b,el("strong","",label),el("span","selected-label",code===selected?"✓":""));list.append(b)}sheet(t("اللغة","Language"),"",[list,primary(t("تم","Done"),()=>{lang=selected;applyLanguage();closeSheet(false);render()})])}
+function showLanguage(){let selected=lang;const list=group();for(const [code,label] of [["ar","العربية"],["en","English"]]){const b=btn("",()=>{selected=code;for(const c of list.children)c.querySelector("span").textContent=c.dataset.code===selected?"✓":""},"lang-choice");b.dataset.code=code;append(b,el("strong","",label),el("span","selected-label",code===selected?"✓":""));list.append(b)}sheet(t("اللغة","Language"),"",[list,primary(t("تم","Done"),()=>{lang=selected;persistLanguage();applyLanguage();closeSheet(false);render()})])}
 function chooseAvatar(){
   if(!available()){go("login");return}
   let chosen=(preview?avatarId:profile?.avatar?.id)||"remoji-01";
@@ -334,11 +335,12 @@ function authField(label,placeholder,type,value=""){
   return f;
 }
 function authFooter(){
-  const contact=el("a","auth-contact",t("تواصل معنا","Contact us"));
+  const contact=el("a","auth-contact-pill",t("تواصل معنا","Contact us"));
   contact.href="mailto:hi@repay.sa";
-  const links=append(el("div","auth-footer-links"),legalVersion?legalLink("privacy"):btn(t("سياسة الخصوصية","Privacy policy"),()=>legal("privacy"),"legal-link"),legalVersion?legalLink("terms"):btn(t("الشروط والأحكام","Terms and conditions"),()=>legal("terms"),"legal-link"));
-  links.append(contact);
-  return append(el("footer","auth-footer"),links);
+  const language=btn(lang==="ar"?"English":"العربية",()=>{lang=lang==="ar"?"en":"ar";persistLanguage();render()},"auth-language");
+  language.setAttribute("aria-label",t("تغيير اللغة إلى الإنجليزية","Change language to Arabic"));
+  const links=append(el("div","auth-footer-links"),legalVersion?legalLink("privacy"):btn(t("سياسة الخصوصية","Privacy policy"),()=>legal("privacy"),"legal-link"),legalVersion?legalLink("terms"):btn(t("الشروط والأحكام","Terms and conditions"),()=>legal("terms"),"legal-link"),language);
+  return append(el("footer","auth-footer"),contact,links);
 }
 function loadingLogo(){
   const box=append(el("div","repay-loading"),image(assets+"b9233c54be36e33e.png","loading-logo",""));
@@ -503,7 +505,7 @@ function otp(){
       }else{signupData=null;go(pendingTransfer?"approval":"profile",true)}
     }catch{toast(t("تعذر التحقق من الرمز","Unable to verify code"))}
     finally{verify.disabled=false;done()}
-  });verify.disabled=!preview&&!challenge;root.append(verify);
+  });verify.disabled=!preview&&!challenge;root.append(verify,authFooter());
 }
 function completeRegistration(){
   root.classList.remove("fig-shell");root.classList.add("registration-form");authForm(true,true);

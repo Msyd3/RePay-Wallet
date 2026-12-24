@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 const source=await readFile('public/js/pages/wallet-v2.js','utf8');
 
 // Minimal DOM surface to exercise the native settings controller without a browser.
-function runtime(locale='en',initial='/',{preview=true,internalDemo=preview,api,legalVersion=null}={}){
+function runtime(locale='en',initial='/',{preview=true,internalDemo=preview,api,legalVersion=null,deviceLanguage=null,storedLanguage=undefined}={}){
   const document={activeElement:null};
   const nodes=new Set();
   class Element{
@@ -39,7 +39,7 @@ function runtime(locale='en',initial='/',{preview=true,internalDemo=preview,api,
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
   const storage=new Map();
-  const context={document,location,history,URLSearchParams,localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?locale:null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},console};
+  const context={document,location,history,URLSearchParams,navigator:{language:deviceLanguage||(locale==='ar'?'ar-SA':'en-US'),languages:[deviceLanguage||(locale==='ar'?'ar-SA':'en-US')]},localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?(storedLanguage===undefined?locale:storedLanguage):null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},console};
   vm.createContext(context);const runnable=(internalDemo?source.replace("const internalDemo = false;", "const internalDemo = true;").replace("const demoOtp = null;", 'const demoOtp = "123456";'):source).replace("const legalVersion = null;","const legalVersion = "+JSON.stringify(legalVersion)+";");vm.runInContext(runnable,context);
   return {root,overlay,history,document,location,storage,timers};
 }
@@ -114,7 +114,7 @@ for(const lang of ['ar','en']){
     assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••78/);
     assert.doesNotMatch(root.textContent,/0512345678|966512345678/);
     assert.doesNotMatch(location.href,/0512345678|966512345678|test-challenge/);
-    assert.deepEqual([...storage.keys()],['repay-wallet-language','repay-login-identifier']);
+    assert.deepEqual([...storage.keys()],['repay-login-identifier']);
     root.querySelector('.link-button').click();await settled();
     assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••78/);
     root.querySelector('.back').click();
@@ -239,7 +239,7 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   assert.match(root.querySelector("h1").textContent,/تسجيل الدخول|Sign in/);
   assert.ok(root.querySelector(".auth-brand-logo"));assert.ok(root.querySelector(".auth-panel .auth-field-label"));
   assert.equal(root.querySelectorAll("input").length,1);
-  assert.equal(root.querySelector(".auth-footer-links .auth-contact").href,"mailto:hi@repay.sa");
+  assert.equal(root.querySelector(".auth-footer .auth-contact-pill").href,"mailto:hi@repay.sa");
   assert.deepEqual(root.querySelectorAll(".auth-footer .legal-link").map(a=>a.href),["/legal/privacy.pdf","/legal/terms.pdf"]);
   root.querySelector(".auth-switch").click();
   assert.equal(location.pathname,"/register/");
@@ -300,7 +300,7 @@ test("auth layout uses a small header mark, direction-aware heading and compact 
   assert.match(css,/\.wallet\.auth-native\{[^}]*grid-template-rows:1fr auto 1fr/);
   assert.match(css,/\.wallet\.auth-native \.auth-heading\{[^}]*align-items:flex-start;text-align:start/);
   assert.match(css,/\.auth-panel>\.primary\+\.auth-switch-row[^}]*margin-block-start:calc\(4px - 18px\)/);
-  assert.match(css,/\.auth-footer-links \.legal-link,\.auth-footer-links \.auth-contact\{/);
+  assert.match(css,/\.auth-contact-pill\{/);
 });
 test("the sample code cannot verify a production account without server confirmation",async()=>{
   const calls=[];
@@ -432,4 +432,18 @@ test('signup checks while filling whether the account is already registered',asy
   assert.ok(calls.some(c=>c[0]==='/api/auth/check'));
   assert.match(root.querySelector('.auth-availability').textContent,/مسجل من قبل/);
   assert.equal(root.querySelector('.primary').disabled,true);
+});
+
+test('language follows device until user changes it, then stays saved',async()=>{
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');throw Error('Unexpected API')};
+  const device=runtime(null,'/login/',{preview:false,api,deviceLanguage:'en-US',storedLanguage:null});await settled();
+  assert.match(device.root.textContent,/Sign in/);
+  assert.equal(device.storage.has('repay-wallet-language'),false);
+  const toggle=device.root.querySelector('.auth-language');assert.ok(toggle);assert.equal(toggle.textContent,'العربية');
+  assert.ok(device.root.querySelector('.auth-contact-pill'));
+  toggle.click();await settled();
+  assert.match(device.root.textContent,/تسجيل الدخول/);
+  assert.equal(device.storage.get('repay-wallet-language'),'ar');
+  const saved=runtime(null,'/login/',{preview:false,api,deviceLanguage:'en-US',storedLanguage:'ar'});await settled();
+  assert.match(saved.root.textContent,/تسجيل الدخول/);
 });
