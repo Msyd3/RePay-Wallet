@@ -187,7 +187,7 @@
 @keyframes subs-flip-next{from{transform:translateX(26px);opacity:.35}to{transform:translateX(0);opacity:1}}
 @keyframes subs-flip-prev{from{transform:translateX(-26px);opacity:.35}to{transform:translateX(0);opacity:1}}
 @media (prefers-reduced-motion:reduce){.subs-page.flip-next,.subs-page.flip-prev{animation:none}}
-.subs-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
+.subs-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;direction:ltr}
 .subs-weekday{text-align:center;font-size:10.5px;font-weight:500;color:var(--muted);padding-bottom:6px;white-space:nowrap;overflow:hidden}
 .subs-day{position:relative;aspect-ratio:1;display:grid;place-items:center;font-size:15px;font-weight:500}
 .subs-day.outside{color:#c7c7cc}

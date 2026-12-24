@@ -229,10 +229,10 @@ function subscriptionScreen(){
   const prev=btn("",()=>{subscriptionMonthOffset--;subscriptionFlip=-1;render()},"icon-btn subs-prev");prev.append(chevron("left"));prev.setAttribute("aria-label",t("الشهر السابق","Previous month"));
   const next=btn("",()=>{subscriptionMonthOffset++;subscriptionFlip=1;render()},"icon-btn subs-next");next.append(chevron("right"));next.setAttribute("aria-label",t("الشهر التالي","Next month"));
   const calHead=append(el("div","subs-cal-head"),append(el("h2","subs-month"),el("span","subs-month-name",monthName+" "),el("span","subs-year",String(year))),append(el("div","subs-cal-nav"),prev,next));
-  const weekdays=lang==="ar"?["الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"]:["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const weekdays=lang==="ar"?["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"]:["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
   const grid=el("div","subs-grid");
   for(const day of weekdays)grid.append(el("span","subs-weekday",day));
-  const firstOffset=(shown.getDay()+6)%7;
+  const firstOffset=shown.getDay();
   for(let cell=0;cell<42;cell++){
     const date=new Date(year,month,cell-firstOffset+1);
     const inMonth=date.getMonth()===month;

@@ -164,6 +164,7 @@ for(const lang of ['ar','en'])test(lang+' subscriptions calendar shows remaining
   const {root}=runtime(lang,'/subscriptions/');
   assert.equal(root.querySelectorAll('.subs-day').length,42);
   assert.equal(root.querySelectorAll('.subs-marker').length,6);
+  assert.equal(root.querySelector('.subs-weekday').textContent,lang==='ar'?'الأحد':'Sun');
   assert.ok(root.querySelector('.subs-hero .amount'));
   assert.equal(root.querySelector('.subs-sort'),null);
   assert.ok(root.querySelector('.subs-prev .subs-chevron'));
