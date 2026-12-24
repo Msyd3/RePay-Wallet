@@ -149,6 +149,17 @@ for(const lang of ['ar','en'])test(lang+' transactions use the RePay ink currenc
   assert.equal(amounts.length,2);
   for(const amount of amounts)assert.equal(amount.children[0].src,'/assets/sar-ink.svg');
 });
+for(const lang of ['ar','en'])test(lang+' subscriptions row sits under cards and transactions',()=>{
+  const {root,location}=runtime(lang);
+  const labels=root.querySelectorAll('.settings-row').map(row=>row.querySelector('strong').textContent);
+  const expected=lang==='ar'?['البطاقات','العمليات','الاشتراكات']:['Cards','Transactions','Subscriptions'];
+  assert.deepEqual(labels.slice(3,6),expected);
+  const row=root.querySelectorAll('.settings-row')[5];
+  assert.ok(row.querySelector('.icon-subscription'));
+  row.click();
+  assert.equal(location.pathname,'/subscriptions/');
+  assert.equal(root.querySelector('h1').textContent,expected[2]);
+});
 test('transaction currency ink is the brand black in both layouts',async()=>{
   const svg=await readFile('public/assets/sar-ink.svg','utf8');
   assert.match(svg,/fill: #1d1d1f;/);
