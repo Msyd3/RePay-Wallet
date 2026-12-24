@@ -13,7 +13,7 @@ if(pendingTransfer && (location.pathname==="/" || location.pathname==="/index.ht
 }
 const readLocale=()=>{try{return localStorage.getItem("repay-wallet-language")==="en"?"en":"ar"}catch{return "ar"}};
 let transferReview=null,transferError=false,transferLoading=false;
-let lang=readLocale(), preview=internalDemo&&!pendingTransfer&&params.get("preview")==="1", profile=null, apiReady=false, loading=!preview, modal=null, lastFocus=null, cards=[{id:"visa",brand:"Visa",last4:"4242"}], savedCards=null, cardLoading=false, cardLoadError=false, demoName="", demoEmail="", avatarId="", challenge=null, maskedOtpPhone=null, approvalDecision=null;
+let lang=readLocale(), preview=internalDemo&&!pendingTransfer&&params.get("preview")==="1", profile=null, apiReady=false, loading=!preview, modal=null, lastFocus=null, cards=[{id:"visa",brand:"Visa",last4:"4242"}], savedCards=null, cardLoading=false, cardLoadError=false, demoName="", demoEmail="", avatarId="", challenge=null, maskedOtpPhone=null, maskedOtpEmail=null, approvalDecision=null;
 // The exact version must match the approved PDF pair and the server.
 const legalVersion = null;
 const legalFiles={privacy:"/legal/privacy.pdf",terms:"/legal/terms.pdf"};
@@ -31,7 +31,7 @@ const title=(label)=>el("h1","",label), muted=(label)=>el("p","muted",label), sp
 function note(label){return el("p","notice",label)}
 function toast(label){document.querySelector(".toast")?.remove();const n=el("div","toast",label);n.setAttribute("role","status");document.body.append(n);setTimeout(()=>n.remove(),3500)}
 function applyLanguage(){document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";try{localStorage.setItem("repay-wallet-language",lang)}catch{}}
-function go(p,replace=false){closeSheet(false);if(p==="login"||p==="register"){challenge=null;maskedOtpPhone=null;signupData=null;previewChallenge=false;authOrigin=p;}const path=p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/";const query=preview&&internalDemo?"?preview=1":pendingTransfer&&["login","register","otp","approval"].includes(p)?"?id="+pendingTransfer:"";history[replace?"replaceState":"pushState"]({}, "",path+query);render();window.scrollTo(0,0)}
+function go(p,replace=false){closeSheet(false);if(p==="login"||p==="register"){challenge=null;maskedOtpPhone=null;maskedOtpEmail=null;signupData=null;previewChallenge=false;authOrigin=p;}const path=p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/";const query=preview&&internalDemo?"?preview=1":pendingTransfer&&["login","register","otp","approval"].includes(p)?"?id="+pendingTransfer:"";history[replace?"replaceState":"pushState"]({}, "",path+query);render();window.scrollTo(0,0)}
 function group(...rows){return append(el("section","group"),...rows)}
 function row(label,value,action){const content=action?btn("",action,"row"):el("div","row");const val=el("div","value");if(value)append(val,el("span","",value));return append(content,el("strong","",label),val)}
 function avatar(id="",small=false){return /^remoji-(0[1-9]|10)$/.test(id)?image("/assets/avatars/"+id+".png","avatar",t("الصورة الشخصية","Avatar")):el("span","avatar avatar-default")}
@@ -267,8 +267,9 @@ function approval(){root.append(nav("profile"));if(!preview){root.append(title(t
 function otpDescription(){
   const phone=preview?"05••••••78":maskedOtpPhone;
   if(preview||previewChallenge)return t("رمز تحقق تجريبي للرقم ","Sample verification code for ")+"\u2066"+(phone||"05••••••78")+"\u2069";
-  if(phone)return t("تم طلب إرسال رمز تحقق إلى الرقم ","Verification code requested for ")+"\u2066"+phone+"\u2069";
-  return t("أدخل رمز التحقق المرسل إلى رقم جوالك.","Enter the verification code for your mobile number.");
+  if(maskedOtpEmail)return t("تم إرسال رمز التحقق إلى بريدك الإلكتروني ","Verification code sent to your email ")+"\u2066"+maskedOtpEmail+"\u2069";
+  if(phone)return t("سيصلك رمز التحقق على بريدك الإلكتروني المرتبط بالرقم ","Verification code will be sent to the email linked to ")+"\u2066"+phone+"\u2069";
+  return t("أدخل رمز التحقق المرسل إلى بريدك الإلكتروني.","Enter the verification code sent to your email.");
 }
 function normalizedName(value){
   const name=String(value??"").trim().replace(/\s+/gu," ");
@@ -281,6 +282,22 @@ function normalizedEmail(value){
   const local=parts[0],labels=parts[1].split(".");
   if(!/^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/.test(local)||labels.length<2||!labels.every(label=>/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label)))return null;
   return local+"@"+parts[1].toLowerCase();
+}
+function normalizedSaudiMobile(value){
+  let digits=RePay.digits(value).replace(/[^0-9]/g,"");
+  if(digits.startsWith("966"))digits="0"+digits.slice(3);
+  else if(/^5[0-9]{8}$/.test(digits))digits="0"+digits;
+  return /^05[0-9]{8}$/.test(digits)?digits:null;
+}
+function loginIdentifier(value){
+  const email=normalizedEmail(value);
+  if(email)return {email};
+  const phone=normalizedSaudiMobile(value);
+  return phone?{phone}:null;
+}
+function maskedEmail(email){
+  const [local,domain]=email.split("@");
+  return local.slice(0,1)+"•••@"+domain;
 }
 function numericField(f,max){
   const normalize=()=>{f.i.value=RePay.digits(f.i.value).replace(/[^0-9]/g,"").slice(0,max)};
@@ -323,18 +340,32 @@ function signupConsent(){
 function authForm(signup=false,verified=false){
   root.classList.add("auth-native");
   const brand=append(el("header","auth-brand"),image(assets+"b9233c54be36e33e.png","auth-brand-logo","RePay"));
-  const panel=append(el("section","auth-panel"),authHeading(signup?t("إنشاء حساب جديد","Create an account"):t("تسجيل الدخول","Sign in"),signup?t("أنشئ حسابك في ري باي","Create your RePay account"):t("أدخل رقم جوالك للمتابعة","Enter your mobile number to continue"),false));
+  const panel=append(el("section","auth-panel"),authHeading(signup?t("إنشاء حساب جديد","Create an account"):t("تسجيل الدخول","Sign in"),signup?t("أنشئ حسابك في ري باي","Create your RePay account"):t("أدخل رقم جوالك أو بريدك الإلكتروني للمتابعة","Enter your mobile number or email to continue"),false));
   const fields=el("div","auth-fields");panel.append(fields);
   root.append(brand,panel,authFooter());
   let name=null,email=null,consent=null;
   if(signup){name=authField(t("الاسم الثنائي","Full name"),"","text",signupData?.fullName||"");name.i.autocomplete="name";name.i.maxLength=80;name.i.required=true;fields.append(name.l);
     email=authField(t("البريد الإلكتروني","Email address"),"","email",signupData?.email||"");email.i.autocomplete="email";email.i.maxLength=254;email.i.dir="ltr";email.i.required=true;fields.append(email.l)}
-  const phone=authField(t("رقم الجوال","Mobile number"),"05XXXXXXXX","tel",verified?(profile?.phone||maskedOtpPhone||""):"");
-  phone.i.setAttribute("aria-label",t("رقم الجوال","Mobile number"));phone.i.autocomplete="tel-national";phone.i.required=true;
+  const phoneLabel=signup||verified?t("رقم الجوال","Mobile number"):t("رقم الجوال أو البريد الإلكتروني","Mobile number or email");
+  const phone=authField(phoneLabel,"",signup||verified?"tel":"text",verified?(profile?.phone||maskedOtpPhone||""):"");
+  phone.i.setAttribute("aria-label",phoneLabel);phone.i.autocomplete=signup||verified?"tel-national":"username";phone.i.required=true;
   phone.i.readOnly=verified||!apiReady||preview;
-  if(!verified)numericField(phone,10);else phone.i.dir="ltr";
-  fields.append(phone.l);
+  if(signup&&!verified)numericField(phone,10);else phone.i.dir="ltr";
+  const countryCode=el("span","auth-country-code","+966");
+  countryCode.dir="ltr";countryCode.setAttribute("aria-hidden","true");
+  const phoneRow=append(el("div","auth-phone-row"),countryCode,phone.l);
+  phoneRow.dir="ltr";
+  fields.append(phoneRow);
+  const availability=el("p","auth-availability");availability.setAttribute("role","status");availability.hidden=true;fields.append(availability);
   if(signup){const c=signupConsent();consent=c.consent;fields.append(c.row)}
+  let alreadyRegistered=false,checkTimer=null,checkedKey="";
+  const identifier=()=>signup?{phone:normalizedSaudiMobile(phone.i.value)}:loginIdentifier(phone.i.value);
+  const valid=()=>{
+    if(verified)return apiReady&&!preview;
+    if(!apiReady||preview||alreadyRegistered)return false;
+    if(signup)return !!normalizedName(name.i.value)&&!!normalizedEmail(email.i.value)&&!!normalizedSaudiMobile(phone.i.value)&&!!legalVersion&&consent.checked;
+    return !!identifier();
+  };
   const send=primary(t("متابعة","Continue"),async()=>{
     if(authBusy)return;
     const fullName=signup?normalizedName(name.i.value):null;
@@ -342,22 +373,57 @@ function authForm(signup=false,verified=false){
     if(signup&&!fullName){toast(t("أدخل اسمًا ثنائيًا، كل اسم ثلاثة حروف على الأقل.","Enter two names, each at least three letters."));return}
     if(signup&&!contactEmail){toast(t("أدخل بريدًا إلكترونيًا صالحًا.","Enter a valid email address."));return}
     if(signup&&(!legalVersion||!consent.checked)){toast(t("وافق على سياسة الخصوصية والشروط والأحكام للمتابعة.","Accept the privacy policy and terms to continue."));return}
-    const local=RePay.digits(phone.i.value).replace(/[^0-9]/g,"");
-    if(!verified&&!/^05[0-9]{8}$/.test(local)){toast(t("أدخل رقم جوال سعودي من 10 أرقام.","Enter a valid 10-digit Saudi mobile number."));return}
+    if(signup&&alreadyRegistered){toast(t("هذا الحساب مسجل من قبل. سجل الدخول.","This account is already registered. Sign in."));return}
+    const id=identifier(),local=id?.phone||null;
+    if(!verified&&signup&&!local){toast(t("أدخل رقم جوال سعودي من 10 أرقام.","Enter a valid 10-digit Saudi mobile number."));return}
+    if(!verified&&!signup&&!id){toast(t("أدخل رقم جوال سعودي أو بريدًا إلكترونيًا صالحًا.","Enter a valid Saudi mobile number or email address."));return}
     const done=beginAuthBusy();if(!done)return;
     send.disabled=true;
     try{
       if(signup)signupData={fullName,email:contactEmail,acceptedTerms:true,legalVersion};
       if(verified){await finishRegistration();return}
-      challenge=null;maskedOtpPhone=null;previewChallenge=false;authOrigin=signup?"register":"login";
-      const result=await RePay.api("/api/auth/otp/request",{method:"POST",data:{phone:"+966"+local.slice(1),...(!signup&&!pendingTransfer?{allowPreview:true}:{})}});
+      challenge=null;maskedOtpPhone=null;maskedOtpEmail=null;previewChallenge=false;authOrigin=signup?"register":"login";
+      // Until Saudi mobile OTP is activated, the code is delivered by email:
+      // login by email sends {email}; signup sends both so the code goes to the new email.
+      const data=signup?{phone:"+966"+local.slice(1),email:contactEmail}:id.email?{email:id.email,...(!pendingTransfer?{allowPreview:true}:{})}:{phone:"+966"+local.slice(1),...(!pendingTransfer?{allowPreview:true}:{})};
+      const result=await RePay.api("/api/auth/otp/request",{method:"POST",data});
       if(result.status==="preview_challenge"&&!signup&&!pendingTransfer)previewChallenge=true;
+      else if(result.status==="already_registered"){alreadyRegistered=true;availability.hidden=false;availability.textContent=t("هذا الحساب مسجل من قبل. سجل الدخول.","This account is already registered. Sign in.");return}
       else if(result.status!=="sent")throw Error("Unconfirmed challenge");
-      challenge=RePay.safeId(result.challengeId);maskedOtpPhone="05"+"•".repeat(6)+local.slice(-2);go("otp");
+      challenge=RePay.safeId(result.challengeId);
+      if(signup||id.email)maskedOtpEmail=maskedEmail(signup?contactEmail:id.email);
+      if(local)maskedOtpPhone="05"+"•".repeat(6)+local.slice(-2);
+      go("otp");
     }catch(e){toast(e.status===429?t("انتظر قليلًا قبل طلب رمز جديد.","Wait before requesting a new code."):verified?t("تعذر إنشاء الحساب.","Unable to create your account."):t("تعذر إرسال رمز التحقق. حاول مرة أخرى.","Unable to send the verification code. Try again."));}
-    finally{send.disabled=false;done()}
+    finally{send.disabled=!valid();done()}
   });
-  send.disabled=!apiReady||preview||signup&&!legalVersion;panel.append(send);
+  const updateSend=()=>{
+    const id=identifier();
+    countryCode.classList.toggle("auth-country-code-muted",!!id?.email||/@/.test(phone.i.value));
+    send.disabled=!valid();
+  };
+  const scheduleCheck=()=>{
+    if(!signup||verified||!apiReady||preview)return;
+    const contactEmail=normalizedEmail(email.i.value),local=normalizedSaudiMobile(phone.i.value);
+    if(!contactEmail&&!local){alreadyRegistered=false;availability.hidden=true;updateSend();return}
+    const key=(contactEmail||"")+"|"+(local||"");
+    if(key===checkedKey)return;
+    clearTimeout(checkTimer);
+    checkTimer=setTimeout(async()=>{
+      checkedKey=key;
+      try{
+        const result=await RePay.api("/api/auth/check",{method:"POST",data:{...(contactEmail?{email:contactEmail}:{}),...(local?{phone:"+966"+local.slice(1)}:{})}});
+        alreadyRegistered=result.registered===true||result.available===false;
+        availability.hidden=!alreadyRegistered;
+        if(alreadyRegistered)availability.textContent=t("هذا الحساب مسجل من قبل. سجل الدخول.","This account is already registered. Sign in.");
+      }catch{alreadyRegistered=false;availability.hidden=true}
+      updateSend();
+    },600);
+  };
+  for(const f of [name,email,phone].filter(Boolean))f.i.addEventListener("input",()=>{alreadyRegistered=false;availability.hidden=true;checkedKey="";updateSend();scheduleCheck()});
+  if(consent)consent.addEventListener("change",updateSend);
+  panel.append(send);
+  updateSend();
   if(!apiReady&&!preview)panel.append(note(t("تسجيل الدخول غير متاح حاليًا.","Sign-in is currently unavailable.")));
   if(verified){
     panel.append(btn(t("العودة لتسجيل الدخول","Back to sign in"),async()=>{if(authBusy)return;try{await RePay.api("/api/auth/logout",{method:"POST"});profile=null;signupData=null;go("login",true)}catch{noService()}}, "auth-switch link-button"));

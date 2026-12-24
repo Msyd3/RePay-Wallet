@@ -32,7 +32,12 @@
       for(const child of [...content.children])if(child.classList.contains("flex-[1_0_0]"))child.remove();
       const heading=q(f,"Heading");if(index===0&&heading)heading.querySelector("p").textContent=lang==="ar"?"التسجيل":"Sign up";
       const phone=q(f,"Mobile number");if(phone){
-        const parts=phone.querySelectorAll("p");if(parts.length>1){parts[0].remove();parts[1].textContent="05X XXX XXXX";}
+        const parts=phone.querySelectorAll("p");
+        if(parts.length>1){parts[0].textContent="+966";parts[0].classList.add("fig-country-code");parts[0].dir="ltr";parts[1].textContent="";}
+      }
+      if(heading)for(const p of heading.querySelectorAll("p")){
+        if(p.textContent.includes("أدخل رقم جوالك للمتابعة"))p.textContent="أدخل رقم جوالك أو بريدك الإلكتروني للمتابعة";
+        if(p.textContent.includes("Enter your mobile number to continue"))p.textContent="Enter your mobile number or email to continue";
       }
     }
     // The 72px badge is centered within its icon container.
@@ -95,8 +100,11 @@
     if(index===4)profileData(f,old,lang,preview);
     if(index===0){
       const phone=q(f,"Mobile number"),p=phone?.querySelector("p:last-child");
-      const input=replaceInput(p,old.querySelector("input"),{dir:"ltr",placeholder:"05X XXX XXXX",align:"left"});if(input){input.parentElement.classList.add("fig-phone-entry");input.setAttribute("aria-label",lang==="ar"?"رقم الجوال":"Mobile number")}
-      const next=preview?old.querySelector(".link-button"):old.querySelector(".pill.primary");bind(q(f,"Continue"),next);if(preview)next?.remove();
+      const src=old.querySelector("input");
+      const input=replaceInput(p,src,{dir:"ltr",placeholder:"",align:"left"});if(input){input.parentElement.classList.add("fig-phone-entry");input.setAttribute("aria-label",lang==="ar"?"رقم الجوال أو البريد الإلكتروني":"Mobile number or email")}
+      const next=preview?old.querySelector(".link-button"):old.querySelector(".pill.primary");const cont=q(f,"Continue");bind(cont,next);if(preview)next?.remove();
+      const syncContinue=()=>{if(cont&&next&&!preview){cont.setAttribute("aria-disabled",String(!!next.disabled));cont.tabIndex=next.disabled?-1:0}const code=q(f,"Mobile number")?.querySelector(".fig-country-code");if(code)code.classList.toggle("fig-country-code-muted",/@/.test(input?.value||""))};
+      input?.addEventListener("input",syncContinue);syncContinue();
     }
     if(index===1){
       const group=q(f,"Six digit code"),src=old.querySelector("input");const boxes=[...(group?.children||[])],inputs=[];

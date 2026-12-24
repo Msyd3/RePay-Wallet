@@ -201,3 +201,11 @@
 .subs-row{display:flex;align-items:center;gap:12px;padding:8px 2px}
 .subs-icon{width:44px;height:44px;border-radius:13px;color:#fff;display:grid;place-items:center;font-weight:700;font-size:17px;flex:none}
 .subs-row .amount{margin-inline-start:auto;font-size:16px}
+
+/* Phone-or-email sign-in: country code box beside the number box. */
+.auth-phone-row{display:flex;gap:8px;direction:ltr;width:100%}
+.auth-phone-row .auth-field{flex:1;min-width:0}
+.auth-country-code{display:flex;align-items:center;justify-content:center;min-width:76px;padding:10px 14px;background:var(--auth-surface,#f3f3f5);border:1px solid transparent;border-radius:16px;font-size:17px;font-weight:500;color:var(--auth-ink,#1d1d1f)}
+.auth-country-code-muted{opacity:.35}
+.auth-availability{margin:0;font-size:14px;color:#ff3b30}
+.wallet.auth-native .auth-field:focus-within{border-color:#1d1d1f;background:var(--auth-surface)}

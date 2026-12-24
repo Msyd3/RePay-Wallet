@@ -52,3 +52,14 @@
 .fig-page.fig-auth .fig-auth-back{position:absolute;top:16px;left:max(24px,calc((100% - 480px)/2));width:44px;z-index:2}
 .fig-page[data-screen="4"]:has(.fig-preview-label) [data-name="Identity"]{margin-top:20px}
 .fig-page[data-screen="4"] .fig-preview-label{top:3px}
+
+/* No blue caret/focus lines in auth inputs. */
+.fig-page .fig-otp,.fig-page .fig-input{caret-color:#1d1d1f;outline:none}
+.fig-page .fig-otp:focus,.fig-page .fig-input:focus{outline:none;border-color:transparent}
+.fig-page.fig-auth .fig-country-code{display:flex;align-items:center;justify-content:center;background:#f5f5f7;border-radius:16px;padding:0 14px;font-size:17px;color:#1d1d1f;flex:none}
+.fig-page.fig-auth .fig-country-code-muted{opacity:.35}
+.fig-page.fig-auth [data-name="Continue"][aria-disabled="true"]{opacity:.45}
+.fig-page.fig-auth [data-name="Mobile number"]{background:transparent!important;border-radius:0}
+.fig-page.fig-auth [data-name="Mobile number"]>div{gap:8px;padding:0!important;direction:ltr}
+.fig-page.fig-auth .fig-country-code{height:64px;border-radius:24px;padding:0 18px}
+.fig-page.fig-auth .fig-phone-entry{flex:1;height:64px;display:flex;align-items:center;background:#f5f5f7;border-radius:24px;padding:0 16px!important}

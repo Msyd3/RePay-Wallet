@@ -35,13 +35,13 @@ function runtime(locale='en',initial='/',{preview=true,internalDemo=preview,api,
   body.append(root,overlay);
   document.createElement=t=>new Element(t);document.getElementById=id=>id==='wallet'?root:overlay;document.documentElement=new Element('html');document.body=body;document.querySelector=s=>body.querySelector(s);document.addEventListener=()=>{};
   const location={pathname:initial,search:preview?'?preview=1':'',get href(){return 'https://wallet.example'+this.pathname+this.search}};
-  const listeners={},stack=[{state:{},url:location.href}];let i=0;
+  const listeners={},timers=[],stack=[{state:{},url:location.href}];let i=0;
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
   const storage=new Map();
-  const context={document,location,history,URLSearchParams,localStorage:{getItem:()=>locale,setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout(){},console};
+  const context={document,location,history,URLSearchParams,localStorage:{getItem:()=>locale,setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},console};
   vm.createContext(context);const runnable=(internalDemo?source.replace("const internalDemo = false;", "const internalDemo = true;").replace("const demoOtp = null;", 'const demoOtp = "123456";'):source).replace("const legalVersion = null;","const legalVersion = "+JSON.stringify(legalVersion)+";");vm.runInContext(runnable,context);
-  return {root,overlay,history,document,location,storage};
+  return {root,overlay,history,document,location,storage,timers};
 }
 for(const lang of ['ar','en']){
   test(lang+' profile avatar preview and save',()=>{
@@ -89,9 +89,9 @@ for(const lang of ['ar','en']){
   test(lang+' isolated demo accepts only its fixed sample code without contacting the API',()=>{
     const calls=[];
     const {root,location}=runtime(lang,'/otp/',{api:(...args)=>{calls.push(args);throw Error('Demo must not call server')}});
-    root.querySelector('input').value='111111';root.querySelector('.primary').click();
+    root.querySelector('input').value='111111';root.querySelector('input').handlers.input?.forEach(f=>f());root.querySelector('.primary').click();
     assert.equal(location.pathname,'/otp/');
-    root.querySelector('input').value=lang==='ar'?'١٢٣٤٥٦':'123456';root.querySelector('.primary').click();
+    root.querySelector('input').value=lang==='ar'?'١٢٣٤٥٦':'123456';root.querySelector('input').handlers.input?.forEach(f=>f());root.querySelector('.primary').click();
     assert.equal(location.pathname,'/');
     assert.equal(calls.length,0);
   });
@@ -106,7 +106,7 @@ for(const lang of ['ar','en']){
     };
     const {root,location,storage}=runtime(lang,'/login/',{preview:false,api});
     await settled();
-    root.querySelector('input').value=lang==='ar'?'٠٥١٢٣٤٥٦٧٨':'0512345678';
+    root.querySelector('input').value=lang==='ar'?'٠٥١٢٣٤٥٦٧٨':'0512345678';root.querySelector('input').handlers.input?.forEach(f=>f());
     root.querySelector('.primary').click();
     await settled();
     assert.equal(sent[0],'+966512345678');
@@ -119,7 +119,7 @@ for(const lang of ['ar','en']){
     assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••78/);
     root.querySelector('.back').click();
     assert.equal(location.pathname,'/login/');
-    root.querySelector('input').value='0555555559';
+    root.querySelector('input').value='0555555559';root.querySelector('input').handlers.input?.forEach(f=>f());
     root.querySelector('.primary').click();await settled();
     assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••59/);
   });
@@ -127,7 +127,7 @@ for(const lang of ['ar','en']){
 test('an unconfirmed OTP response cannot claim it was requested',async()=>{
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');return {status:'failed',challengeId:'not-confirmed'};};
   const {root,location}=runtime('en','/login/',{preview:false,api});await settled();
-  root.querySelector('input').value='0512345678';
+  root.querySelector('input').value='0512345678';root.querySelector('input').handlers.input?.forEach(f=>f());
   root.querySelector('.primary').click();await settled();
   assert.equal(location.pathname,'/login/');
   assert.equal(root.querySelector('.primary').disabled,false);
@@ -245,7 +245,7 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   assert.equal(location.pathname,"/register/");
   const [name,email,phone,consent]=root.querySelectorAll("input");
   assert.equal(email.type,"email");assert.equal(email.required,true);assert.equal(root.querySelectorAll(".auth-field").length,3);
-  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"05XXXXXXXX");
+  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"");assert.ok(root.querySelector(".auth-country-code"));
   phone.value="٠٥١٢٣٤٥٦٧٨٩١";phone.handlers.input[0]();assert.equal(phone.value,"0512345678");assert.equal(phone.maxLength,10);
   assert.equal(consent.checked,false);
   assert.equal(root.querySelectorAll(".consent-row .legal-link").length,2);
@@ -259,9 +259,9 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   assert.equal(calls.filter(x=>x[0].includes("/otp/request")).length,0);
   consent.checked=true;
   for(const bad of ["", "person", "person@example", "person..name@example.com", "person@-example.com"]){email.value=bad;root.querySelector(".primary").click();await settled();assert.equal(calls.filter(x=>x[0].includes("/otp/request")).length,0)}
-  email.value="person@Example.com";root.querySelector(".primary").click();await settled();
+  email.value="person@Example.com";for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());consent.handlers.change?.forEach(fn=>fn());root.querySelector(".primary").click();await settled();
   assert.equal(location.pathname,"/otp/");
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0].includes("/otp/request"))[1])),{phone:"+966512345678"});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0].includes("/otp/request"))[1])),{phone:"+966512345678",email:"person@example.com"});
   const code=root.querySelector("input");code.value="١٢٣٤٥٦٧";code.handlers.input[0]();assert.equal(code.value,"123456");
   root.querySelector(".primary").click();await settled();await settled();
   assert.equal(location.pathname,"/");
@@ -281,7 +281,7 @@ test("provider failure does not display a fake code screen; loading logo and top
   const calls=[];
   const api=async(path)=>{calls.push(path);if(path==="/api/session")return{csrfToken:"test"};if(path==="/api/profile")throw Error("not signed in");return new Promise(r=>resolve=r)};
   const {root,document,location}=runtime("en","/login/",{preview:false,api});await settled();
-  root.querySelector("input").value="0512345678";root.querySelector(".primary").click();
+  root.querySelector("input").value="0512345678";root.querySelector("input").handlers.input?.forEach(f=>f());root.querySelector(".primary").click();
   assert.ok(document.querySelector(".auth-loading-overlay").querySelector(".loading-logo"));
   resolve({status:"failed"});await settled();
   assert.equal(location.pathname,"/login/");
@@ -312,8 +312,8 @@ test("the sample code cannot verify a production account without server confirma
     throw Error("Unexpected API");
   };
   const {root,location}=runtime("en","/login/",{preview:false,api});await settled();
-  root.querySelector("input").value="0512345678";root.querySelector(".primary").click();await settled();
-  root.querySelector("input").value="123456";root.querySelector(".primary").click();await settled();
+  root.querySelector("input").value="0512345678";root.querySelector("input").handlers.input?.forEach(f=>f());root.querySelector(".primary").click();await settled();
+  root.querySelector("input").value="123456";root.querySelector("input").handlers.input?.forEach(f=>f());root.querySelector(".primary").click();await settled();
   assert.deepEqual(calls,["123456"]);assert.equal(location.pathname,"/otp/");
   assert.equal(root.querySelector(".profile-header"),null);
 });
@@ -329,11 +329,11 @@ test("allowlisted preview enters only synthetic wallet via separate verification
     throw Error("Unexpected API "+path);
   };
   const {root,location}=runtime("ar","/login/",{preview:false,api});await settled();
-  root.querySelector("input").value="0500000078";root.querySelector(".primary").click();await settled();
+  root.querySelector("input").value="0500000078";root.querySelector("input").handlers.input?.forEach(f=>f());root.querySelector(".primary").click();await settled();
   assert.equal(location.pathname,"/otp/");
   assert.equal(calls.find(c=>c[0]==="/api/auth/otp/request")[1].allowPreview,true);
   assert.match(root.querySelector(".auth-heading .muted").textContent,/تجريبي/);
-  root.querySelector("input").value="١٢٣٤٥٦";root.querySelector(".primary").click();await settled();
+  root.querySelector("input").value="١٢٣٤٥٦";root.querySelector("input").handlers.input?.forEach(f=>f());root.querySelector(".primary").click();await settled();
   assert.equal(location.pathname,"/");assert.equal(location.search,"");
   assert.match(root.textContent,/معاينة تجريبية/);
   assert.equal(calls.filter(c=>c[0]==="/api/profile").length,1);
@@ -376,8 +376,8 @@ test("approved preview starts with clean synthetic cards on the next sign-in",as
   };
   const {root,overlay,location}=runtime("en","/login/",{preview:false,api});await settled();
   async function login(){
-    root.querySelector("input").value="0500000078";root.querySelector(".primary").click();await settled();
-    root.querySelector("input").value="123456";root.querySelector(".primary").click();await settled();
+    root.querySelector("input").value="0500000078";root.querySelector("input").handlers.input?.forEach(f=>f());root.querySelector(".primary").click();await settled();
+    root.querySelector("input").value="123456";root.querySelector("input").handlers.input?.forEach(f=>f());root.querySelector(".primary").click();await settled();
     assert.equal(location.pathname,"/");
   }
   await login();
@@ -394,4 +394,41 @@ test("approved preview starts with clean synthetic cards on the next sign-in",as
   assert.equal(root.querySelectorAll(".card-list-row").length,1);
   assert.equal(root.querySelectorAll(".primary-tag").length,1);
   assert.match(root.querySelector(".card-list-row").textContent,/4242/);
+});
+
+test('login accepts email, sends code by email, and disables continue for non-Saudi numbers',async()=>{
+  const calls=[];
+  const api=async(path,options)=>{calls.push([path,options?.data]);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')throw Error('Not signed in');
+    if(path==='/api/auth/otp/request')return {status:'sent',challengeId:'email-challenge'};
+    throw Error('Unexpected API')};
+  const {root,location}=runtime('ar','/login/',{preview:false,api});await settled();
+  const input=root.querySelector('input'),send=root.querySelector('.primary');
+  assert.match(root.textContent,/أدخل رقم جوالك أو بريدك الإلكتروني للمتابعة/);
+  assert.ok(root.querySelector('.auth-country-code'));
+  input.value='0412345678';input.handlers.input.forEach(f=>f());assert.equal(send.disabled,true);
+  input.value='person@Example.com';input.handlers.input.forEach(f=>f());assert.equal(send.disabled,false);
+  send.click();await settled();
+  assert.equal(location.pathname,'/otp/');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/auth/otp/request')[1])),{email:'person@example.com',allowPreview:true});
+  assert.match(root.querySelector('.auth-heading .muted').textContent,/بريدك الإلكتروني/);
+});
+test('signup checks while filling whether the account is already registered',async()=>{
+  const calls=[];
+  const api=async(path,options)=>{calls.push([path,options?.data]);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')throw Error('Not signed in');
+    if(path==='/api/auth/check')return {registered:true};
+    throw Error('Unexpected API')};
+  const {root,timers}=runtime('ar','/register/',{preview:false,api,legalVersion:'test-document-version'});await settled();
+  const [name,email,phone,consent]=root.querySelectorAll('input');
+  name.value='سالم أحمد';email.value='person@example.com';phone.value='0512345678';consent.checked=true;
+  for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());
+  consent.handlers.change?.forEach(fn=>fn());
+  for(const fn of timers.splice(0))await fn();
+  await settled();
+  assert.ok(calls.some(c=>c[0]==='/api/auth/check'));
+  assert.match(root.querySelector('.auth-availability').textContent,/مسجل من قبل/);
+  assert.equal(root.querySelector('.primary').disabled,true);
 });
