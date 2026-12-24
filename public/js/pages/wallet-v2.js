@@ -201,7 +201,63 @@ function cardDetailScreen(){
   if(!preview&&cardBackend!=="vault")root.append(muted(t("إعدادات البطاقة الأساسية وشراء الوكيل غير مرتبطة بالخادم بعد.","Primary card and agent purchase settings are not connected yet.")));
 }
 function transactionScreen(){root.append(nav(),title(t("العمليات","Transactions")));if(!preview){root.append(note(t("سجل عمليات الدفع غير متاح حاليًا.","Payment history is not available yet.")));return}root.append(demoNote());for(const item of [["249.00",t("شراء إلكتروني · متجر تجريبي","Online purchase · Example Store"),"20 Dec 2026 · 2:37 PM"],["650.00",t("حجز رحلة","Flight booking"),"19 Dec 2026 · 9:15 AM"]]){const card=append(el("div","txn"),avatar(),append(el("div","stack"),el("strong","","Re"),el("small","",item[1]),el("small","",item[2])),money(item[0],true));root.append(card)}}
-function subscriptionScreen(){root.append(nav(),title(t("الاشتراكات","Subscriptions")));if(!preview){root.append(note(t("إدارة الاشتراكات غير متاحة حاليًا.","Subscriptions are not available yet.")));return}root.append(demoNote(),el("div","empty",t("لا توجد اشتراكات حاليًا","No subscriptions yet")))}
+let subscriptionMonthOffset=0;
+const previewSubscriptions=[
+  {day:2,ar:"ملاحظات",en:"Notes",amount:39,initial:"N",tone:0},
+  {day:6,ar:"حماية",en:"Security",amount:14.99,initial:"1",tone:1},
+  {day:18,ar:"موسيقى",en:"Music",amount:21.99,initial:"M",tone:2},
+  {day:21,ar:"تصميم",en:"Design",amount:75,initial:"D",tone:3},
+  {day:24,ar:"تخزين",en:"Storage",amount:11.99,initial:"S",tone:4},
+  {day:28,ar:"أفلام",en:"Movies",amount:39.99,initial:"F",tone:5}
+];
+function subscriptionScreen(){
+  root.append(nav(),title(t("الاشتراكات","Subscriptions")));
+  if(preview)root.append(demoNote());
+  const items=preview?previewSubscriptions:[];
+  const now=new Date(), today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const shown=new Date(today.getFullYear(),today.getMonth()+subscriptionMonthOffset,1);
+  const year=shown.getFullYear(), month=shown.getMonth();
+  const daysInMonth=new Date(year,month+1,0).getDate();
+  const dated=items.map(item=>{const day=Math.min(item.day,daysInMonth);return {...item,day,date:new Date(year,month,day)}}).sort((a,b)=>a.day-b.day);
+  const remaining=dated.filter(item=>item.date>=today).reduce((sum,item)=>sum+item.amount,0);
+  const locale=lang==="ar"?"ar-SA-u-ca-gregory":"en-GB";
+  const monthName=new Intl.DateTimeFormat(locale,{month:"long"}).format(shown);
+  const caption=subscriptionMonthOffset===0?t("المتبقي هذا الشهر","Remaining this month"):subscriptionMonthOffset>0?t("المستحق في هذا الشهر","Due this month"):t("استحق في هذا الشهر","Was due this month");
+  root.append(append(el("section","subs-hero"),money(remaining.toFixed(2),true),el("p","muted",caption)));
+  const rings=el("div","subs-rings");rings.setAttribute("aria-hidden","true");for(let i=0;i<9;i++)rings.append(el("span"));
+  const prev=btn(lang==="ar"?"›":"‹",()=>{subscriptionMonthOffset--;render()},"icon-btn subs-prev");prev.setAttribute("aria-label",t("الشهر السابق","Previous month"));
+  const next=btn(lang==="ar"?"‹":"›",()=>{subscriptionMonthOffset++;render()},"icon-btn subs-next");next.setAttribute("aria-label",t("الشهر التالي","Next month"));
+  const calHead=append(el("div","subs-cal-head"),append(el("h2","subs-month"),el("span","subs-month-name",monthName+" "),el("span","subs-year",String(year))),append(el("div","subs-cal-nav"),prev,next));
+  const weekdays=lang==="ar"?["الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"]:["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+  const grid=el("div","subs-grid");
+  for(const day of weekdays)grid.append(el("span","subs-weekday",day));
+  const firstOffset=(shown.getDay()+6)%7;
+  for(let cell=0;cell<42;cell++){
+    const date=new Date(year,month,cell-firstOffset+1);
+    const inMonth=date.getMonth()===month;
+    const item=inMonth?dated.find(x=>x.day===date.getDate()):null;
+    const box=el("div","subs-day"+(inMonth?"":" outside")+(date.getTime()===today.getTime()?" today":""));
+    if(item){
+      const marker=el("span","subs-marker tone-"+item.tone,item.initial);
+      const paid=date<today;
+      const badge=el("span","subs-badge"+(paid?" paid":""),paid?"✓":String(date.getDate()));
+      box.append(marker,badge);
+      box.setAttribute("aria-label",t(item.ar,item.en)+" · "+date.getDate()+" "+monthName);
+    }else box.append(el("span","subs-date",String(date.getDate())));
+    grid.append(box);
+  }
+  root.append(append(el("section","subs-calendar"),rings,calHead,grid));
+  const upcoming=dated.filter(item=>item.date>=today);
+  root.append(append(el("div","subs-upcoming-head"),el("h2","",t("القادمة","Upcoming")),el("span","subs-sort",t("حسب التاريخ","By date")+" ⌄")));
+  if(!upcoming.length)root.append(el("div","empty",t("لا توجد اشتراكات قادمة","No upcoming subscriptions")));
+  for(const item of upcoming){
+    const diff=Math.round((item.date-today)/86400000);
+    const when=diff===0?t("اليوم","Today"):diff===1?t("غدًا","Tomorrow"):new Intl.DateTimeFormat(locale,{weekday:"long",day:"numeric",month:"long"}).format(item.date);
+    const icon=el("span","subs-icon tone-"+item.tone,item.initial);icon.setAttribute("aria-hidden","true");
+    root.append(append(el("article","subs-row"),icon,append(el("div","stack"),el("strong","",t(item.ar,item.en)),el("small","",when)),money(item.amount.toFixed(2),true)));
+  }
+  if(!preview)root.append(note(t("إدارة الاشتراكات غير متاحة حاليًا. ستظهر اشتراكاتك هنا عند تفعيلها.","Subscription management is not available yet. Your subscriptions will appear here once it is enabled.")));
+}
 function addCard(){if(!preview){root.append(nav("cards"),title(t("إضافة بطاقة دفع","Add payment card")),note(t("إضافة بطاقات الدفع غير متاحة حاليًا.","Adding payment cards is not available yet.")));return}root.append(nav("cards",null,true),append(el("div","hero"),append(el("div","card-icon"),image(assets+"fc1017414bca29e4.svg")),title(t("إضافة بطاقة دفع","Add a payment card")),muted(t("احفظ بطاقتك في خزنة ري باي","Save your card in your RePay Vault"))));root.append(note(t("بطاقات تجريبية فقط. لا تدخل أي بيانات بنكية حقيقية.","Test cards only. Never enter real bank card details.")));const name=field(t("اسم حامل البطاقة","Cardholder name"),t("الاسم على البطاقة","Name on card"),"text","",true),number=field(t("رقم البطاقة","Card number"),"XXXX XXXX XXXX XXXX","text","",true),expiry=field(t("تاريخ الانتهاء","Expiry date"),"MM / YY","text","",true),cvv=field("CVV","XXX","text","",true);for(const f of [number,expiry,cvv])f.i.dir="ltr";root.append(name.l,number.l,append(el("div","field-row"),expiry.l,cvv.l));
 const picker=el("div","test-card-picker"), label=el("label","",t("اختر بطاقة تجريبية","Choose a test card")),select=el("select","input");select.setAttribute("aria-label",label.textContent);for(const c of fixtures){const o=el("option","",c.brand+" · "+c.last4);o.value=c.id;select.append(o)}label.append(select);picker.append(label);root.append(picker);
 const save=primary(t("حفظ البطاقة التجريبية","Save test card"),async()=>{if(!available())return;const c=fixtures.find(x=>x.id===select.value);if(!c)return;save.disabled=true;try{if(preview){if(cards.some(x=>x.id===c.id)){toast(t("البطاقة محفوظة مسبقًا","Card already saved"));return}cards.push(c);if(!previewPrimaryId)previewPrimaryId=c.id}else{await RePay.api("/api/wallet/test-cards",{method:"POST",data:{fixture:c.id}});savedCards=null;cardLoadError=false}go("cards")}catch(e){toast(e.status===409?t("البطاقة محفوظة مسبقًا","Card already saved"):t("تعذر حفظ البطاقة","Unable to save card"))}finally{save.disabled=false}});save.disabled=!available();root.append(save);if(!available())root.append(primary(t("تسجيل الدخول","Sign in"),()=>go("login")),btn(t("استعراض تجريبي","Explore preview"),enablePreview,"link-button"))}

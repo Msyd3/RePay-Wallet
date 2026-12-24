@@ -160,6 +160,17 @@ for(const lang of ['ar','en'])test(lang+' subscriptions row sits under cards and
   assert.equal(location.pathname,'/subscriptions/');
   assert.equal(root.querySelector('h1').textContent,expected[2]);
 });
+for(const lang of ['ar','en'])test(lang+' subscriptions calendar shows remaining total, markers and upcoming',()=>{
+  const {root}=runtime(lang,'/subscriptions/');
+  assert.equal(root.querySelectorAll('.subs-day').length,42);
+  assert.equal(root.querySelectorAll('.subs-marker').length,6);
+  assert.ok(root.querySelector('.subs-hero .amount'));
+  root.querySelector('.subs-next').click();
+  assert.equal(root.querySelectorAll('.subs-row').length,6);
+  assert.ok(root.querySelector('.subs-hero').textContent.includes('202.96'));
+  root.querySelector('.subs-prev').click();
+  assert.equal(root.querySelectorAll('.subs-marker').length,6);
+});
 test('transaction currency ink is the brand black in both layouts',async()=>{
   const svg=await readFile('public/assets/sar-ink.svg','utf8');
   assert.match(svg,/fill: #1d1d1f;/);
@@ -179,13 +190,15 @@ for(const lang of ["ar","en"])test(lang+" production query cannot activate previ
     if(path==="/api/profile")return {fullName:"Verified User",phone:"+966511111111"};
     throw Error("unexpected: "+path);
   };
-  for(const path of ["/","/cards/","/cards/add/","/transactions/","/approval/"]){
+  for(const path of ["/","/cards/","/cards/add/","/transactions/","/subscriptions/","/approval/"]){
     const {root,location}=runtime(lang,path,{preview:true,internalDemo:false,api});await settled();await settled();
     assert.equal(location.search,"");
     assert.doesNotMatch(root.textContent,/Demo user|Example Store|4242|Preview|معاينة|تجريبي|249\.00/);
     assert.equal(root.querySelectorAll(".card-list-row").length,0);
     assert.equal(root.querySelectorAll(".test-card-picker").length,0);
     assert.equal(root.querySelectorAll(".txn").length,0);
+    assert.equal(root.querySelectorAll(".subs-row").length,0);
+    assert.equal(root.querySelectorAll(".subs-marker").length,0);
     assert.equal(root.querySelectorAll(".approval-actions").length,0);
     if(path==="/cards/add/")assert.equal(root.querySelectorAll("input").length,0);
   }
