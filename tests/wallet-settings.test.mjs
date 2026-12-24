@@ -246,7 +246,7 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   const [name,email,phone,consent]=root.querySelectorAll("input");
   assert.equal(email.type,"email");assert.equal(email.required,true);assert.equal(root.querySelectorAll(".auth-field").length,3);
   assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"");const country=root.querySelector(".auth-country-select");assert.ok(country);assert.ok(country.children.length>150);assert.match(country.textContent,/🇸🇦/);assert.match(country.textContent,/\+966/);
-  phone.value="٠٥١٢٣٤٥٦٧٨٩١";phone.handlers.input[0]();assert.equal(phone.value,"0512345678");assert.equal(phone.maxLength,10);
+  phone.value="٠٥١٢٣٤٥٦٧٨٩١";phone.handlers.input.forEach(f=>f());assert.equal(phone.value,"0512345678");assert.equal(phone.maxLength,10);
   assert.equal(consent.checked,false);
   assert.equal(root.querySelectorAll(".consent-row .legal-link").length,2);
   assert.equal(root.querySelectorAll(".consent-row .legal-link")[0].href,"/legal/privacy.pdf");
@@ -407,7 +407,8 @@ test('login accepts email, sends code by email, and disables continue for non-Sa
   const input=root.querySelector('input'),send=root.querySelector('.primary');
   assert.match(root.textContent,/أدخل رقم جوالك أو بريدك الإلكتروني للمتابعة/);
   assert.equal(root.querySelector('.auth-country-code'),null);assert.equal(root.querySelector('.auth-country-select'),null);assert.equal(input.dir,'rtl');
-  input.value='0412345678';input.handlers.input.forEach(f=>f());assert.equal(send.disabled,true);
+  input.value='٠٤١٢٣٤٥٦٧٨';input.handlers.input.forEach(f=>f());assert.equal(input.value,'0412345678');assert.equal(send.disabled,true);
+  input.value='٠٥١٢٣٤٥٦٧٨';input.handlers.input.forEach(f=>f());assert.equal(input.value,'0512345678');assert.equal(send.disabled,false);
   input.value='person@Example.com';input.handlers.input.forEach(f=>f());assert.equal(send.disabled,false);
   send.click();await settled();
   assert.equal(location.pathname,'/otp/');

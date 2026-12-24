@@ -371,6 +371,7 @@ function authForm(signup=false,verified=false){
   const phone=authField(phoneLabel,"",signup||verified?"tel":"text",verified?(profile?.phone||maskedOtpPhone||""):signup?"":rememberedLogin());
   phone.i.setAttribute("aria-label",phoneLabel);phone.i.autocomplete=signup||verified?"tel-national":"username";phone.i.required=true;
   phone.i.readOnly=verified||!apiReady||preview;
+  phone.i.addEventListener("input",()=>{phone.i.value=RePay.digits(phone.i.value)});
   if(signup&&!verified)numericField(phone,15);else phone.i.dir=lang==="ar"?"rtl":"ltr";
   // Login shows no country code: the number is remembered and its context
   // (Saudi local or international prefix) is accepted as typed. Signup gets

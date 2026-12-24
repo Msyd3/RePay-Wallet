@@ -54,7 +54,7 @@
     if(!p||!source)return;
     const i=document.createElement("input");i.className="fig-input";i.type=source.type;i.inputMode=source.inputMode;if(source.maxLength>=0)i.maxLength=source.maxLength;i.readOnly=source.readOnly;i.autocomplete=source.autocomplete;i.dir=opts.dir||source.dir||"auto";i.setAttribute("aria-label",opts.label||source.getAttribute("aria-label")||source.closest("label")?.textContent||"");
     i.placeholder=opts.placeholder??p.textContent.trim();i.value=source.value;if(opts.align)i.classList.add(opts.align==="right"?"fig-input-right":"fig-input-left");
-    i.addEventListener("input",()=>{source.value=i.value;source.dispatchEvent(new Event("input",{bubbles:true}))});
+    i.addEventListener("input",()=>{i.value=RePay.digits(i.value);source.value=i.value;source.dispatchEvent(new Event("input",{bubbles:true}))});
     const parent=p.parentElement;parent.classList.add("fig-control-slot");p.classList.add("fig-text");p.replaceChildren(i);p.classList.add("w-full");return i;
   }
   function profileData(f,old,lang,preview){
