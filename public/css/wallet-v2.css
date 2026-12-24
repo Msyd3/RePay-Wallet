@@ -185,8 +185,8 @@
 .subs-page{transform-origin:50% 0;backface-visibility:hidden}
 .subs-page.flip-next{animation:subs-flip-next .45s cubic-bezier(.2,.7,.3,1)}
 .subs-page.flip-prev{animation:subs-flip-prev .45s cubic-bezier(.2,.7,.3,1)}
-@keyframes subs-flip-next{from{transform:rotateX(72deg);opacity:.25}to{transform:rotateX(0);opacity:1}}
-@keyframes subs-flip-prev{from{transform:rotateX(-72deg);opacity:.25}to{transform:rotateX(0);opacity:1}}
+@keyframes subs-flip-next{from{transform:rotateX(34deg);opacity:.55}to{transform:rotateX(0);opacity:1}}
+@keyframes subs-flip-prev{from{transform:rotateX(-34deg);opacity:.55}to{transform:rotateX(0);opacity:1}}
 @media (prefers-reduced-motion:reduce){.subs-page.flip-next,.subs-page.flip-prev{animation:none}}
 .subs-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
 .subs-weekday{text-align:center;font-size:10.5px;font-weight:500;color:var(--muted);padding-bottom:6px;white-space:nowrap;overflow:hidden}
