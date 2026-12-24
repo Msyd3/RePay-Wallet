@@ -165,10 +165,15 @@ for(const lang of ['ar','en'])test(lang+' subscriptions calendar shows remaining
   assert.equal(root.querySelectorAll('.subs-day').length,42);
   assert.equal(root.querySelectorAll('.subs-marker').length,6);
   assert.ok(root.querySelector('.subs-hero .amount'));
+  assert.equal(root.querySelector('.subs-sort'),null);
+  assert.ok(root.querySelector('.subs-prev .subs-chevron'));
+  assert.ok(root.querySelector('.subs-next .subs-chevron'));
   root.querySelector('.subs-next').click();
+  assert.ok(root.querySelector('.subs-page.flip-next'));
   assert.equal(root.querySelectorAll('.subs-row').length,6);
   assert.ok(root.querySelector('.subs-hero').textContent.includes('202.96'));
   root.querySelector('.subs-prev').click();
+  assert.ok(root.querySelector('.subs-page.flip-prev'));
   assert.equal(root.querySelectorAll('.subs-marker').length,6);
 });
 test('transaction currency ink is the brand black in both layouts',async()=>{

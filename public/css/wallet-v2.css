@@ -176,8 +176,18 @@
 .subs-cal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
 .subs-month{font-size:19px;font-weight:700}
 .subs-year{color:var(--muted);font-weight:500}
-.subs-cal-nav{display:flex;gap:6px;direction:ltr}
-.subs-cal-nav .icon-btn{width:34px;height:34px;background:var(--surface);font-size:20px}
+.subs-cal-nav{display:flex;gap:6px}
+.subs-cal-nav .icon-btn{width:34px;height:34px;background:var(--surface);padding:0}
+.subs-chevron{width:9px;height:9px;border-top:2.2px solid #1d1d1f;border-right:2.2px solid #1d1d1f;border-radius:1px}
+.subs-chevron.point-right{transform:rotate(45deg);margin-left:-3px}
+.subs-chevron.point-left{transform:rotate(-135deg);margin-right:-3px}
+.subs-calendar{perspective:900px}
+.subs-page{transform-origin:50% 0;backface-visibility:hidden}
+.subs-page.flip-next{animation:subs-flip-next .45s cubic-bezier(.2,.7,.3,1)}
+.subs-page.flip-prev{animation:subs-flip-prev .45s cubic-bezier(.2,.7,.3,1)}
+@keyframes subs-flip-next{from{transform:rotateX(72deg);opacity:.25}to{transform:rotateX(0);opacity:1}}
+@keyframes subs-flip-prev{from{transform:rotateX(-72deg);opacity:.25}to{transform:rotateX(0);opacity:1}}
+@media (prefers-reduced-motion:reduce){.subs-page.flip-next,.subs-page.flip-prev{animation:none}}
 .subs-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
 .subs-weekday{text-align:center;font-size:10.5px;font-weight:500;color:var(--muted);padding-bottom:6px;white-space:nowrap;overflow:hidden}
 .subs-day{position:relative;aspect-ratio:1;display:grid;place-items:center;font-size:15px;font-weight:500}
@@ -189,7 +199,6 @@
 .tone-0{background:#1d1d1f}.tone-1{background:#315d82}.tone-2{background:#197d70}.tone-3{background:#7a4fa3}.tone-4{background:#008cff}.tone-5{background:#d92d20}
 .subs-upcoming-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px}
 .subs-upcoming-head h2{font-size:19px;font-weight:700}
-.subs-sort{background:var(--surface);color:var(--muted);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:500;white-space:nowrap}
 .subs-row{display:flex;align-items:center;gap:12px;padding:8px 2px}
 .subs-icon{width:44px;height:44px;border-radius:13px;color:#fff;display:grid;place-items:center;font-weight:700;font-size:17px;flex:none}
 .subs-row .amount{margin-inline-start:auto;font-size:16px}
