@@ -33,7 +33,7 @@
       const heading=q(f,"Heading");if(index===0&&heading)heading.querySelector("p").textContent=lang==="ar"?"التسجيل":"Sign up";
       const phone=q(f,"Mobile number");if(phone){
         const parts=phone.querySelectorAll("p");
-        if(parts.length>1){parts[0].textContent="+966";parts[0].classList.add("fig-country-code");parts[0].dir="ltr";parts[1].textContent="";}
+        if(parts.length>1){parts[0].remove();parts[1].textContent="";}
       }
       if(heading)for(const p of heading.querySelectorAll("p")){
         if(p.textContent.includes("أدخل رقم جوالك للمتابعة"))p.textContent="أدخل رقم جوالك أو بريدك الإلكتروني للمتابعة";
@@ -101,9 +101,9 @@
     if(index===0){
       const phone=q(f,"Mobile number"),p=phone?.querySelector("p:last-child");
       const src=old.querySelector("input");
-      const input=replaceInput(p,src,{dir:"ltr",placeholder:"",align:"left"});if(input){input.parentElement.classList.add("fig-phone-entry");input.setAttribute("aria-label",lang==="ar"?"رقم الجوال أو البريد الإلكتروني":"Mobile number or email")}
+      const input=replaceInput(p,src,{dir:lang==="ar"?"rtl":"ltr",placeholder:"",align:lang==="ar"?"right":"left"});if(input){input.parentElement.classList.add("fig-phone-entry");input.setAttribute("aria-label",lang==="ar"?"رقم الجوال أو البريد الإلكتروني":"Mobile number or email")}
       const next=preview?old.querySelector(".link-button"):old.querySelector(".pill.primary");const cont=q(f,"Continue");bind(cont,next);if(preview)next?.remove();
-      const syncContinue=()=>{if(cont&&next&&!preview){cont.setAttribute("aria-disabled",String(!!next.disabled));cont.tabIndex=next.disabled?-1:0}const code=q(f,"Mobile number")?.querySelector(".fig-country-code");if(code)code.classList.toggle("fig-country-code-muted",/@/.test(input?.value||""))};
+      const syncContinue=()=>{if(cont&&next&&!preview){cont.setAttribute("aria-disabled",String(!!next.disabled));cont.tabIndex=next.disabled?-1:0}};
       input?.addEventListener("input",syncContinue);syncContinue();
     }
     if(index===1){

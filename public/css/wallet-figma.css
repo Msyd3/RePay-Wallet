@@ -21,8 +21,8 @@
 .fig-page.fig-auth [data-name="Heading"]{margin:0}
 .fig-page.fig-auth .fig-side-actions{position:static;transform:none;max-width:100%;width:100%;margin-top:4px}
 .fig-page.fig-auth [data-name="Mobile number"]>div{padding-inline:16px}
-.fig-page.fig-auth .fig-phone-entry{padding:0!important;text-align:left!important;width:100%}
-.fig-page.fig-auth .fig-phone-entry input{text-align:left!important;color:#1d1d1f}
+.fig-page.fig-auth .fig-phone-entry{padding:0!important;width:100%}
+.fig-page.fig-auth .fig-phone-entry input{color:#1d1d1f}
 .fig-page.fig-auth .fig-phone-entry input::placeholder{color:#7a7a7a}
 .fig-page.fig-auth [data-name="Continue"],.fig-page.fig-auth [data-name="Verify"]{margin-top:8px}
 .fig-page .fig-otp{line-height:1.4!important}

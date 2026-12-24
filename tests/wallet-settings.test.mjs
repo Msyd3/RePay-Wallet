@@ -39,7 +39,7 @@ function runtime(locale='en',initial='/',{preview=true,internalDemo=preview,api,
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
   const storage=new Map();
-  const context={document,location,history,URLSearchParams,localStorage:{getItem:()=>locale,setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},console};
+  const context={document,location,history,URLSearchParams,localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?locale:null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},console};
   vm.createContext(context);const runnable=(internalDemo?source.replace("const internalDemo = false;", "const internalDemo = true;").replace("const demoOtp = null;", 'const demoOtp = "123456";'):source).replace("const legalVersion = null;","const legalVersion = "+JSON.stringify(legalVersion)+";");vm.runInContext(runnable,context);
   return {root,overlay,history,document,location,storage,timers};
 }
@@ -114,7 +114,7 @@ for(const lang of ['ar','en']){
     assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••78/);
     assert.doesNotMatch(root.textContent,/0512345678|966512345678/);
     assert.doesNotMatch(location.href,/0512345678|966512345678|test-challenge/);
-    assert.deepEqual([...storage.keys()],['repay-wallet-language']);
+    assert.deepEqual([...storage.keys()],['repay-wallet-language','repay-login-identifier']);
     root.querySelector('.link-button').click();await settled();
     assert.match(root.querySelector('.auth-heading .muted').textContent,/05••••••78/);
     root.querySelector('.back').click();
@@ -245,7 +245,7 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   assert.equal(location.pathname,"/register/");
   const [name,email,phone,consent]=root.querySelectorAll("input");
   assert.equal(email.type,"email");assert.equal(email.required,true);assert.equal(root.querySelectorAll(".auth-field").length,3);
-  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"");assert.ok(root.querySelector(".auth-country-code"));
+  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"");const country=root.querySelector(".auth-country-select");assert.ok(country);assert.ok(country.children.length>150);assert.match(country.textContent,/🇸🇦/);assert.match(country.textContent,/\+966/);
   phone.value="٠٥١٢٣٤٥٦٧٨٩١";phone.handlers.input[0]();assert.equal(phone.value,"0512345678");assert.equal(phone.maxLength,10);
   assert.equal(consent.checked,false);
   assert.equal(root.querySelectorAll(".consent-row .legal-link").length,2);
@@ -406,7 +406,7 @@ test('login accepts email, sends code by email, and disables continue for non-Sa
   const {root,location}=runtime('ar','/login/',{preview:false,api});await settled();
   const input=root.querySelector('input'),send=root.querySelector('.primary');
   assert.match(root.textContent,/أدخل رقم جوالك أو بريدك الإلكتروني للمتابعة/);
-  assert.ok(root.querySelector('.auth-country-code'));
+  assert.equal(root.querySelector('.auth-country-code'),null);assert.equal(root.querySelector('.auth-country-select'),null);assert.equal(input.dir,'rtl');
   input.value='0412345678';input.handlers.input.forEach(f=>f());assert.equal(send.disabled,true);
   input.value='person@Example.com';input.handlers.input.forEach(f=>f());assert.equal(send.disabled,false);
   send.click();await settled();
