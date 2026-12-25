@@ -159,7 +159,7 @@ function profileScreen(){
   const pendingPhone=profile?.pendingPhone||null;
   const phoneVerified=profile?.phoneVerified===true;
   const phoneDisplay=pendingPhone?(pendingPhone.startsWith("+966")?"0"+pendingPhone.slice(4):pendingPhone):profile?.phone?String(profile.phone).replace(/^\+?966\s*/, "0"):t("غير مربوط","Not linked");
-  const phoneRow=settingsRow(t("رقم الجوال","Phone"),"\u2066"+phoneDisplay+"\u2069",null,"phone");
+  const phoneRow=settingsRow(t("رقم الجوال","Phone"),"\u2066"+phoneDisplay+"\u2069",!pendingPhone&&!phoneVerified?addPhone:null,"phone");
   phoneRow.classList.add("phone-row");
   const phoneValue=phoneRow.querySelector(".value");
   const phoneDescription=el("small","phone-description",pendingPhone?(pendingPhone.startsWith("+966")?t("بانتظار التفعيل","Awaiting activation"):t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet")):phoneVerified?t("مفعّل","Active"):"");
@@ -443,6 +443,47 @@ function signupConsent(){
   const row=append(el("div","consent-row"),consent,copy);
   return {row,consent};
 }
+function countrySelectEl(){
+  const select=el("select","auth-country-select");
+  select.dir="ltr";select.setAttribute("aria-label",t("رمز الدولة","Country code"));
+  let savedCountry="SA";try{savedCountry=localStorage.getItem("repay-country")||"SA"}catch{}
+  for(const [iso,dial] of Object.entries(COUNTRY_DIAL).sort((a,b)=>countryName(a[0]).localeCompare(countryName(b[0]),lang))){
+    const option=el("option","",countryFlag(iso)+" "+countryName(iso)+" +"+dial);
+    option.value=iso;option.selected=iso===savedCountry;select.append(option);
+  }
+  if(!COUNTRY_DIAL[select.value])select.value="SA";
+  return select;
+}
+function addPhone(){
+  if(!available()){go("login");return}
+  const f=field(t("رقم الجوال","Mobile number"),"","tel","");
+  f.i.autocomplete="tel-national";numericField(f,15);
+  const countrySelect=countrySelectEl();
+  f.i.maxLength=countrySelect.value==="SA"?10:15;
+  countrySelect.addEventListener("change",()=>{f.i.maxLength=countrySelect.value==="SA"?10:15;f.i.value=f.i.value.slice(0,f.i.maxLength)});
+  const phoneRow=append(el("div","auth-phone-row"),countrySelect,f.l);phoneRow.dir="ltr";
+  const send=primary(t("متابعة","Continue"),async()=>{
+    const phone=e164Phone(f.i.value,COUNTRY_DIAL[countrySelect.value]);
+    if(!phone){toast(t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format"));return}
+    send.disabled=true;
+    try{
+      const result=await RePay.api("/api/profile/phone/request",{method:"POST",data:{phone}});
+      if(result.status==="already_registered"){toast(t("رقم الجوال مسجل من قبل","This mobile number is already registered"));return}
+      try{localStorage.setItem("repay-country",countrySelect.value)}catch{}
+      if(result.status==="pending_saved"){
+        profile=await RePay.api("/api/profile");closeSheet();render();
+        toast(t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet"));return;
+      }
+      if(result.status==="already_linked"){profile=await RePay.api("/api/profile");closeSheet();render();return}
+      if(result.status!=="sent")throw reasonError(result);
+      setChallenge(result.challengeId);
+      phoneLink={phone};emailChange=null;maskedOtpEmail=null;maskedOtpPhone=maskedPhone(phone);authOrigin="phone-link";
+      closeSheet(false);go("otp");
+    }catch(e){toast(apiErrorMessage(e));if(e.code==="session_expired"){closeSheet();profile=null;go("login",true)}}
+    finally{send.disabled=false}
+  });
+  sheet(t("إضافة رقم جوال","Add mobile number"),t("إذا الرقم سعودي بنرسل لك رمز تحقق برسالة نصية","Saudi numbers get a verification code by SMS"),[phoneRow,send,secondary(t("إلغاء","Cancel"),()=>closeSheet())],{native:true});
+}
 function authForm(signup=false,verified=false){
   root.classList.add("auth-native");
   const brand=append(el("header","auth-brand"),image(assets+"b9233c54be36e33e.png","auth-brand-logo","RePay"));
@@ -466,14 +507,7 @@ function authForm(signup=false,verified=false){
   // a country picker with every flag and dial code.
   let countrySelect=null;
   if(signup&&!verified){
-    countrySelect=el("select","auth-country-select");
-    countrySelect.dir="ltr";countrySelect.setAttribute("aria-label",t("رمز الدولة","Country code"));
-    let savedCountry="SA";try{savedCountry=localStorage.getItem("repay-country")||"SA"}catch{}
-    for(const [iso,dial] of Object.entries(COUNTRY_DIAL).sort((a,b)=>countryName(a[0]).localeCompare(countryName(b[0]),lang))){
-      const option=el("option","",countryFlag(iso)+" "+countryName(iso)+" +"+dial);
-      option.value=iso;option.selected=iso===savedCountry;countrySelect.append(option);
-    }
-    if(!COUNTRY_DIAL[countrySelect.value])countrySelect.value="SA";phone.i.maxLength=countrySelect.value==="SA"?10:15;
+    countrySelect=countrySelectEl();phone.i.maxLength=countrySelect.value==="SA"?10:15;
     const phoneRow=append(el("div","auth-phone-row"),countrySelect,phone.l);
     phoneRow.dir="ltr";fields.append(phoneRow);
   }else fields.append(phone.l);
@@ -578,6 +612,7 @@ async function startPhoneLink(phone,destination="profile"){
   try{
     const link=await RePay.api("/api/profile/phone/request",{method:"POST",data:{phone}});
     if(link.status==="already_linked"){profile=await RePay.api("/api/profile");go(destination,true);return}
+    if(link.status==="pending_saved"){profile=await RePay.api("/api/profile");go(destination,true);toast(t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet"));return}
     if(link.status!=="sent")throw reasonError(link);
     setChallenge(link.challengeId);
     phoneLink={phone};emailChange=null;maskedOtpEmail=null;maskedOtpPhone=maskedPhone(phone);authOrigin="phone-link";
@@ -616,11 +651,23 @@ function otp(){
   },"link-button");root.append(resend);
   const updateResend=()=>{
     const remain=Math.max(0,Math.ceil((resendDeadline-Date.now())/1000));
-    if(remain>0){resend.disabled=true;const clock=Math.floor(remain/60)+":"+String(remain%60).padStart(2,"0");resend.textContent=t("إعادة الإرسال بعد "+clock,"Resend in "+clock)}
-    else{resend.disabled=!challenge||authBusy;resend.textContent=t("إعادة إرسال الرمز","Resend code");if(resendTimer){clearInterval(resendTimer);resendTimer=null}}
+    let label,disabled;
+    if(remain>0){disabled=true;const clock=Math.floor(remain/60)+":"+String(remain%60).padStart(2,"0");label=t("إعادة الإرسال بعد "+clock,"Resend in "+clock)}
+    else{disabled=!challenge||authBusy;label=t("إعادة إرسال الرمز","Resend code");if(resendTimer){clearInterval(resendTimer);resendTimer=null}}
+    resend.disabled=disabled;resend.textContent=label;
+    // The Figma projection replaces this button with its own Resend node
+    // (copying the label once and removing the source), so keep the
+    // projected node in sync on every tick or it freezes at 1:00.
+    const projected=root.querySelector('[data-name="Resend"]');
+    if(projected){const node=projected.querySelector("p")||projected;node.textContent=label;projected.setAttribute("aria-disabled",String(disabled));projected.tabIndex=disabled?-1:0}
+    // (Re)start ticking whenever a countdown is showing without a timer:
+    // on page open and again after a resend, whose previous timer had
+    // already stopped at zero. Do not stop when the source button is
+    // disconnected: projection removes it while its replacement stays on
+    // screen. render() clears this timer before re-render/navigation.
+    if(remain>0&&!resendTimer){resendTimer=setInterval(updateResend,250);resendTimer?.unref?.()}
   };
   updateResend();
-  if(resendDeadline>Date.now()){if(resendTimer)clearInterval(resendTimer);resendTimer=setInterval(()=>{if(resend.isConnected===false){clearInterval(resendTimer);resendTimer=null;return}updateResend()},250);resendTimer?.unref?.()}
   const verify=primary(t("تحقق","Verify"),async()=>{
     const code=RePay.digits(f.i.value);
     if(!challenge){toast(t("طلب التحقق لم يعد صالحًا، اطلب رمزًا جديدًا","Verification request expired, request a new code"));return}if(!/^\d{6}$/.test(code)){toast(t("الرمز يجب أن يكون ٦ أرقام","Code must be 6 digits"));return}

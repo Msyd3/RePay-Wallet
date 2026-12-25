@@ -215,3 +215,10 @@
 
 .phone-bidi{unicode-bidi:plaintext;text-align:left}
 [dir="rtl"] .phone-bidi{text-align:right}
+
+/* OTP page (native fallback): small top-center logo like signup, much
+   smaller sent-to subtitle, Verify button a bit lower. */
+.wallet[data-screen="otp"] .auth-heading{padding-top:4px}
+.wallet[data-screen="otp"] .auth-heading .logo{width:40px;height:40px;margin-bottom:8px}
+.wallet[data-screen="otp"] .auth-heading .muted{font-size:12px;line-height:1.5}
+.wallet[data-screen="otp"]>.pill.primary{margin-top:20px}

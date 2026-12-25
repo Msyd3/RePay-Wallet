@@ -63,3 +63,12 @@
 .fig-page.fig-auth [data-name="Mobile number"]>div{gap:8px;padding:0!important;direction:ltr}
 .fig-page.fig-auth .fig-country-code{height:64px;border-radius:24px;padding:0 18px}
 .fig-page.fig-auth .fig-phone-entry{flex:1;height:64px;display:flex;align-items:center;background:#f5f5f7;border-radius:24px;padding:0 16px!important}
+
+/* OTP page: logo at the top center like signup (not mid-page), much
+   smaller sent-to subtitle, Verify button a bit lower. */
+.fig-page.fig-auth[data-screen="1"]{justify-content:flex-start;padding-top:max(24px,env(safe-area-inset-top))}
+.fig-page.fig-auth[data-screen="1"]>[data-name="Content"]{flex:1;display:flex;flex-direction:column}
+.fig-page.fig-auth[data-screen="1"] [data-name="Identity"]{align-self:center;margin:0 auto}
+.fig-page.fig-auth[data-screen="1"] [data-name="Heading"]{margin-top:clamp(96px,20dvh,190px)}
+.fig-page.fig-auth[data-screen="1"] [data-name="Heading"] p:last-child{font-size:12px!important;line-height:1.5!important}
+.fig-page.fig-auth[data-screen="1"] [data-name="Verify"]{margin-top:28px}

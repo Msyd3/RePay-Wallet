@@ -6,7 +6,7 @@ const source=await readFile('public/js/pages/wallet-v2.js','utf8');
 const coreSource=await readFile('public/js/core.js','utf8');
 
 // Minimal DOM surface to exercise the native settings controller without a browser.
-function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefined,deviceLanguage=null,storedLanguage=undefined}={}){
+function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefined,deviceLanguage=null,storedLanguage=undefined,projectOtp=false}={}){
   const document={activeElement:null};
   const nodes=new Set();
   class Element{
@@ -15,6 +15,7 @@ function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefin
     }
     set textContent(v){this._text=String(v);this.children=[]} get textContent(){return this._text+this.children.map(x=>x.textContent).join('')}
     get childNodes(){return this.children} get firstChild(){return this.children[0]} get parentElement(){return this.parent}
+    get isConnected(){let n=this;while(n.parent)n=n.parent;return n.tagName==='body'}
     append(...children){for(const node of children){if(node.parent)node.parent.children=node.parent.children.filter(x=>x!==node);node.parent=this;this.children.push(node)}}
     prepend(...children){for(const node of children.reverse()){if(node.parent)node.parent.children=node.parent.children.filter(x=>x!==node);node.parent=this;this.children.unshift(node)}}
     replaceChildren(...children){for(const x of this.children)x.parent=null;this.children=[];this._text='';this.append(...children)}
@@ -40,7 +41,7 @@ function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefin
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
   const storage=new Map(),session=new Map(),intervals=[];let clockOffset=0;const realNow=Date.now;const FakeDate=class extends Date{static now(){return realNow()+clockOffset}};
-  const context={document,location,history,URLSearchParams,navigator:{language:deviceLanguage||(locale==='ar'?'ar-SA':'en-US'),languages:[deviceLanguage||(locale==='ar'?'ar-SA':'en-US')]},localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?(storedLanguage===undefined?locale:storedLanguage):null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length},clearInterval(){},sessionStorage:{getItem:k=>session.has(k)?session.get(k):null,setItem:(k,v)=>session.set(k,String(v)),removeItem:k=>session.delete(k)},Date:FakeDate,console};
+  const context={document,location,history,URLSearchParams,navigator:{language:deviceLanguage||(locale==='ar'?'ar-SA':'en-US'),languages:[deviceLanguage||(locale==='ar'?'ar-SA':'en-US')]},localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?(storedLanguage===undefined?locale:storedLanguage):null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn,...(projectOtp?{RePayPixel:{project(rootEl,screen){if(screen!=='otp')return;const src=rootEl.querySelector('.link-button');if(!src)return;const wrap=document.createElement('div');wrap.dataset.name='Resend';const p=document.createElement('p');p.textContent=src.textContent;wrap.append(p);wrap.setAttribute('aria-disabled',String(src.disabled));wrap.tabIndex=src.disabled?-1:0;wrap.addEventListener('click',()=>{if(!src.disabled)src.click()});src.remove();rootEl.append(wrap)}}}:{})},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length},clearInterval(){},sessionStorage:{getItem:k=>session.has(k)?session.get(k):null,setItem:(k,v)=>session.set(k,String(v)),removeItem:k=>session.delete(k)},Date:FakeDate,console};
   vm.createContext(context);
   // Load the real core first so notifications use the shared RePay.toast;
   // only the API surface is mocked.
@@ -677,6 +678,63 @@ test('profile with null phone shows Not linked and edit email still works',async
   assert.equal(location.pathname,'/otp/');
   assert.ok(calls.includes('/api/profile/email/request'));
 });
+test('profile with no phone can add one: Saudi gets SMS OTP, non-Saudi saved pending, duplicate rejected',async()=>{
+  // Saudi: add from profile -> verification page.
+  {
+    const calls=[];
+    const api=async(path,options)=>{calls.push([path,options?.data]);
+      if(path==='/api/session')return {csrfToken:'test'};
+      if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',phone:null,phoneVerified:false,pendingPhone:null,registrationRequired:false};
+      if(path==='/api/profile/phone/request')return {status:'sent',challengeId:'phone-link'};
+      throw Error('unexpected '+path)};
+    const {root,overlay,location}=runtime('ar','/',{preview:false,api});
+    await settled();await settled();
+    root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('رقم الجوال')).click();
+    assert.ok(overlay.textContent.includes('إضافة رقم جوال'),'add-phone sheet opens');
+    assert.ok(overlay.querySelector('select'),'country selector present');
+    overlay.querySelector('input').value='0512345678';
+    overlay.querySelector('.primary').click();await settled();await settled();
+    assert.deepEqual(calls.filter(c=>c[0]==='/api/profile/phone/request').map(c=>c[1].phone),['+966512345678']);
+    assert.equal(location.pathname,'/otp/','Saudi add opens SMS verification page');
+  }
+  // Non-Saudi: saved pending, no OTP page, unavailable toast, number shown.
+  {
+    let saved=false;const calls=[];
+    const api=async(path,options)=>{calls.push([path,options?.data]);
+      if(path==='/api/session')return {csrfToken:'test'};
+      if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',phone:saved?'9715 XXXX 5678':null,phoneVerified:false,pendingPhone:saved?'+971512345678':null,registrationRequired:false};
+      if(path==='/api/profile/phone/request'){saved=true;return {status:'pending_saved',phoneVerificationRequired:false,reason:'phone_verification_unavailable'}}
+      throw Error('unexpected '+path)};
+    const {root,overlay,location,document}=runtime('en','/',{preview:false,api});
+    await settled();await settled();
+    root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('Phone')).click();
+    const select=overlay.querySelector('select');select.value='AE';
+    for(const fn of select.handlers.change||[])fn({target:select});
+    overlay.querySelector('input').value='512345678';
+    overlay.querySelector('.primary').click();await settled();await settled();
+    assert.deepEqual(calls.filter(c=>c[0]==='/api/profile/phone/request').map(c=>c[1].phone),['+971512345678']);
+    assert.notEqual(location.pathname,'/otp/','no SMS verification for non-Saudi');
+    assert.equal(document.querySelector('.toast').textContent,'Mobile linking is not available for this number yet');
+    assert.ok(root.textContent.includes('+971512345678'),'saved pending number shown in profile');
+    assert.equal(root.querySelector('.phone-activate'),null,'no activation for non-Saudi');
+  }
+  // Duplicate (incl. pending on another account): exact toast, stays in sheet.
+  {
+    const api=async(path)=>{
+      if(path==='/api/session')return {csrfToken:'test'};
+      if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',phone:null,phoneVerified:false,pendingPhone:null,registrationRequired:false};
+      if(path==='/api/profile/phone/request')return {status:'already_registered',field:'phone'};
+      throw Error('unexpected '+path)};
+    const {root,overlay,location,document}=runtime('ar','/',{preview:false,api});
+    await settled();await settled();
+    root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('رقم الجوال')).click();
+    overlay.querySelector('input').value='0512345678';
+    overlay.querySelector('.primary').click();await settled();await settled();
+    assert.equal(document.querySelector('.toast').textContent,'رقم الجوال مسجل من قبل');
+    assert.notEqual(location.pathname,'/otp/','duplicate sends no code');
+    assert.ok(overlay.textContent.includes('إضافة رقم جوال'),'sheet stays open on duplicate');
+  }
+});
 test('one shared toast is the only notification mechanism site-wide',async()=>{
   const cssFiles=['public/css/toast.css','public/css/wallet-v2.css','public/css/styles.css','public/css/wallet-figma.css'];
   const css=Object.fromEntries(await Promise.all(cssFiles.map(async f=>[f,await readFile(f,'utf8')])));
@@ -766,4 +824,45 @@ for(const lang of ["ar","en"])test(lang+" OTP resend shows one-minute countdown,
   assert.equal(btn.disabled,true,"countdown restarts after resend");
   assert.match(btn.textContent,lang==="ar"?/إعادة الإرسال بعد (1:00|0:59)/:/Resend in (1:00|0:59)/);
   assert.equal(session.get("repay-otp-challenge"),"second");
+});
+
+// Regression: the Figma projection copies the resend label once and removes
+// the source button, which used to freeze the visible countdown at 1:00
+// (the interval updated the detached button, then killed itself).
+for(const lang of ["ar","en"])test(lang+" projected OTP countdown ticks immediately, enables and restarts after resend",async()=>{
+  const calls=[];
+  const api=async(path)=>{calls.push(path);if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/profile")throw Error("Not signed in");if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"first"};if(path==="/api/auth/otp/resend")return {status:"sent",challengeId:"second"};throw Error("unexpected")};
+  const {root,location,intervals,advance}=runtime(lang,"/login/",{api,projectOtp:true});
+  await settled();
+  root.querySelector("input").value="person@example.com";root.querySelector("input").handlers.input?.forEach(f=>f());
+  root.querySelector(".primary").click();await settled();
+  assert.equal(location.pathname,"/otp/");
+  assert.equal(root.querySelector(".link-button"),null,"projection removed the source resend button");
+  const projected=root.querySelector('[data-name="Resend"]');
+  assert.ok(projected,"projected resend node is on screen");
+  assert.match(projected.textContent,lang==="ar"?/إعادة الإرسال بعد (1:00|0:59)/:/Resend in (1:00|0:59)/);
+  assert.equal(projected.getAttribute("aria-disabled"),"true");
+  advance(2000);intervals.at(-1).fn();
+  assert.match(projected.textContent,lang==="ar"?/إعادة الإرسال بعد 0:5[78]/:/Resend in 0:5[78]/,"projected countdown ticks down from 1:00");
+  advance(30000);intervals.at(-1).fn();
+  assert.match(projected.textContent,lang==="ar"?/إعادة الإرسال بعد 0:2[78]/:/Resend in 0:2[78]/);
+  advance(31000);intervals.at(-1).fn();
+  assert.equal(projected.textContent,lang==="ar"?"إعادة إرسال الرمز":"Resend code","projected resend enables at zero");
+  assert.equal(projected.getAttribute("aria-disabled"),"false");
+  projected.click();await settled();
+  assert.equal(calls.filter(x=>x==="/api/auth/otp/resend").length,1);
+  assert.match(projected.textContent,lang==="ar"?/إعادة الإرسال بعد (1:00|0:59)/:/Resend in (1:00|0:59)/,"countdown restarts after resend");
+  advance(2000);intervals.at(-1).fn();
+  assert.match(projected.textContent,lang==="ar"?/إعادة الإرسال بعد 0:5[78]/:/Resend in 0:5[78]/,"restarted countdown also ticks");
+});
+
+test('OTP layout: logo top center, smaller subtitle, verify lower',async()=>{
+  const figCss=await readFile('public/css/wallet-figma.css','utf8');
+  const css=await readFile('public/css/wallet-v2.css','utf8');
+  assert.match(figCss,/\.fig-page\.fig-auth\[data-screen="1"\]\{justify-content:flex-start/);
+  assert.match(figCss,/\[data-screen="1"\] \[data-name="Identity"\]\{align-self:center;margin:0 auto\}/);
+  assert.match(figCss,/\[data-screen="1"\] \[data-name="Heading"\] p:last-child\{font-size:12px!important/);
+  assert.match(figCss,/\[data-screen="1"\] \[data-name="Verify"\]\{margin-top:28px\}/);
+  assert.match(css,/\.wallet\[data-screen="otp"\] \.auth-heading \.muted\{font-size:12px/);
+  assert.match(css,/\.wallet\[data-screen="otp"\]>\.pill\.primary\{margin-top:20px\}/);
 });
