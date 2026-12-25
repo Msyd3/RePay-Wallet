@@ -15,7 +15,7 @@ let lang=readLocale(), profile=null, apiReady=false, loading=true, modal=null, l
 // The exact version must match the approved PDF pair and the server.
 const legalVersion = null;
 const legalFiles={privacy:"/legal/privacy.pdf",terms:"/legal/terms.pdf"};
-let signupData=null,authOrigin="login",authBusy=false;
+let signupData=null,signupPrefill=null,authOrigin="login",authBusy=false;
 let cardBackend="legacy", cardSaving=false;
 const t=(ar,en)=>lang==="ar"?ar:en;
 const routes=["profile","cards","transactions","subscriptions","add-card","approval","login","register","otp"];
@@ -27,7 +27,33 @@ function image(src,cls="",alt=""){const i=el("img",cls);i.src=src;i.alt=alt;retu
 const assets="/assets/wallet-v2/";
 const title=(label)=>el("h1","",label), muted=(label)=>el("p","muted",label), spacer=()=>el("div","spacer");
 function note(label){return el("p","notice",label)}
-function toast(label){document.querySelector(".toast")?.remove();const n=el("div","toast",label);n.setAttribute("role","status");document.body.append(n);setTimeout(()=>n.remove(),3500)}
+function toast(label){document.querySelector(".toast")?.remove();const n=el("div","toast",label);n.setAttribute("role","status");document.body.append(n);setTimeout(()=>n.remove(),Math.max(4000,Math.min(9000,label.length*70)))}
+// Every notification states the exact cause and the next step, in the
+// user's language. The server sends a machine-readable reason; network
+// failures (no HTTP status) and timeouts are distinguished too.
+function apiErrorMessage(e){
+  const wait=e?.retryAfterSeconds;
+  switch(e?.code){
+    case "not_registered":return t("هذا الحساب غير مسجل. أنشئ حسابًا جديدًا للمتابعة، لن يصلك رمز تحقق قبل التسجيل.","This account is not registered. Create a new account to continue; no verification code is sent before registration.");
+    case "already_registered":return e.field==="phone"?t("رقم الجوال هذا مسجل من قبل. سجل الدخول بدل إنشاء حساب جديد.","This mobile number is already registered. Sign in instead of creating a new account."):t("هذا البريد الإلكتروني مسجل من قبل. سجل الدخول بدل إنشاء حساب جديد.","This email is already registered. Sign in instead of creating a new account.");
+    case "invalid_code":return t("رمز التحقق غير صحيح. تأكد من الرمز وحاول مرة أخرى.","The verification code is incorrect. Check the code and try again.");
+    case "expired":return t("انتهت صلاحية رمز التحقق. اطلب رمزًا جديدًا.","The verification code has expired. Request a new code.");
+    case "too_many_attempts":return t("تجاوزت عدد محاولات إدخال الرمز. اطلب رمزًا جديدًا وحاول مرة أخرى.","Too many incorrect attempts. Request a new code and try again.");
+    case "invalid_challenge":return t("طلب التحقق هذا لم يعد صالحًا. ارجع واطلب رمزًا جديدًا.","This verification request is no longer valid. Go back and request a new code.");
+    case "cooldown":return wait?t(`انتظر ${wait} ثانية قبل طلب رمز جديد.`,`Wait ${wait} seconds before requesting a new code.`):t("انتظر دقيقة قبل طلب رمز جديد.","Wait a minute before requesting a new code.");
+    case "rate_limited":return t("طلبت رموز تحقق كثيرة. انتظر قليلًا ثم حاول مرة أخرى.","Too many verification codes requested. Wait a while, then try again.");
+    case "invalid_format":return e.field==="email"?t("صيغة البريد الإلكتروني غير صحيحة. أدخل بريدًا مثل name@example.com.","The email format is invalid. Enter an email like name@example.com."):e.field==="code"?t("رمز التحقق يجب أن يكون ٦ أرقام.","The verification code must be 6 digits."):t("صيغة رقم الجوال غير صحيحة. أدخل رقمًا سعوديًا يبدأ بـ 05.","The mobile number format is invalid. Enter a Saudi number starting with 05.");
+    case "session_expired":return t("انتهت جلستك. سجل الدخول من جديد للمتابعة.","Your session has expired. Sign in again to continue.");
+    case "send_failed":return t("تعذر إرسال رمز التحقق من مزود الخدمة. حاول مرة أخرى بعد قليل.","The verification code could not be sent by the provider. Try again shortly.");
+    case "service_unavailable":return t("خدمة التحقق غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.","The verification service is temporarily unavailable. Try again shortly.");
+  }
+  if(!e?.status)return t("تعذر الاتصال بالخادم. تحقق من اتصالك بالإنترنت وحاول مرة أخرى.","Could not reach the server. Check your internet connection and try again.");
+  if(e.status===429)return t("طلبات كثيرة في وقت قصير. انتظر قليلًا ثم حاول مرة أخرى.","Too many requests in a short time. Wait a while, then try again.");
+  if(e.status===401)return t("انتهت جلستك. سجل الدخول من جديد للمتابعة.","Your session has expired. Sign in again to continue.");
+  if(e.status===403)return t("انتهت صلاحية صفحة التحقق. حدّث الصفحة وحاول مرة أخرى.","This verification page has expired. Refresh the page and try again.");
+  if(e.status>=500)return t("حدثت مشكلة في الخادم. حاول مرة أخرى بعد قليل.","A server problem occurred. Try again shortly.");
+  return t("تعذر إكمال الطلب. حاول مرة أخرى.","The request could not be completed. Try again.");
+}
 function applyLanguage(){document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr"}
 function persistLanguage(){try{localStorage.setItem("repay-wallet-language",lang)}catch{}}
 function go(p,replace=false){closeSheet(false);if(p==="profile"&&emailChange){emailChange=null;challenge=null;maskedOtpEmail=null}if(p==="login"||p==="register"){challenge=null;maskedOtpPhone=null;maskedOtpEmail=null;emailChange=null;signupData=null;authOrigin=p;}const path=p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/";const query=pendingTransfer&&["login","register","otp","approval"].includes(p)?"?id="+pendingTransfer:"";history[replace?"replaceState":"pushState"]({}, "",path+query);render();window.scrollTo(0,0)}
@@ -78,16 +104,16 @@ function editEmail(){
   f.i.dir="ltr";f.i.autocomplete="email";f.i.maxLength=254;
   const send=primary(t("متابعة","Continue"),async()=>{
     const email=normalizedEmail(f.i.value);
-    if(!email){toast(t("أدخل بريدًا إلكترونيًا صالحًا.","Enter a valid email address."));return}
-    if(email.toLowerCase()===current.toLowerCase()){toast(t("هذا هو بريدك الحالي.","This is already your email."));return}
+    if(!email){toast(t("صيغة البريد الإلكتروني غير صحيحة. أدخل بريدًا مثل name@example.com.","The email format is invalid. Enter an email like name@example.com."));return}
+    if(email.toLowerCase()===current.toLowerCase()){toast(t("هذا هو بريدك الحالي أصلًا، أدخل بريدًا مختلفًا.","This is already your current email. Enter a different one."));return}
     send.disabled=true;
     try{
       const result=await RePay.api("/api/profile/email/request",{method:"POST",data:{email,language:lang}});
-      if(result.status==="already_registered"){toast(t("هذا البريد مستخدم في حساب آخر.","This email is used by another account."));return}
+      if(result.status==="already_registered"){toast(t("هذا البريد مستخدم في حساب آخر، جرّب بريدًا مختلفًا.","This email is used by another account. Try a different email."));return}
       if(result.status!=="sent")throw Error();
       challenge=RePay.safeId(result.challengeId);emailChange={email};maskedOtpEmail=maskedEmail(email);maskedOtpPhone=null;authOrigin="profile";
       closeSheet();go("otp");
-    }catch(e){toast(e.status===429?t("انتظر قليلًا قبل طلب رمز جديد.","Wait before requesting a new code."):t("تعذر إرسال رمز التحقق. حاول مرة أخرى.","Unable to send the verification code. Try again."))}
+    }catch(e){toast(apiErrorMessage(e));if(e.code==="session_expired"){closeSheet();profile=null;go("login",true)}}
     finally{send.disabled=false}
   });
   sheet(current?t("تعديل البريد الإلكتروني","Edit email"):t("إضافة البريد الإلكتروني","Add email"),t("بنرسل رمز تحقق لبريدك الجديد، وما ينحفظ إلا بعد التحقق","We will send a code to your new email; it is saved only after verification"),[f.l,send,secondary(t("إلغاء","Cancel"),()=>closeSheet())]);
@@ -366,10 +392,10 @@ function authForm(signup=false,verified=false){
   const fields=el("div","auth-fields");panel.append(fields);
   root.append(brand,panel,authFooter());
   let name=null,email=null,consent=null;
-  if(signup){name=authField(t("الاسم الثنائي","Full name"),"","text",signupData?.fullName||"");name.i.autocomplete="name";name.i.maxLength=80;name.i.required=true;fields.append(name.l);
-    email=authField(t("البريد الإلكتروني","Email address"),"","email",signupData?.email||"");email.i.autocomplete="email";email.i.maxLength=254;email.i.dir="ltr";email.i.required=true;fields.append(email.l)}
+  if(signup){name=authField(t("الاسم الثنائي","Full name"),"","text",signupData?.fullName||signupPrefill?.fullName||"");name.i.autocomplete="name";name.i.maxLength=80;name.i.required=true;fields.append(name.l);
+    email=authField(t("البريد الإلكتروني","Email address"),"","email",signupData?.email||signupPrefill?.email||"");email.i.autocomplete="email";email.i.maxLength=254;email.i.dir="ltr";email.i.required=true;fields.append(email.l)}
   const phoneLabel=signup||verified?t("رقم الجوال","Mobile number"):t("رقم الجوال أو البريد الإلكتروني","Mobile number or email");
-  const phone=authField(phoneLabel,"",signup||verified?"tel":"text",verified?(profile?.phone||maskedOtpPhone||""):signup?"":rememberedLogin());
+  const phone=authField(phoneLabel,"",signup||verified?"tel":"text",verified?(profile?.phone||maskedOtpPhone||""):signup?(signupPrefill?.phone||""):rememberedLogin());
   phone.i.setAttribute("aria-label",phoneLabel);phone.i.autocomplete=signup||verified?"tel-national":"username";phone.i.required=true;
   phone.i.readOnly=verified||!apiReady;
   phone.i.addEventListener("input",()=>{phone.i.value=RePay.digits(phone.i.value)});
@@ -391,6 +417,10 @@ function authForm(signup=false,verified=false){
     phoneRow.dir="ltr";fields.append(phoneRow);
   }else fields.append(phone.l);
   const availability=el("p","auth-availability");availability.setAttribute("role","status");availability.hidden=true;fields.append(availability);
+  let availabilityHandler=null;
+  const availabilityAction=btn("",()=>availabilityHandler?.(),"auth-availability-action link-button");availabilityAction.hidden=true;fields.append(availabilityAction);
+  const showAvailability=(message,actionLabel,action)=>{availability.hidden=false;availability.textContent=message;availabilityAction.hidden=!action;availabilityHandler=action||null;if(action)availabilityAction.textContent=actionLabel};
+  const hideAvailability=()=>{availability.hidden=true;availabilityAction.hidden=true};
   if(signup){const c=signupConsent();consent=c.consent;fields.append(c.row)}
   let alreadyRegistered=false,checkTimer=null,checkedKey="";
   const identifier=()=>signup?{phone:e164Phone(phone.i.value,COUNTRY_DIAL[countrySelect?.value||"SA"])}:loginIdentifier(phone.i.value);
@@ -404,14 +434,14 @@ function authForm(signup=false,verified=false){
     if(authBusy)return;
     const fullName=signup?normalizedName(name.i.value):null;
     const contactEmail=signup?normalizedEmail(email.i.value):null;
-    if(signup&&!fullName){toast(t("أدخل اسمًا ثنائيًا، كل اسم ثلاثة حروف على الأقل.","Enter two names, each at least three letters."));return}
-    if(signup&&!contactEmail){toast(t("أدخل بريدًا إلكترونيًا صالحًا.","Enter a valid email address."));return}
-    if(signup&&!identifier().phone){toast(t("أدخل رقم جوال صالحًا.","Enter a valid mobile number."));return}
+    if(signup&&!fullName){toast(t("الاسم غير مكتمل: أدخل اسمك الأول والأخير، كل اسم ثلاثة حروف على الأقل.","Your name is incomplete: enter your first and last name, each at least three letters."));return}
+    if(signup&&!contactEmail){toast(t("صيغة البريد الإلكتروني غير صحيحة. أدخل بريدًا مثل name@example.com.","The email format is invalid. Enter an email like name@example.com."));return}
+    if(signup&&!identifier().phone){toast(t("صيغة رقم الجوال غير صحيحة. تأكد من الرقم ورمز الدولة.","The mobile number format is invalid. Check the number and country code."));return}
     if(signup&&(!legalVersion||!consent.checked)){toast(t("وافق على سياسة الخصوصية والشروط والأحكام للمتابعة.","Accept the privacy policy and terms to continue."));return}
-    if(signup&&alreadyRegistered){toast(t("هذا الحساب مسجل من قبل. سجل الدخول.","This account is already registered. Sign in."));return}
+    if(signup&&alreadyRegistered){toast(t("هذا الحساب مسجل من قبل، لن نرسل رمزًا لإنشاء حساب مكرر. سجل الدخول.","This account is already registered, so no code will be sent for a duplicate account. Sign in."));return}
     const id=identifier(),local=id?.phone||null;
-    if(!verified&&signup&&!local){toast(t("أدخل رقم جوال صالحًا.","Enter a valid mobile number."));return}
-    if(!verified&&!signup&&!id){toast(t("أدخل رقم جوال أو بريدًا إلكترونيًا صالحًا.","Enter a valid mobile number or email address."));return}
+    if(!verified&&signup&&!local){toast(t("صيغة رقم الجوال غير صحيحة. تأكد من الرقم ورمز الدولة.","The mobile number format is invalid. Check the number and country code."));return}
+    if(!verified&&!signup&&!id){const raw=phone.i.value.trim();toast(raw.includes("@")?t("صيغة البريد الإلكتروني غير صحيحة. أدخل بريدًا مثل name@example.com.","The email format is invalid. Enter an email like name@example.com."):t("صيغة رقم الجوال غير صحيحة. أدخل رقمًا سعوديًا يبدأ بـ 05 أو بصيغة +966.","The mobile number format is invalid. Enter a Saudi number starting with 05 or in +966 format."));return}
     const done=beginAuthBusy();if(!done)return;
     send.disabled=true;
     try{
@@ -422,21 +452,27 @@ function authForm(signup=false,verified=false){
       // login by email sends {email}; signup sends both so the code goes to the new email.
       const data=signup?{phone:local,email:contactEmail,language:lang}:id.email?{email:id.email,language:lang}:{phone:local,language:lang};
       const result=await RePay.api("/api/auth/otp/request",{method:"POST",data});
-      if(result.status==="already_registered"){alreadyRegistered=true;availability.hidden=false;availability.textContent=t("هذا الحساب مسجل من قبل. سجل الدخول.","This account is already registered. Sign in.");return}
+      if(result.status==="not_registered"){
+        // No code was sent and no account exists: registration is the
+        // only way in. Offer it directly, prefilled with what they typed.
+        signupPrefill=id.email?{email:id.email}:{phone:local?.startsWith("+966")?"0"+local.slice(4):local};
+        const message=id.email?t("هذا البريد غير مسجل في ري باي، ولم نرسل رمز تحقق. أنشئ حسابًا جديدًا للمتابعة.","This email is not registered with RePay, and no verification code was sent. Create a new account to continue."):t("رقم الجوال هذا غير مسجل في ري باي، ولم نرسل رمز تحقق. أنشئ حسابًا جديدًا للمتابعة.","This mobile number is not registered with RePay, and no verification code was sent. Create a new account to continue.");
+        showAvailability(message,t("إنشاء حساب جديد","Create a new account"),()=>go("register"));toast(message);return}
+      if(result.status==="already_registered"){alreadyRegistered=true;const message=result.field==="phone"?t("رقم الجوال هذا مسجل من قبل. سجل الدخول بدل إنشاء حساب جديد.","This mobile number is already registered. Sign in instead of creating a new account."):t("هذا البريد الإلكتروني مسجل من قبل. سجل الدخول بدل إنشاء حساب جديد.","This email is already registered. Sign in instead of creating a new account.");showAvailability(message,t("تسجيل الدخول","Sign in"),()=>{rememberLogin(result.field==="phone"?local:contactEmail);go("login")});toast(message);return}
       else if(result.status!=="sent")throw Error("Unconfirmed challenge");
       challenge=RePay.safeId(result.challengeId);
       if(signup||id.email)maskedOtpEmail=maskedEmail(signup?contactEmail:id.email);
       if(local)maskedOtpPhone=(local.startsWith("+966")?"05":local.slice(0,local.length-8))+"•".repeat(6)+local.slice(-2);
       if(!signup)rememberLogin(id.email||local);if(signup&&countrySelect)try{localStorage.setItem("repay-country",countrySelect.value)}catch{}
       go("otp");
-    }catch(e){toast(e.status===429?t("انتظر قليلًا قبل طلب رمز جديد.","Wait before requesting a new code."):verified?t("تعذر إنشاء الحساب.","Unable to create your account."):t("تعذر إرسال رمز التحقق. حاول مرة أخرى.","Unable to send the verification code. Try again."));}
+    }catch(e){toast(verified&&!e.code&&e.status?t("تعذر إكمال إنشاء الحساب. تأكد من بياناتك وحاول مرة أخرى.","Your account could not be created. Check your details and try again."):apiErrorMessage(e));}
     finally{send.disabled=!valid();done()}
   });
   const updateSend=()=>{send.disabled=!valid()};
   const scheduleCheck=()=>{
     if(!signup||verified||!apiReady)return;
     const contactEmail=normalizedEmail(email.i.value),local=identifier().phone;
-    if(!contactEmail&&!local){alreadyRegistered=false;availability.hidden=true;updateSend();return}
+    if(!contactEmail&&!local){alreadyRegistered=false;hideAvailability();updateSend();return}
     const key=(contactEmail||"")+"|"+(local||"");
     if(key===checkedKey)return;
     clearTimeout(checkTimer);
@@ -445,14 +481,13 @@ function authForm(signup=false,verified=false){
       try{
         const result=await RePay.api("/api/auth/check",{method:"POST",data:{...(contactEmail?{email:contactEmail}:{}),...(local?{phone:local}:{})}});
         alreadyRegistered=result.registered===true||result.available===false;
-        availability.hidden=!alreadyRegistered;
-        if(alreadyRegistered)availability.textContent=t("هذا الحساب مسجل من قبل. سجل الدخول.","This account is already registered. Sign in.");
-      }catch{alreadyRegistered=false;availability.hidden=true}
+        if(alreadyRegistered){const message=result.field==="phone"?t("رقم الجوال هذا مسجل من قبل. سجل الدخول بدل إنشاء حساب جديد.","This mobile number is already registered. Sign in instead of creating a new account."):t("هذا البريد الإلكتروني مسجل من قبل. سجل الدخول بدل إنشاء حساب جديد.","This email is already registered. Sign in instead of creating a new account.");showAvailability(message,t("تسجيل الدخول","Sign in"),()=>{rememberLogin(result.field==="phone"?local:contactEmail);go("login")})}else hideAvailability();
+      }catch{alreadyRegistered=false;hideAvailability()}
       updateSend();
     },600);
   };
-  for(const f of [name,email,phone].filter(Boolean))f.i.addEventListener("input",()=>{alreadyRegistered=false;availability.hidden=true;checkedKey="";updateSend();scheduleCheck()});
-  countrySelect?.addEventListener("change",()=>{phone.i.maxLength=countrySelect.value==="SA"?10:15;phone.i.value=phone.i.value.slice(0,phone.i.maxLength);alreadyRegistered=false;availability.hidden=true;checkedKey="";updateSend();scheduleCheck()});
+  for(const f of [name,email,phone].filter(Boolean))f.i.addEventListener("input",()=>{alreadyRegistered=false;hideAvailability();checkedKey="";updateSend();scheduleCheck()});
+  countrySelect?.addEventListener("change",()=>{phone.i.maxLength=countrySelect.value==="SA"?10:15;phone.i.value=phone.i.value.slice(0,phone.i.maxLength);alreadyRegistered=false;hideAvailability();checkedKey="";updateSend();scheduleCheck()});
   if(consent)consent.addEventListener("change",updateSend);
   panel.append(send);
   updateSend();
@@ -477,17 +512,17 @@ function otp(){
   const f=field(t("رمز التحقق","Verification code"),"000000","text");f.i.classList.add("otp");numericField(f,6);f.i.autocomplete="one-time-code";f.i.readOnly=!challenge;f.i.value="";root.append(f.l);
   const resend=btn(t("إعادة إرسال الرمز","Resend code"),async()=>{
     if(!challenge||authBusy)return;const done=beginAuthBusy();if(!done)return;resend.disabled=true;
-    try{const r=emailChange?await RePay.api("/api/profile/email/request",{method:"POST",data:{email:emailChange.email,language:lang}}):await RePay.api("/api/auth/otp/resend",{method:"POST",data:{challengeId:challenge,language:lang}});if(r.status!=="sent")throw Error();challenge=RePay.safeId(r.challengeId);toast(t("تم طلب إرسال الرمز","Code requested"))}
-    catch(e){toast(e.status===429?t("انتظر قليلًا قبل طلب رمز جديد.","Wait before requesting a new code."):t("تعذر إرسال الرمز.","Unable to send the code."))}finally{resend.disabled=false;done()}
+    try{const r=emailChange?await RePay.api("/api/profile/email/request",{method:"POST",data:{email:emailChange.email,language:lang}}):await RePay.api("/api/auth/otp/resend",{method:"POST",data:{challengeId:challenge,language:lang}});if(r.status==="already_registered"){toast(t("هذا البريد مستخدم في حساب آخر، جرّب بريدًا مختلفًا.","This email is used by another account. Try a different email."));return}if(r.status!=="sent")throw Error();challenge=RePay.safeId(r.challengeId);toast(maskedOtpEmail?t(`تم إرسال رمز جديد إلى ${maskedOtpEmail}.`,`A new code was sent to ${maskedOtpEmail}.`):t("تم إرسال رمز جديد إلى رقم جوالك.","A new code was sent to your mobile number."))}
+    catch(e){toast(apiErrorMessage(e));if(e.code==="expired"||e.code==="invalid_challenge"){challenge=null;go(authOrigin==="profile"?"profile":authOrigin,true)}if(e.code==="session_expired"){profile=null;go("login",true)}}finally{resend.disabled=false;done()}
   },"link-button");root.append(resend);
   const verify=primary(t("تحقق","Verify"),async()=>{
     const code=RePay.digits(f.i.value);
-    if(!challenge||!/^\d{6}$/.test(code)){toast(t("أدخل الرمز الصحيح","Enter the correct code"));return}
+    if(!challenge){toast(t("طلب التحقق هذا لم يعد صالحًا. ارجع واطلب رمزًا جديدًا.","This verification request is no longer valid. Go back and request a new code."));return}if(!/^\d{6}$/.test(code)){toast(t("رمز التحقق يجب أن يكون ٦ أرقام.","The verification code must be 6 digits."));return}
     const done=beginAuthBusy();if(!done)return;verify.disabled=true;
     try{
       if(emailChange){
         const r=await RePay.api("/api/profile/email/verify",{method:"POST",data:{challengeId:challenge,code}});
-        if(r.status==="already_registered"){toast(t("هذا البريد مستخدم في حساب آخر.","This email is used by another account."));return}
+        if(r.status==="already_registered"){toast(t("هذا البريد صار مستخدمًا في حساب آخر، جرّب بريدًا مختلفًا.","This email is now used by another account. Try a different email."));return}
         if(r.status!=="verified")throw Error();
         profile=r.profile||await RePay.api("/api/profile");challenge=null;emailChange=null;maskedOtpEmail=null;
         toast(t("تم حفظ بريدك الإلكتروني","Your email has been saved"));go("profile",true);return;
@@ -496,10 +531,10 @@ function otp(){
       profile=await RePay.api("/api/profile");challenge=null;maskedOtpPhone=null;savedCards=null;cardLoadError=false;
       if(profile.registrationRequired){
         if(authOrigin==="register"&&signupData){
-          try{await finishRegistration()}catch{go("register",true);toast(t("تعذر إكمال التسجيل. حاول مرة أخرى.","Unable to complete registration. Try again."))}
-        }else{go("register",true);toast(t("لا يوجد حساب مسجل بهذا الرقم. أنشئ حسابك.","No account was found for this number. Create one."))}
+          try{await finishRegistration()}catch(e){go("register",true);toast(e.code||!e.status?apiErrorMessage(e):t("تم التحقق من الرمز لكن تعذر إكمال التسجيل. أكمل بياناتك وحاول مرة أخرى.","Your code was verified but registration could not be completed. Complete your details and try again."))}
+        }else{go("register",true);toast(t("تم التحقق من الرقم لكن حسابك غير مكتمل التسجيل. أكمل إنشاء حسابك للمتابعة.","Your number is verified but your account registration is incomplete. Complete creating your account to continue."))}
       }else{signupData=null;go(pendingTransfer?"approval":"profile",true)}
-    }catch{toast(t("تعذر التحقق من الرمز","Unable to verify code"))}
+    }catch(e){toast(apiErrorMessage(e));if(e.code==="session_expired"){profile=null;emailChange=null;go("login",true)}}
     finally{verify.disabled=false;done()}
   });verify.disabled=!challenge;root.append(verify);
 }
@@ -508,7 +543,7 @@ function completeRegistration(){
 }
 function render(){applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,login,register,otp};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,false,approvalDecision)}
 matchMedia("(min-width:600px)").addEventListener("change",()=>{closeSheet(false);render()});window.addEventListener("popstate",()=>{closeSheet(false);render()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modal)closeSheet();if(e.key==="Tab"&&modal){const nodes=[...modal.querySelectorAll("button:not(:disabled),input:not(:disabled),[role=button]:not([aria-disabled=true])")];if(nodes.length&&e.shiftKey&&document.activeElement===nodes[0]){e.preventDefault();nodes.at(-1).focus()}else if(nodes.length&&!e.shiftKey&&document.activeElement===nodes.at(-1)){e.preventDefault();nodes[0].focus()}}});
-window.addEventListener("repay-session-expired",()=>{profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;transferReview=null;transferError=false;approvalDecision=null;go("login",true);toast(t("انتهت الجلسة، سجل الدخول من جديد","Session expired. Please sign in again"));});
+window.addEventListener("repay-session-expired",()=>{profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;transferReview=null;transferError=false;approvalDecision=null;go("login",true);toast(t("انتهت جلستك بعد شهر من تسجيل الدخول. سجل الدخول من جديد للمتابعة.","Your session ended one month after sign-in. Sign in again to continue."));});
 render();
 (async()=>{try{const r=await RePay.api("/api/session");apiReady=typeof r.csrfToken==="string"&&r.csrfToken.length>0;if(apiReady){try{const p=await RePay.api("/api/profile");if(typeof p.fullName==="string")profile=p}catch{}}}catch{}finally{loading=false;if(page()==="otp"&&!challenge){go("login",true);return}render()}})()
 })();

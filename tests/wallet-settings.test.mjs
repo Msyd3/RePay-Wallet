@@ -273,7 +273,7 @@ test("auth layout uses a small header mark, direction-aware heading and compact 
   assert.match(css,/\.wallet\.auth-native\{[^}]*grid-template-rows:1fr auto 1fr/);
   assert.match(css,/\.wallet\.auth-native \.auth-heading\{[^}]*align-items:flex-start;text-align:start/);
   assert.match(css,/\.auth-panel>\.primary\+\.auth-switch-row[^}]*margin-block-start:calc\(4px - 18px\)/);
-  assert.match(css,/\.auth-contact-pill\{/);
+  assert.match(css,/\.auth-contact-pill\{[^}]*min-width:104px;padding:8px 20px[^}]*font-size:13px/);
 });
 test("the sample code cannot verify a production account without server confirmation",async()=>{
   const calls=[];
@@ -398,4 +398,44 @@ test('login and signup keep footer while OTP has none',async()=>{
   assert.ok(login.root.querySelector('.auth-footer .auth-language'));
   const signup=runtime('en','/register/',{preview:false,api});await settled();
   assert.ok(signup.root.querySelector('.auth-footer .auth-contact-pill'));
+});
+for(const lang of ['ar','en'])test(lang+' login with unregistered email or phone sends no code and offers signup prefilled',async()=>{
+  for(const [value,field,prefill] of [['nobody@example.com','email','nobody@example.com'],['0512345678','phone','0512345678']]){
+    const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
+      if(path==='/api/auth/otp/request')return {status:'not_registered',field};throw Error('Unexpected API')};
+    const {root,location,document}=runtime(lang,'/login/',{preview:false,api});await settled();
+    const input=root.querySelector('input');input.value=value;input.handlers.input.forEach(f=>f());
+    root.querySelector('.primary').click();await settled();await settled();
+    assert.equal(location.pathname,'/login/','must not go to OTP page');
+    const note=root.querySelector('.auth-availability');assert.equal(note.hidden,false);
+    assert.match(note.textContent,lang==='ar'?/غير مسجل.*لم نرسل رمز تحقق/: /not registered.*no verification code was sent/);
+    assert.match(document.body.textContent,lang==='ar'?/غير مسجل/: /not registered/);
+    const action=root.querySelector('.auth-availability-action');assert.equal(action.hidden,false);
+    action.click();await settled();
+    assert.equal(location.pathname,'/register/');
+    const inputs=root.querySelectorAll('input');
+    assert.ok(inputs.some(i=>i.value===prefill),'signup prefilled with typed identifier');
+  }
+});
+test('otp errors explain exact cause in arabic and english',async()=>{
+  const cases=[['invalid_code',/رمز التحقق غير صحيح/],['expired',/انتهت صلاحية رمز التحقق/],['too_many_attempts',/تجاوزت عدد محاولات/]];
+  for(const [code,pattern] of cases){
+    const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
+      if(path==='/api/auth/otp/request')return {status:'sent',challengeId:'c1'};
+      if(path==='/api/auth/otp/verify'){const e=Error('x');e.status=401;e.code=code;throw e}throw Error('Unexpected')};
+    const {root,document}=runtime('ar','/login/',{preview:false,api});await settled();
+    const input=root.querySelector('input');input.value='person@example.com';input.handlers.input.forEach(f=>f());
+    root.querySelector('.primary').click();await settled();await settled();
+    const otpInput=root.querySelector('input');otpInput.value='123456';otpInput.handlers.input?.forEach(f=>f());
+    root.querySelector('.primary').click();await settled();await settled();
+    assert.match(document.body.textContent,pattern,code);
+  }
+  // Network failure (no HTTP status) is named as a connection problem.
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
+    if(path==='/api/auth/otp/request')throw TypeError('Failed to fetch');throw Error('Unexpected')};
+  const {root,document,location}=runtime('en','/login/',{preview:false,api});await settled();
+  const input=root.querySelector('input');input.value='person@example.com';input.handlers.input.forEach(f=>f());
+  root.querySelector('.primary').click();await settled();await settled();
+  assert.equal(location.pathname,'/login/');
+  assert.match(document.body.textContent,/Could not reach the server\. Check your internet connection/);
 });

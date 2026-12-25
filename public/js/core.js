@@ -15,18 +15,46 @@ window.RePay = (() => {
     if (!data || data.id !== id || data.currency !== "SAR" || !Number.isSafeInteger(data.amountMinor) || data.amountMinor <= 0 || !["pending", "paid", "failed", "cancelled"].includes(data.status)) throw new Error("Invalid receipt");
     return data;
   };
-  // GitHub Pages is a static origin. The pilot uses short-lived, server-issued
-  // opaque credentials in memory only, not cross-site cookies or browser storage.
+  // GitHub Pages is a static origin, so no cross-site cookie can hold the
+  // login. A verified session token is kept in localStorage for one month
+  // (30 days) from login, matching the server-side session expiry, so the
+  // user stays signed in across reloads until it expires or they sign out.
   const split = location.origin === "https://wallet.repay.sa";
   const splitOrigin = "https://repay-whatsapp-gateway-xtnyng.tarout.app";
   const tokenPattern = /^[0-9a-f]{64}$/;
   const splitRoutes = /^\/api\/(?:session|profile(?:\/email\/(?:request|verify))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify))|wallet\/(?:test-cards(?:\/(?:remove|primary|agent))?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?))$/;
+  const sessionLifetimeMs = 30*24*60*60*1000;
+  const storageKey = "repay-wallet-session";
   let access = null, csrf = null, bootstrap = null, verified = false, deadline = 0, sessionTimer = null;
-  const reset = () => { if(sessionTimer!==null)window.clearTimeout?.(sessionTimer);sessionTimer=null;access=null;csrf=null;bootstrap=null;verified=false;deadline=0; };
+  const storeSession = () => { try{localStorage.setItem(storageKey,JSON.stringify({token:access,expiresAt:deadline}))}catch{} };
+  const clearStoredSession = () => { try{localStorage.removeItem(storageKey)}catch{} };
+  const reset = () => { if(sessionTimer!==null)window.clearTimeout?.(sessionTimer);sessionTimer=null;access=null;csrf=null;bootstrap=null;verified=false;deadline=0;clearStoredSession(); };
   const expire = () => { reset();window.dispatchEvent?.(new Event("repay-session-expired")); };
   const checkExpiry = () => { if(verified && Date.now()>=deadline)expire(); };
-  if(split){window.addEventListener?.("focus",checkExpiry);window.addEventListener?.("pageshow",checkExpiry);}
+  // Chunk the timer: a single 30-day setTimeout overflows the 32-bit delay.
+  const scheduleExpiry = () => {
+    if(sessionTimer!==null)window.clearTimeout?.(sessionTimer);
+    const remaining = deadline-Date.now();
+    if(remaining<=0){expire();return}
+    sessionTimer=window.setTimeout?.(()=>{if(Date.now()>=deadline)expire();else scheduleExpiry()},Math.min(remaining,24*60*60*1000))??null;
+  };
+  if(split){
+    window.addEventListener?.("focus",checkExpiry);window.addEventListener?.("pageshow",checkExpiry);
+    try{
+      const saved=JSON.parse(localStorage.getItem(storageKey)||"null");
+      if(saved&&tokenPattern.test(saved.token||"")&&Number.isFinite(saved.expiresAt)&&saved.expiresAt>Date.now()){
+        access=saved.token;verified=true;deadline=saved.expiresAt;scheduleExpiry();
+      }else if(saved)clearStoredSession();
+    }catch{}
+  }
 
+  // Attach the server's explicit reason ({status,retryAfterSeconds,field})
+  // so the UI can explain exactly what happened instead of a generic error.
+  async function apiError(response){
+    const error=new Error("API request failed");error.status=response.status;
+    try{const body=await response.json();if(body&&typeof body.status==="string"){error.code=body.status;error.retryAfterSeconds=body.retryAfterSeconds;error.field=body.field}}catch{}
+    return error;
+  }
   async function splitRequest(path, method, data) {
     if (!splitRoutes.test(path)) throw Error("Unsupported wallet API route");
     const url = new URL(path, splitOrigin);
@@ -40,10 +68,10 @@ window.RePay = (() => {
     const response = await fetch(url, { method, headers, credentials: "omit", mode: "cors",
       redirect: "error", cache: "no-store", ...(data ? { body: JSON.stringify(data) } : {}), signal: AbortSignal.timeout(15000) });
     if (!response.ok) {
-      if (verified && response.status === 401 && path !== "/api/auth/otp/verify") {
+      if (verified && response.status === 401 && path !== "/api/auth/otp/verify" && path !== "/api/profile/email/verify") {
         expire();
       }
-      const error = new Error("API request failed"); error.status = response.status; throw error;
+      throw await apiError(response);
     }
     const result = response.status === 204 ? {} : await response.json();
     if (path === "/api/session") {
@@ -57,7 +85,7 @@ window.RePay = (() => {
     }
     if (path === "/api/auth/otp/verify") {
       if (result.status !== "verified" || !tokenPattern.test(result.sessionToken || "")) throw Error("Invalid verification response");
-      access = result.sessionToken; csrf = null; verified = true;deadline=Date.now()+15*60*1000;sessionTimer=window.setTimeout?.(expire,15*60*1000)??null;
+      access = result.sessionToken; csrf = null; verified = true;deadline=Date.now()+sessionLifetimeMs;storeSession();scheduleExpiry();
       return { status: "verified" };
     }
     if (path === "/api/auth/logout") reset();
@@ -89,7 +117,7 @@ window.RePay = (() => {
       if (!(data instanceof FormData)) headers["Content-Type"] = "application/json";
     }
     const response = await fetch(url, { method, credentials: "same-origin", cache: "no-store", headers, ...(data ? { body: data instanceof FormData ? data : JSON.stringify(data) } : {}), signal: AbortSignal.timeout(15000) });
-    if (!response.ok) { const error = new Error("API request failed"); error.status = response.status; throw error; }
+    if (!response.ok) throw await apiError(response);
     if (response.status === 204) return {};
     return response.json();
   }
