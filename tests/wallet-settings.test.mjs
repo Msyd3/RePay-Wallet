@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 const source=await readFile('public/js/pages/wallet-v2.js','utf8');
 const coreSource=await readFile('public/js/core.js','utf8');
+const cssSource=await readFile('public/css/wallet-v2.css','utf8');
 
 // Minimal DOM surface to exercise the native settings controller without a browser.
 function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefined,deviceLanguage=null,storedLanguage=undefined,projectOtp=false}={}){
@@ -450,6 +451,8 @@ test('adding email from profile verifies on OTP page without footer, then saves'
   const {root,overlay,location}=runtime('en','/',{preview:false,api});
   await settled();
   root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('Email')).click();
+  assert.ok(!overlay.textContent.includes('saved only after verification'),'email sheet has no description');
+  assert.deepEqual(overlay.querySelector('.sheet-actions').children.map(b=>b.textContent),['Continue','Cancel'],'email sheet buttons side by side');
   const input=overlay.querySelector('input');assert.ok(!input.readOnly);
   input.value='new@example.com';overlay.querySelector('.primary').click();await settled();
   assert.equal(location.pathname,'/otp/');
@@ -684,7 +687,7 @@ test('profile with null phone shows Not linked and edit email still works',async
   const calls=[];
   const api=async(path,options)=>{calls.push(path);
     if(path==='/api/session')return {csrfToken:'test'};
-    if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',phone:null,registrationRequired:false};
+    if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',emailVerified:false,phone:null,registrationRequired:false};
     if(path==='/api/profile/email/request')return {status:'sent',challengeId:'email-change'};
     throw Error('unexpected '+path)};
   const {root,overlay,location}=runtime('en','/',{preview:false,api});
@@ -714,7 +717,11 @@ test('profile with no phone can add one: Saudi gets SMS OTP, non-Saudi saved pen
     const countryBox=overlay.querySelector('.auth-country-select');assert.ok(countryBox,'country selector present');
     assert.equal(countryBox.textContent.replace(/\s+/g,' ').trim(),'🇸🇦 +966⌄','closed box is flag and dial code only');
     assert.equal(overlay.querySelector('.auth-country-list').hidden,true);
+    countryBox.getBoundingClientRect=()=>({left:300,right:404,top:700,bottom:754});
     countryBox.click();assert.equal(overlay.querySelector('.auth-country-list').hidden,false,'list opens on tap');
+    const listStyle=overlay.querySelector('.auth-country-list').style;
+    assert.ok(parseInt(listStyle.left)+parseInt(listStyle.width)<=390-16,'country list clamped inside viewport, not clipped');
+    assert.ok(listStyle.bottom&&listStyle.top==='auto','country list opens upward when no room below');
     assert.ok(overlay.querySelectorAll('.auth-country-option').length>150);
     countryBox.click();
     const sheetActions=overlay.querySelector('.sheet-actions');assert.ok(sheetActions,'buttons side by side');
@@ -893,4 +900,26 @@ test('OTP layout: logo top center, smaller subtitle, verify lower',async()=>{
   assert.match(figCss,/\[data-screen="1"\] \[data-name="Verify"\]\{margin-top:28px\}/);
   assert.match(css,/\.wallet\[data-screen="otp"\] \.auth-heading \.muted\{font-size:12px/);
   assert.match(css,/\.wallet\[data-screen="otp"\]>\.pill\.primary\{margin-top:20px\}/);
+});
+
+test('settings rows use uploaded-style inline SVG icons and country list is fixed',async()=>{
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',emailVerified:true,phone:'0512 XXXX 5678',phoneVerified:true,pendingPhone:null,registrationRequired:false};throw Error('unexpected '+path)};
+  const {root,overlay,document}=runtime('ar','/',{preview:false,api});
+  await settled();await settled();
+  assert.deepEqual(root.querySelectorAll('.settings-icon').map(i=>i.dataset.icon),['person','mail','phone','card','list','subscription','globe','lock','document']);
+  for(const name of ['person','mail','phone','card','list','subscription','globe','lock','document'])assert.ok(cssSource.includes('.icon-'+name+'{-webkit-mask-image:url("data:image/svg+xml,')&&cssSource.includes('stroke-width%3D%222.1%22'),'thick rounded SVG icon '+name);
+  assert.match(cssSource,/\.auth-country-list\{position:fixed/,'country list fixed, escapes sheet clipping');
+  assert.match(cssSource,/width:min\(320px,calc\(100vw - 32px\)\)/,'country list width capped to viewport');
+  // Verified email: tap explains, no sheet, no edit.
+  root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('البريد الإلكتروني')).click();await settled();
+  assert.equal(overlay.querySelector('input'),null,'verified email opens no edit sheet');
+  assert.equal(document.querySelector('.toast').textContent,'البريد موثّق ولا يمكن تغييره');
+  // Verified phone: same.
+  root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('رقم الجوال')).click();await settled();
+  assert.equal(overlay.querySelector('input'),null,'verified phone opens no edit sheet');
+  assert.equal(document.querySelector('.toast').textContent,'رقم الجوال موثّق ولا يمكن تغييره');
+  // Name sheet: no description, buttons side by side.
+  root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('الاسم')).click();await settled();
+  assert.ok(!overlay.textContent.includes('حدّث اسم العرض'),'name sheet has no description');
+  assert.deepEqual(overlay.querySelector('.sheet-actions').children.map(b=>b.textContent),['حفظ','إلغاء']);
 });

@@ -53,6 +53,8 @@ function apiErrorMessage(e){
     case "cooldown":return wait?t(`انتظر ${wait} ثانية قبل طلب رمز جديد`,`Wait ${wait} seconds before requesting a new code`):t("انتظر دقيقة قبل طلب رمز جديد","Wait a minute before requesting a new code");
     case "rate_limited":return t("طلبات رموز كثيرة، انتظر قليلًا","Too many code requests, wait a while");
     case "phone_required":return t("أدخل رقم الجوال","Enter your mobile number");
+    case "email_verified":return t("البريد موثّق ولا يمكن تغييره","Verified email cannot be changed");
+    case "phone_verified":return t("رقم الجوال موثّق ولا يمكن تغييره","Verified mobile number cannot be changed");
     case "invalid_format":return e.field==="email"?t("صيغة البريد غير صحيحة","Invalid email format"):e.field==="code"?t("الرمز يجب أن يكون ٦ أرقام","Code must be 6 digits"):t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format");
     case "email_mismatch":return t("البريد لا يطابق البريد المتحقق منه","Email does not match the verified email");
     case "email_verification_required":return t("تحقق من بريدك الإلكتروني أولًا","Verify your email first");
@@ -110,9 +112,10 @@ function chooseAvatar(){
   });
   sheet(t("اختر صورتك الشخصية","Choose your avatar"),"",[previewAvatar,grid,save],{avatarPicker:true});
 }
-function editName(){if(!available()){go("login");return}const f=field(t("الاسم","Name"),t("اسم تجريبي","Example name"),"text",profile.fullName||"");f.i.maxLength=80;sheet(t("تعديل الاسم","Edit name"),t("حدّث اسم العرض","Update your display name"),[f.l,primary(t("حفظ","Save"),async()=>{const value=f.i.value.trim();if(value.length<2){toast(t("أدخل اسمًا صالحًا","Enter a valid name"));return}try{profile=await RePay.api("/api/profile",{method:"PATCH",data:{fullName:value}});closeSheet();render()}catch{toast(t("تعذر حفظ الاسم","Could not save name"))}}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])}
+function editName(){if(!available()){go("login");return}const f=field(t("الاسم","Name"),t("اسم تجريبي","Example name"),"text",profile.fullName||"");f.i.maxLength=80;sheet(t("تعديل الاسم","Edit name"),"",[f.l,append(el("div","sheet-actions"),primary(t("حفظ","Save"),async()=>{const value=f.i.value.trim();if(value.length<2){toast(t("أدخل اسمًا صالحًا","Enter a valid name"));return}try{profile=await RePay.api("/api/profile",{method:"PATCH",data:{fullName:value}});closeSheet();render()}catch{toast(t("تعذر حفظ الاسم","Could not save name"))}}),secondary(t("إلغاء","Cancel"),()=>closeSheet()))],{native:true})}
 function editEmail(){
   if(!available()){go("login");return}
+  if(profile.emailVerified){toast(t("البريد موثّق ولا يمكن تغييره","Verified email cannot be changed"));return}
   const current=profile.email||"";
   const f=field(t("البريد الإلكتروني","Email"),"name@example.com","email",current);
   f.i.dir="ltr";f.i.autocomplete="email";f.i.maxLength=254;
@@ -124,13 +127,14 @@ function editEmail(){
     try{
       const result=await RePay.api("/api/profile/email/request",{method:"POST",data:{email,language:lang}});
       if(result.status==="already_registered"){toast(t("البريد مستخدم في حساب آخر","Email is used by another account"));return}
+      if(result.status==="email_verified"){toast(t("البريد موثّق ولا يمكن تغييره","Verified email cannot be changed"));return}
       if(result.status!=="sent")throw Error();
       setChallenge(result.challengeId);emailChange={email};maskedOtpEmail=maskedEmail(email);maskedOtpPhone=null;authOrigin="profile";
       closeSheet();go("otp");
     }catch(e){toast(apiErrorMessage(e));if(e.code==="session_expired"){closeSheet();profile=null;go("login",true)}}
     finally{send.disabled=false}
   });
-  sheet(current?t("تعديل البريد الإلكتروني","Edit email"):t("إضافة البريد الإلكتروني","Add email"),t("بنرسل رمز تحقق لبريدك الجديد، وما ينحفظ إلا بعد التحقق","We will send a code to your new email; it is saved only after verification"),[f.l,send,secondary(t("إلغاء","Cancel"),()=>closeSheet())]);
+  sheet(current?t("تعديل البريد الإلكتروني","Edit email"):t("إضافة البريد الإلكتروني","Add email"),"",[f.l,append(el("div","sheet-actions"),send,secondary(t("إلغاء","Cancel"),()=>closeSheet()))],{native:true});
 }
 function legalLink(type){
   const a=el("a","legal-link",type==="privacy"?t("سياسة الخصوصية","Privacy policy"):t("الشروط والأحكام","Terms and conditions"));
@@ -145,9 +149,12 @@ function legal(type){
   const heading=type==="privacy"?t("سياسة الخصوصية","Privacy policy"):t("الشروط والأحكام","Terms & conditions");
   sheet(heading,legalVersion?"":t("سيتم إتاحة النص المعتمد قبل التسجيل.","The approved document will be available before registration."),[legalVersion?legalLink(type):null,secondary(t("إغلاق","Close"),()=>closeSheet())],{native:true})
 }
+// Row icons are inline SVG masks in wallet-v2.css, recreated from the
+// uploaded icon set (thick rounded stroke), one consistent 22px size.
+function settingsIcon(name){const span=el("span","settings-icon icon-"+name);span.dataset.icon=name;return span}
 function settingsRow(label,value,action,icon){
   const r=row(label,value,action);r.classList.add("settings-row");
-  const labelBox=append(el("div","settings-label"),el("span","settings-icon icon-"+icon),r.querySelector("strong"));
+  const labelBox=append(el("div","settings-label"),settingsIcon(icon),r.querySelector("strong"));
   r.prepend(labelBox);
   labelBox.firstChild.setAttribute("aria-hidden","true");
   if(action)append(r,el("span","row-chevron"));
@@ -160,7 +167,7 @@ function profileScreen(){
   const pendingPhone=profile?.pendingPhone||null;
   const phoneVerified=profile?.phoneVerified===true;
   const phoneDisplay=pendingPhone?(pendingPhone.startsWith("+966")?"0"+pendingPhone.slice(4):pendingPhone):profile?.phone?String(profile.phone).replace(/^\+?966\s*/, "0"):t("غير مربوط","Not linked");
-  const phoneRow=settingsRow(t("رقم الجوال","Phone"),"\u2066"+phoneDisplay+"\u2069",!pendingPhone&&!phoneVerified?addPhone:null,"phone");
+  const phoneRow=settingsRow(t("رقم الجوال","Phone"),"\u2066"+phoneDisplay+"\u2069",phoneVerified?()=>toast(t("رقم الجوال موثّق ولا يمكن تغييره","Verified mobile number cannot be changed")):!pendingPhone?addPhone:null,"phone");
   phoneRow.classList.add("phone-row");
   const phoneValue=phoneRow.querySelector(".value");
   const phoneDescription=el("small","phone-description",pendingPhone?(pendingPhone.startsWith("+966")?t("بانتظار التفعيل","Awaiting activation"):t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet")):phoneVerified?t("مفعّل","Active"):"");
@@ -470,16 +477,28 @@ function countrySelectEl(){
     label.textContent=countryFlag(wrap.value)+" +"+COUNTRY_DIAL[wrap.value];
     for(const [iso,option] of options){option.classList.toggle("selected",iso===wrap.value);option.setAttribute("aria-selected",String(iso===wrap.value))}
   }
+  function place(){
+    const rect=button.getBoundingClientRect?.();if(!rect)return;
+    if(!list.style)list.style={};
+    const vw=window.innerWidth||390,vh=window.innerHeight||844;
+    const width=Math.min(320,vw-32);
+    list.style.width=width+"px";
+    list.style.left=Math.max(16,Math.min(rect.left,vw-width-16))+"px";
+    const below=vh-rect.bottom-16,above=rect.top-16;
+    if(below>=240||below>=above){list.style.top=(rect.bottom+8)+"px";list.style.bottom="auto";list.style.maxHeight=Math.min(340,Math.max(160,below-8))+"px"}
+    else{list.style.bottom=(vh-rect.top+8)+"px";list.style.top="auto";list.style.maxHeight=Math.min(340,Math.max(160,above-8))+"px"}
+  }
   function toggle(force){
     const open=force??list.hidden;
     list.hidden=!open;button.setAttribute("aria-expanded",String(open));
-    if(open)options.get(wrap.value)?.scrollIntoView?.({block:"center"});
+    if(open){place();options.get(wrap.value)?.scrollIntoView?.({block:"center"})}
   }
   function choose(iso){
     const changed=iso!==wrap.value;wrap.value=iso;sync();toggle(false);button.focus();
     if(changed)for(const fn of listeners)fn({target:wrap});
   }
   document.addEventListener?.("click",e=>{if(!list.hidden&&wrap.contains&&!wrap.contains(e.target))toggle(false)});
+  window.addEventListener?.("resize",()=>{if(!list.hidden)place()});
   wrap.addEventListener("keydown",e=>{if(e.key==="Escape")toggle(false)});
   sync();append(wrap,button,list);
   return wrap;
