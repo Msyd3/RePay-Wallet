@@ -1270,3 +1270,8 @@ button:focus-visible,a:focus-visible,#transaction-note:focus{
   background-color:var(--brand-pressed);
   box-shadow:0 4px 12px #008CFF2B;
 }
+
+/* iOS Safari focus zoom guard (see wallet-v2.css). */
+html{-webkit-text-size-adjust:100%}
+input,select,textarea{font-size:16px}
+button,input,select,textarea,a,label{touch-action:manipulation}

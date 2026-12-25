@@ -36,7 +36,7 @@ function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefin
   }
   const root=new Element('main'),overlay=new Element('div'),body=new Element('body');
   body.append(root,overlay);
-  document.createElement=t=>new Element(t);document.getElementById=id=>id==='wallet'?root:overlay;document.documentElement=new Element('html');document.body=body;document.querySelector=s=>body.querySelector(s);document.addEventListener=()=>{};
+  document.createElement=t=>new Element(t);document.createElementNS=(ns,t)=>new Element(t);document.getElementById=id=>id==='wallet'?root:overlay;document.documentElement=new Element('html');document.body=body;document.querySelector=s=>body.querySelector(s);document.addEventListener=()=>{};
   const location={pathname:initial,search:preview?'?preview=1':'',get href(){return 'https://wallet.example'+this.pathname+this.search}};
   const listeners={},timers=[],stack=[{state:{},url:location.href}];let i=0;
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
@@ -809,6 +809,7 @@ test('pending Saudi phone shows activation pill and tapping it opens OTP page',a
     assert.equal(root.querySelector('.phone-description').textContent,awaiting);
     const button=root.querySelector('.phone-activate');
     assert.ok(button,lang+' activation pill');assert.equal(button.textContent,activate);
+    assert.equal(root.querySelector('.verified-check'),null,lang+' pending phone has no verified badge');
     assert.ok(root.querySelector('.profile-header img')||root.querySelector('.avatar'),'saved memoji shown');
     button.click();await settled();await settled();
     assert.equal(location.pathname,'/otp/',lang+' activation opens verification page');
@@ -907,9 +908,20 @@ test('settings rows use uploaded-style inline SVG icons and country list is fixe
   const {root,overlay,document}=runtime('ar','/',{preview:false,api});
   await settled();await settled();
   assert.deepEqual(root.querySelectorAll('.settings-icon').map(i=>i.dataset.icon),['person','mail','phone','card','list','subscription','globe','lock','document']);
-  for(const name of ['person','mail','phone','card','list','subscription','globe','lock','document'])assert.ok(cssSource.includes('.icon-'+name+'{-webkit-mask-image:url("data:image/svg+xml,')&&cssSource.includes('stroke-width%3D%222.1%22'),'thick rounded SVG icon '+name);
+  // Real SVG DOM nodes, not CSS mask data-URIs: page CSP img-src 'self'
+  // blocks data: masks, which kept new icons from rendering live.
+  for(const icon of root.querySelectorAll('.settings-icon'))assert.ok(icon.querySelector('svg'),'svg node for '+icon.dataset.icon);
+  assert.ok(!cssSource.includes('mask-image:url("data:'),'no CSP-blocked mask data URIs');
+  assert.match(cssSource,/\.settings-icon svg\{[^}]*stroke-width:2\.1/,'thick rounded stroke');
   assert.match(cssSource,/\.auth-country-list\{position:fixed/,'country list fixed, escapes sheet clipping');
   assert.match(cssSource,/width:min\(320px,calc\(100vw - 32px\)\)/,'country list width capped to viewport');
+  // Verified email/phone: blue check badge instead of chevron.
+  for(const label of ['البريد الإلكتروني','رقم الجوال']){
+    const row=root.querySelectorAll('.settings-row').find(r=>r.textContent.includes(label));
+    assert.equal(row.querySelector('.verified-check')?.textContent,'✓',label+' verified badge');
+    assert.equal(row.querySelector('.row-chevron'),null,label+' no chevron');
+  }
+  assert.match(cssSource,/\.verified-check\{[^}]*border-radius:50%;background:var\(--blue\);color:#fff/,'verified badge blue circle white check');
   // Verified email: tap explains, no sheet, no edit.
   root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('البريد الإلكتروني')).click();await settled();
   assert.equal(overlay.querySelector('input'),null,'verified email opens no edit sheet');
@@ -922,4 +934,14 @@ test('settings rows use uploaded-style inline SVG icons and country list is fixe
   root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('الاسم')).click();await settled();
   assert.ok(!overlay.textContent.includes('حدّث اسم العرض'),'name sheet has no description');
   assert.deepEqual(overlay.querySelector('.sheet-actions').children.map(b=>b.textContent),['حفظ','إلغاء']);
+});
+
+test('no sudden iOS zoom on focus/tap; language check is blue circle',async()=>{
+  for(const f of ['public/css/wallet-v2.css','public/css/styles.css','public/css/wallet-figma.css']){
+    const css=await readFile(f,'utf8');
+    assert.match(css,/input,select,textarea\{font-size:16px\}/,f+' controls >=16px, no focus zoom');
+    assert.match(css,/touch-action:manipulation/,f+' no double-tap zoom delay');
+    assert.ok(!/maximum-scale|user-scalable\s*=\s*no/.test(css.replace(/\/\*[\s\S]*?\*\//g,'')),f+' pinch zoom stays available');
+  }
+  assert.match(cssSource,/\.lang-choice \.selected-label:not\(:empty\)\{[^}]*border-radius:50%;background:var\(--blue\);color:#fff/,'selected language blue circle white check');
 });

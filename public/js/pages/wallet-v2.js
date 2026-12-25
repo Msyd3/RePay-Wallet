@@ -149,15 +149,40 @@ function legal(type){
   const heading=type==="privacy"?t("سياسة الخصوصية","Privacy policy"):t("الشروط والأحكام","Terms & conditions");
   sheet(heading,legalVersion?"":t("سيتم إتاحة النص المعتمد قبل التسجيل.","The approved document will be available before registration."),[legalVersion?legalLink(type):null,secondary(t("إغلاق","Close"),()=>closeSheet())],{native:true})
 }
-// Row icons are inline SVG masks in wallet-v2.css, recreated from the
-// uploaded icon set (thick rounded stroke), one consistent 22px size.
-function settingsIcon(name){const span=el("span","settings-icon icon-"+name);span.dataset.icon=name;return span}
-function settingsRow(label,value,action,icon){
+// Row icons recreated from the uploaded icon set (thick rounded stroke),
+// one consistent 22px size. Built as real SVG DOM nodes: CSS mask
+// data-URIs are blocked by the page CSP (img-src 'self'), which kept the
+// new icons from rendering live.
+const settingsIconPaths={
+  person:[["circle",{cx:12,cy:7.5,r:4}],["path",{d:"M4 21c.6-4.2 3.8-6.5 8-6.5s7.4 2.3 8 6.5"}]],
+  mail:[["rect",{x:2.5,y:5,width:19,height:14,rx:3.5}],["path",{d:"M4 7.5l8 6 8-6"}]],
+  phone:[["rect",{x:7,y:2.5,width:10,height:19,rx:2.8}],["path",{d:"M10.3 5.8h3.4"}],["circle",{cx:12,cy:18,r:.6,fill:"currentColor",stroke:"none"}]],
+  card:[["rect",{x:2.5,y:5,width:19,height:14,rx:3}],["path",{d:"M2.5 10h19M15.5 15.5h3.5"}]],
+  list:[["path",{d:"M4 7h13M14 3.8L17.2 7 14 10.2M20 17H7M10 13.8L6.8 17 10 20.2"}]],
+  subscription:[["path",{d:"M4 17.5L3 7l6 4.2L12 4.5l3 6.7L21 7l-1 10.5z"}],["path",{d:"M5 21h14"}]],
+  globe:[["circle",{cx:12,cy:12,r:9}],["path",{d:"M12 3c2.6 2.6 3.9 5.7 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.7-3.9-9S9.4 5.6 12 3zM3.6 9h16.8M3.6 15h16.8"}]],
+  lock:[["rect",{x:5,y:11,width:14,height:9.5,rx:2.8}],["path",{d:"M8 11V8a4 4 0 0 1 8 0v3"}],["circle",{cx:12,cy:15,r:1.3}],["path",{d:"M12 16.3v2"}]],
+  document:[["path",{d:"M6.5 3H14l4 4v14H6.5z"}],["path",{d:"M14 3v4h4M9.8 12h4.7M9.8 15.8h4.7M9.8 19.4h2.8"}]]
+};
+function settingsIcon(name){
+  const span=el("span","settings-icon icon-"+name);span.dataset.icon=name;
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+  for(const [tag,attrs] of settingsIconPaths[name]||[]){
+    const node=document.createElementNS(ns,tag);
+    for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);
+    svg.append(node);
+  }
+  span.append(svg);return span;
+}
+function settingsRow(label,value,action,icon,verified=false){
   const r=row(label,value,action);r.classList.add("settings-row");
   const labelBox=append(el("div","settings-label"),settingsIcon(icon),r.querySelector("strong"));
   r.prepend(labelBox);
   labelBox.firstChild.setAttribute("aria-hidden","true");
-  if(action)append(r,el("span","row-chevron"));
+  // Verified email/phone: blue check badge instead of the chevron.
+  if(verified){const badge=el("span","verified-check","✓");badge.setAttribute("aria-label",t("موثّق","Verified"));append(r,badge)}
+  else if(action)append(r,el("span","row-chevron"));
   return r;
 }
 function profileScreen(){
@@ -167,7 +192,7 @@ function profileScreen(){
   const pendingPhone=profile?.pendingPhone||null;
   const phoneVerified=profile?.phoneVerified===true;
   const phoneDisplay=pendingPhone?(pendingPhone.startsWith("+966")?"0"+pendingPhone.slice(4):pendingPhone):profile?.phone?String(profile.phone).replace(/^\+?966\s*/, "0"):t("غير مربوط","Not linked");
-  const phoneRow=settingsRow(t("رقم الجوال","Phone"),"\u2066"+phoneDisplay+"\u2069",phoneVerified?()=>toast(t("رقم الجوال موثّق ولا يمكن تغييره","Verified mobile number cannot be changed")):!pendingPhone?addPhone:null,"phone");
+  const phoneRow=settingsRow(t("رقم الجوال","Phone"),"\u2066"+phoneDisplay+"\u2069",phoneVerified?()=>toast(t("رقم الجوال موثّق ولا يمكن تغييره","Verified mobile number cannot be changed")):!pendingPhone?addPhone:null,"phone",phoneVerified&&!pendingPhone);
   phoneRow.classList.add("phone-row");
   const phoneValue=phoneRow.querySelector(".value");
   const phoneDescription=el("small","phone-description",pendingPhone?(pendingPhone.startsWith("+966")?t("بانتظار التفعيل","Awaiting activation"):t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet")):phoneVerified?t("مفعّل","Active"):"");
@@ -181,7 +206,7 @@ function profileScreen(){
   const heading=append(el("header","profile-header"),pic);heading.setAttribute("aria-label",t("الملف الشخصي","Profile"));
   root.append(heading);
   root.append(
-    group(settingsRow(t("الاسم","Name"),fullName,editName,"person"),settingsRow(t("البريد الإلكتروني","Email"),"\u2066"+email+"\u2069",editEmail,"mail"),phoneRow),
+    group(settingsRow(t("الاسم","Name"),fullName,editName,"person"),settingsRow(t("البريد الإلكتروني","Email"),"\u2066"+email+"\u2069",editEmail,"mail",profile?.emailVerified===true),phoneRow),
     group(settingsRow(t("البطاقات","Cards"),"",()=>go("cards"),"card"),settingsRow(t("العمليات","Transactions"),"",()=>go("transactions"),"list"),settingsRow(t("الاشتراكات","Subscriptions"),"",()=>go("subscriptions"),"subscription")),
     group(settingsRow(t("اللغة","Language"),t("العربية","English"),showLanguage,"globe"),settingsRow(t("سياسة الخصوصية","Privacy policy"),"",()=>legal("privacy"),"lock"),settingsRow(t("الشروط والأحكام","Terms & conditions"),"",()=>legal("terms"),"document")),
     spacer());
