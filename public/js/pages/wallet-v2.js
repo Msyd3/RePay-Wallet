@@ -214,29 +214,43 @@ function profileScreen(){
   root.append(actions(secondary(t("تسجيل الخروج","Sign out"),()=>sheet(t("تسجيل الخروج","Sign out"),t("هل أنت متأكد من تسجيل الخروج؟","Are you sure you want to sign out?"),[primary(t("تسجيل الخروج","Sign out"),async()=>{try{await RePay.api("/api/auth/logout",{method:"POST"});profile=null;savedCards=null;cardLoadError=false;transferReview=null;transferError=false;approvalDecision=null;go("login")}catch{noService()}}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])),btn(t("حذف الحساب","Delete account"),()=>{sheet(t("حذف الحساب","Delete account"),t("حذف الحساب من المحفظة غير متاح حاليًا.","Account deletion is not available in the wallet yet."),[secondary(t("إغلاق","Close"),()=>closeSheet())],{native:true})},"text-danger account-delete")))
 }
 const fixtures=[{id:"visa",brand:"Visa",last4:"4242"},{id:"mada",brand:"mada",last4:"0002"},{id:"mastercard",brand:"Mastercard",last4:"4444"}];
+// Only these published test PANs may be added. The PAN itself never
+// leaves the device: the backend receives only the fixture id, so no
+// real card number, expiry, or CVV is ever sent or stored. The mada
+// number is the published Amazon Payment Services mada test card
+// (Luhn-valid, last4 matches the mada fixture); 9682081000000002 was
+// rejected because it fails Luhn.
+const testCardPans={"4242424242424242":"visa","5555555555554444":"mastercard","5297410000000002":"mada"};
 function cardTile(card){const logo=image("/assets/networks/"+card.brand.toLowerCase()+".svg","network-logo",card.brand);return append(el("div","card-tile"),logo,el("small","",("XXXX "+card.last4)))}
-function fetchCards(){
-  if(!profile||cardLoading||savedCards!==null||cardLoadError)return;
-  const account=profile;cardLoading=true;
+function fetchCards(force=false){
+  if(!profile||cardLoading)return;
+  if(!force&&(savedCards!==null||cardLoadError))return;
+  const account=profile;cardLoading=true;cardLoadError=false;
   RePay.api("/api/wallet/test-cards").then(r=>{
     if(profile!==account)return;
-    const isVault=r.backend==="vault";
-    if(!Array.isArray(r.cards)||r.cards.length>3||r.cards.some(c=>!c||!fixtures.some(f=>f.brand===c.brand&&f.last4===c.last4)||!/^[a-f0-9]{32}$/.test(c.id)))throw Error();
-    if(isVault&&(r.cards.some(c=>c.isTest!==true||typeof c.isPrimary!=="boolean"||typeof c.agentEnabled!=="boolean")||r.cards.filter(c=>c.isPrimary).length!==(r.cards.length?1:0)))throw Error();
+    if(!r||!Array.isArray(r.cards)||r.cards.length>3||r.cards.some(c=>!c||!fixtures.some(f=>f.brand===c.brand&&f.last4===c.last4)||!/^[a-f0-9]{32}$/.test(c.id)))throw Error();
+    // Both backends (vault and legacy) now return isPrimary,
+    // agentEnabled, and isTest; when present they must be booleans.
+    if(r.cards.some(c=>["isPrimary","agentEnabled","isTest"].some(k=>k in c&&typeof c[k]!=="boolean")))throw Error();
     if(new Set(r.cards.map(c=>c.id)).size!==r.cards.length||new Set(r.cards.map(c=>c.brand)).size!==r.cards.length)throw Error();
-    cardBackend=isVault?"vault":"legacy";
-    savedCards=r.cards.map(c=>({id:c.id,brand:c.brand,last4:c.last4,isPrimary:isVault&&c.isPrimary,agentEnabled:isVault&&c.agentEnabled}));
-  }).catch(()=>{if(profile===account){cardBackend="legacy";cardLoadError=true}}).finally(()=>{cardLoading=false;if(["cards","card-detail"].includes(page()))render()})
+    if(r.cards.filter(c=>c.isPrimary).length>1)throw Error();
+    cardBackend=r.backend==="vault"?"vault":"legacy";
+    savedCards=r.cards.map(c=>({id:c.id,brand:c.brand,last4:c.last4,isPrimary:c.isPrimary===true,agentEnabled:c.agentEnabled===true,isTest:c.isTest!==false}));
+  }).catch(e=>{
+    if(profile!==account)return;
+    cardLoadError=true;
+    toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر تحميل البطاقات، حاول من جديد","Could not load your cards, try again"));
+  }).finally(()=>{cardLoading=false;if(["cards","card-detail"].includes(page()))render()})
 }
 function cardMutating(){return cardSaving||cardLoading}
-async function updateVaultCard(c,operation,enabled){
-  if(cardBackend!=="vault"||!profile||cardMutating())return;
+async function updateCard(c,operation,enabled){
+  if(!profile||cardMutating())return;
   const account=profile;cardSaving=true;render();
   try{
     await RePay.api("/api/wallet/test-cards/"+operation,{method:"POST",data:operation==="agent"?{id:c.id,enabled}:{id:c.id}});
     if(profile!==account)return;
     savedCards=null;cardLoadError=false;
-  }catch{if(profile===account)toast(t("تعذر تحديث البطاقة","Unable to update card"))}
+  }catch(e){if(profile===account)toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر تحديث البطاقة، حاول من جديد","Could not update the card, try again"))}
   finally{cardSaving=false;if(profile===account&&["cards","card-detail"].includes(page()))render()}
 }
 function beginCardDetails(card){
@@ -246,7 +260,17 @@ function beginCardDetails(card){
 function cardName(card){return card.brand==="mada"?t("مدى","mada"):card.brand}
 function cardListStatus(){
   if(!available()){root.append(note(t("سجل الدخول لعرض بطاقاتك","Sign in to see your cards")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return false}
-  root.append(el("div","empty",t("لا توجد بطاقات متاحة للدفع","No cards available for payment")),muted(t("إضافة بطاقات الدفع غير متاحة حاليًا.","Adding payment cards is not available yet.")));
+  if(savedCards!==null)return true;
+  if(cardLoadError){
+    const retry=secondary(t("إعادة المحاولة","Try again"),()=>{fetchCards(true);render()});
+    retry.classList.add("card-retry");
+    root.append(el("div","empty card-error",t("تعذر تحميل البطاقات","Could not load your cards")),retry);
+    return false;
+  }
+  fetchCards();
+  const loadingState=el("div","empty card-loading",t("جارٍ تحميل البطاقات…","Loading cards…"));
+  loadingState.setAttribute("role","status");
+  root.append(loadingState);
   return false;
 }
 function cardListRow(c){
@@ -254,14 +278,15 @@ function cardListRow(c){
   b.setAttribute("aria-label",cardName(c)+" •••• "+c.last4);
   const art=append(el("span","card-brand-icon"),image("/assets/networks/"+c.brand.toLowerCase()+".svg","network-logo",""));
   const text=append(el("div","stack card-list-copy"),el("strong","",cardName(c)),el("small","masked-card","•••• "+c.last4));
-  append(b,art,text,c.isPrimary?el("span","primary-tag",t("أساسية","Primary")):null,el("span","row-chevron"));
+  append(b,art,text,c.isPrimary?el("span","primary-tag",t("أساسية","Primary")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null,el("span","row-chevron"));
   return b;
 }
 function cardsScreen(){
-  root.append(nav("profile"),title(t("البطاقات","Cards")));
+  root.append(nav("profile",available()?()=>go("add-card"):null),title(t("البطاقات","Cards")));
   if(!cardListStatus())return;
   const list=savedCards||[];
-  if(list.length)root.append(group(...list.map(cardListRow)));else root.append(el("div","empty",t("لا توجد بطاقات","No cards")));
+  if(list.length)root.append(group(...list.map(cardListRow)));
+  else root.append(el("div","empty",t("لا توجد بطاقات بعد","No cards yet")),primary(t("إضافة بطاقة","Add card"),()=>go("add-card")));
 }
 function removeCard(c){
   confirm(t("حذف البطاقة؟","Delete card?"),cardName(c)+" •••• "+c.last4,t("حذف البطاقة","Delete card"),async()=>{
@@ -271,8 +296,8 @@ function removeCard(c){
         try{await RePay.api("/api/wallet/test-cards/remove",{method:"POST",data:{id:c.id}});if(profile!==account)return;savedCards=null;cardLoadError=false}
         finally{cardSaving=false}
       }
-      closeSheet(false);go("cards",true);
-    }catch{toast(t("تعذر حذف البطاقة","Unable to delete card"))}
+      closeSheet(false);go("cards",true);toast(t("تم حذف البطاقة","Card removed"));
+    }catch(e){toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر حذف البطاقة، حاول من جديد","Could not remove the card, try again"))}
   },{native:true})
 }
 function toggleRow(label,sub,checked,onChange,disabled){
@@ -292,12 +317,11 @@ function cardDetailScreen(){
   const art=append(el("div","payment-card-art"),el("span","card-art-accent"),image("/assets/networks/"+c.brand.toLowerCase()+".svg","payment-card-network",c.brand),el("span","payment-card-number","•••• "+c.last4));
   art.dataset.brand=c.brand.toLowerCase();
   const isPrimary=c.isPrimary===true;
-  const summary=append(el("div","card-detail-hero"),art,el("h2","",cardName(c)),isPrimary?el("span","primary-tag",t("البطاقة الأساسية","Primary card")):null);
-  const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{if(value)updateVaultCard(c,"primary")},isPrimary||(cardBackend!=="vault"||cardMutating()));
-  const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("تفضيل تجريبي فقط، لا يصرّح بالدفع","Test preference only, not payment authorization"),c.agentEnabled===true,value=>updateVaultCard(c,"agent",value),(cardBackend!=="vault"||cardMutating()));
+  const summary=append(el("div","card-detail-hero"),art,el("h2","",cardName(c)),isPrimary?el("span","primary-tag",t("البطاقة الأساسية","Primary card")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null);
+  const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{if(value)updateCard(c,"primary")},isPrimary||cardMutating());
+  const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("تفضيل تجريبي فقط، لا يصرّح بالدفع","Test preference only, not payment authorization"),c.agentEnabled===true,value=>updateCard(c,"agent",value),cardMutating());
   const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));remove.disabled=cardMutating();
   root.append(summary,group(primarySetting,agentSetting,remove));
-  if(cardBackend!=="vault")root.append(muted(t("إعدادات البطاقة الأساسية وشراء الوكيل غير مرتبطة بالخادم بعد.","Primary card and agent purchase settings are not connected yet.")));
 }
 function transactionScreen(){root.append(nav(),title(t("العمليات","Transactions")),note(t("سجل عمليات الدفع غير متاح حاليًا.","Payment history is not available yet.")))}
 let subscriptionMonthOffset=0, subscriptionFlip=0;
@@ -349,7 +373,98 @@ function subscriptionScreen(){
     root.append(append(el("article","subs-row"),icon,append(el("div","stack"),el("strong","",t(item.ar,item.en)),el("small","",when)),money(item.amount.toFixed(2),true)));
   }
 }
-function addCard(){root.append(nav("cards"),title(t("إضافة بطاقة دفع","Add payment card")),note(t("إضافة بطاقات الدفع غير متاحة حاليًا.","Adding payment cards is not available yet.")))}
+function detectCardBrand(digits){
+  // mada co-badge BINs first: they sit inside Visa/Mastercard ranges.
+  if(/^(9682|529741|420132|558848|446404|588845)/.test(digits))return "mada";
+  if(/^4/.test(digits))return "Visa";
+  if(/^(5[1-5]|2(2[2-9][1-9]|[3-6][0-9]{2}|7([01][0-9]|20)))/.test(digits))return "Mastercard";
+  return "";
+}
+function luhnValid(digits){
+  let sum=0;
+  for(let i=0;i<digits.length;i++){
+    let d=Number(digits[digits.length-1-i]);
+    if(i%2===1){d*=2;if(d>9)d-=9}
+    sum+=d;
+  }
+  return digits.length>0&&sum%10===0;
+}
+function addCard(){
+  root.append(nav("cards"),title(t("إضافة بطاقة دفع","Add payment card")));
+  if(!available()){root.append(note(t("سجل الدخول لإضافة بطاقة","Sign in to add a card")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}
+  const holder=field(t("اسم حامل البطاقة","Cardholder name"),t("الاسم على البطاقة","Name on card"));
+  holder.i.autocomplete="cc-name";holder.i.maxLength=80;holder.l.classList.add("add-card-field");
+  const number=field(t("رقم البطاقة","Card number"),"4242 4242 4242 4242");
+  number.l.classList.add("add-card-field");
+  number.i.inputMode="numeric";number.i.autocomplete="cc-number";number.i.dir="ltr";number.i.maxLength=19;
+  const brandMark=el("span","card-brand-detect");brandMark.setAttribute("aria-live","polite");
+  number.l.append(brandMark);
+  const expiry=field(t("تاريخ الانتهاء","Expiry date"),"MM/YY");
+  expiry.l.classList.add("add-card-field");
+  expiry.i.inputMode="numeric";expiry.i.autocomplete="cc-exp";expiry.i.dir="ltr";expiry.i.maxLength=5;
+  const cvv=field("CVV","123");
+  cvv.l.classList.add("add-card-field");
+  cvv.i.inputMode="numeric";cvv.i.autocomplete="cc-csc";cvv.i.dir="ltr";cvv.i.maxLength=4;
+  const digitsOf=input=>RePay.digits(input.value).replace(/[^0-9]/g,"");
+  number.i.addEventListener("input",()=>{
+    const digits=digitsOf(number.i).slice(0,16);
+    number.i.value=digits.replace(/([0-9]{4})(?=[0-9])/g,"$1 ");
+    const brand=detectCardBrand(digits);
+    brandMark.dataset.brand=brand.toLowerCase();
+    brandMark.replaceChildren(...(brand?[image("/assets/networks/"+brand.toLowerCase()+".svg","network-logo",brand)]:[]));
+  });
+  expiry.i.addEventListener("input",()=>{
+    const digits=digitsOf(expiry.i).slice(0,4);
+    expiry.i.value=digits.length>2?digits.slice(0,2)+"/"+digits.slice(2):digits;
+  });
+  cvv.i.addEventListener("input",()=>{cvv.i.value=digitsOf(cvv.i).slice(0,4)});
+  let saving=false;
+  const save=primary(t("إضافة البطاقة التجريبية","Add test card"),async()=>{
+    if(saving)return;
+    const name=holder.i.value.trim().replace(/\s+/g," ");
+    if(name.length<2){toast(t("أدخل اسم حامل البطاقة","Enter the cardholder name"));holder.i.focus();return}
+    if(!/^[\p{L}][\p{L}\p{M}'’ .-]*$/u.test(name)){toast(t("اسم حامل البطاقة غير صالح","Invalid cardholder name"));holder.i.focus();return}
+    const pan=digitsOf(number.i);
+    if(pan.length!==16){toast(t("أدخل رقم البطاقة كاملًا","Enter the full card number"));number.i.focus();return}
+    if(!luhnValid(pan)){toast(t("رقم البطاقة غير صحيح، تحقق منه","Card number is incorrect, check it"));number.i.focus();return}
+    const expiryDigits=digitsOf(expiry.i);
+    const month=Number(expiryDigits.slice(0,2)),year=2000+Number(expiryDigits.slice(2,4));
+    if(expiryDigits.length!==4||month<1||month>12){toast(t("أدخل تاريخ انتهاء صحيح بصيغة MM/YY","Enter a valid expiry date as MM/YY"));expiry.i.focus();return}
+    const now=new Date();
+    if(year<now.getFullYear()||(year===now.getFullYear()&&month<now.getMonth()+1)){toast(t("البطاقة منتهية، أدخل تاريخًا مستقبليًا","Card has expired, enter a future date"));expiry.i.focus();return}
+    if(!/^[0-9]{3,4}$/.test(cvv.i.value)){toast(t("أدخل رمز الأمان CVV من 3 إلى 4 أرقام","Enter the 3 to 4 digit CVV"));cvv.i.focus();return}
+    // Test-only gate: anything but a known test PAN is refused here,
+    // on the device, and cleared so a real number is never kept.
+    const fixture=testCardPans[pan];
+    cvv.i.value="";
+    if(!fixture){
+      number.i.value="";brandMark.replaceChildren();delete brandMark.dataset.brand;
+      toast(t("البطاقات الحقيقية غير متاحة بعد، استخدم بطاقة تجريبية","Real cards are not available yet, use a test card"));
+      return;
+    }
+    const brand=fixtures.find(f=>f.id===fixture).brand;
+    if(savedCards?.some(c=>c.brand===brand)){toast(t("هذه البطاقة مضافة من قبل","This card is already added"));return}
+    saving=true;save.disabled=true;
+    try{
+      // Only the fixture id is sent: never the PAN, expiry, or CVV.
+      const result=await RePay.api("/api/wallet/test-cards",{method:"POST",data:{fixture}});
+      if(["duplicate","already_exists","already_added","card_exists"].includes(result?.status)){toast(t("هذه البطاقة مضافة من قبل","This card is already added"));return}
+      savedCards=null;cardLoadError=false;
+      go("cards",true);
+      toast(t("تمت إضافة البطاقة التجريبية","Test card added"));
+    }catch(e){
+      if(e?.status===409||["duplicate","already_exists","already_added","card_exists"].includes(e?.code))toast(t("هذه البطاقة مضافة من قبل","This card is already added"));
+      else toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر إضافة البطاقة، حاول من جديد","Could not add the card, try again"));
+    }finally{saving=false;save.disabled=false}
+  });
+  save.classList.add("add-card-save");
+  const form=append(el("div","add-card-form"),
+    el("p","add-card-note",t("بطاقات تجريبية فقط حاليًا، البطاقات الحقيقية قادمة مع مزود الدفع","Test cards only for now, real cards are coming with our payment provider")),
+    holder.l,number.l,append(el("div","field-row"),expiry.l,cvv.l),
+    el("p","add-card-test-pans",t("أرقام تجريبية مقبولة: Visa 4242 4242 4242 4242، وMastercard 5555 5555 5555 4444، ومدى 5297 4100 0000 0002","Accepted test numbers: Visa 4242 4242 4242 4242, Mastercard 5555 5555 5555 4444, mada 5297 4100 0000 0002")),
+    save);
+  root.append(form);
+}
 function legacyApproval(){root.append(nav("profile"),title(t("الموافقة على التحويل","Transfer approval")));if(loading){root.append(note(t("جارٍ التحقق من الجلسة…","Checking session…")));return}if(!profile){root.append(note(t("سجّل الدخول للاستعراض الآمن لطلب التحويل.","Sign in to securely view your transfer request.")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}if(!transferReview&&!transferError&&!transferLoading){transferLoading=true;RePay.api("/api/wallet/transfer-reviews/"+pendingTransfer).then(r=>{if(r.id!==pendingTransfer||r.currency!=="SAR"||r.demo!==true||!Number.isSafeInteger(r.amountMinor)||r.amountMinor<=0)throw Error();transferReview=r}).catch(()=>transferError=true).finally(()=>{transferLoading=false;render()})}if(!transferReview){root.append(note(transferError?t("انتهت صلاحية الطلب أو لم يعد متاحًا. اطلب تحويلًا جديدًا من المحادثة.","This request expired or is unavailable. Request a new transfer in chat."):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}root.append(append(el("div","hero"),append(el("div","card-icon"),image(assets+"fc1017414bca29e4.svg")),money(RePay.money(transferReview.amountMinor)),muted(t("إلى ","To ")+String(transferReview.recipient||""))),note(t("عملية تجريبية فقط — لا يتم تحويل أو خصم الأموال.","Pilot preview only — no funds are sent or charged.")),group(append(el("div","detail"),el("strong","",t("تفاصيل العملية","Transaction details")),muted(transferReview.note||t("تحويل من ري باي","RePay transfer")))),spacer());if(approvalDecision)root.append(note(approvalDecision==="approve"?t("تم تسجيل إشعار التجربة فقط، لم يتم تحويل الأموال.","Demo acknowledged only; no money was transferred."):t("تم رفض الطلب التجريبي.","Demo request denied.")),primary(t("العودة للبروفايل","Back to profile"),()=>go("profile")));else {const confirmButton=primary(t("تأكيد تجريبي","Demo confirm"),async()=>{confirmButton.disabled=true;try{await RePay.api("/api/wallet/transfer-reviews/"+pendingTransfer+"/acknowledge",{method:"POST"});approvalDecision="approve";render()}catch{confirmButton.disabled=false;toast(t("تعذر تسجيل التجربة","Unable to acknowledge demo"))}});root.append(append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>{approvalDecision="deny";render()}),confirmButton))}}
 function approval(){root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")),note(t("لا يوجد طلب دفع موثّق من الخادم. لا يمكن تنفيذ أي عملية.","No verified payment request from the server. No transaction can be executed.")))}
 function otpDescription(){

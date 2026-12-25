@@ -69,12 +69,14 @@ test("synthetic vault preferences use the pinned wallet API, not the vault direc
     if(url.pathname==="/api/session")return json({csrfToken:C,sessionToken:A});
     return json({},204);
   });
+  await r.api("/api/wallet/test-cards",{method:"POST",data:{fixture:"visa"}});
   await r.api("/api/wallet/test-cards/primary",{method:"POST",data:{id:"a".repeat(32)}});
   await r.api("/api/wallet/test-cards/agent",{method:"POST",data:{id:"a".repeat(32),enabled:false}});
   await assert.rejects(r.api("https://repay-vault-sandbox-xafzm7.tarout.app/internal/sandbox/v1/cards",{method:"POST"}));
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
   assert.ok(calls.every(c=>c.url.startsWith("https://repay-whatsapp-gateway-xtnyng.tarout.app/")));
-  assert.equal(calls[2].opts.headers["X-CSRF-Token"],C);
+  assert.equal(calls[3].opts.headers["X-CSRF-Token"],C);
+  assert.equal(calls[1].opts.body,JSON.stringify({fixture:"visa"}));
 });
 
 test("preview verification route is not allowlisted",async()=>{

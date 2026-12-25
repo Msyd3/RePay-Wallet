@@ -66,12 +66,18 @@ for(const lang of ['ar','en']){
     assert.equal(root.querySelector('.identity').children[0].src,'/assets/avatars/remoji-06.png');
     assert.ok(root.querySelector('.account-delete'));
   });
-  test(lang+' cards screen shows official empty state without sample cards',async()=>{
-    const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};throw Error('unexpected '+path)};
-    const {root}=runtime(lang,'/cards/',{api});await settled();await settled();
+  test(lang+' cards screen fetches test cards and shows empty state with add button',async()=>{
+    const calls=[];
+    const api=async(path)=>{calls.push(path);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/test-cards')return {backend:'legacy',cards:[]};throw Error('unexpected '+path)};
+    const {root,location}=runtime(lang,'/cards/',{api});await settled();await settled();
+    assert.ok(calls.includes('/api/wallet/test-cards'),'cards are fetched from the backend');
     assert.equal(root.querySelectorAll('.card-list-row').length,0);
-    assert.ok(root.querySelector('.empty'));
-    assert.doesNotMatch(root.textContent,/4242|Preview|معاينة/);
+    assert.equal(root.querySelector('.empty').textContent,lang==='ar'?'لا توجد بطاقات بعد':'No cards yet');
+    const add=root.querySelectorAll('.nav .icon-btn')[1];
+    assert.equal(add.getAttribute('aria-label'),lang==='ar'?'إضافة بطاقة':'Add card');
+    add.click();
+    assert.equal(location.pathname,'/cards/add/');
+    assert.equal(root.querySelectorAll('input').length,4,'add-card form has holder, number, expiry and CVV inputs');
   });
 }
 
@@ -175,21 +181,25 @@ for(const lang of ["ar","en"])test(lang+" production query cannot activate previ
     calls.push(path);
     if(path==="/api/session")return {csrfToken:"test"};
     if(path==="/api/profile")return {fullName:"Verified User",phone:"+966511111111"};
+    if(path==="/api/wallet/test-cards")return {backend:"legacy",cards:[]};
     throw Error("unexpected: "+path);
   };
   for(const path of ["/","/cards/","/cards/add/","/transactions/","/subscriptions/","/approval/"]){
     const {root,location}=runtime(lang,path,{preview:true,api});await settled();await settled();
     assert.equal(location.search,"");
-    assert.doesNotMatch(root.textContent,/Demo user|Example Store|4242|Preview|معاينة|تجريبي|249\.00/);
+    // The add-card form intentionally labels itself test-only and lists
+    // the accepted test numbers; no other screen may show sample data.
+    if(path!=="/cards/add/")assert.doesNotMatch(root.textContent,/Demo user|Example Store|4242|Preview|معاينة|تجريبي|249\.00/);
+    else assert.match(root.textContent,lang==="ar"?/بطاقات تجريبية فقط حاليًا، البطاقات الحقيقية قادمة مع مزود الدفع/:/Test cards only for now, real cards are coming with our payment provider/);
     assert.equal(root.querySelectorAll(".card-list-row").length,0);
     assert.equal(root.querySelectorAll(".test-card-picker").length,0);
     assert.equal(root.querySelectorAll(".txn").length,0);
     assert.equal(root.querySelectorAll(".subs-row").length,0);
     assert.equal(root.querySelectorAll(".subs-marker").length,0);
     assert.equal(root.querySelectorAll(".approval-actions").length,0);
-    if(path==="/cards/add/")assert.equal(root.querySelectorAll("input").length,0);
+    if(path==="/cards/add/")assert.equal(root.querySelectorAll("input").length,4);
   }
-  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"));
+  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/test-cards"));
 });
 test("production requires a real session instead of a dummy profile",async()=>{
   const {root,location}=runtime("en","/",{preview:true,api:async path=>{if(path==="/api/session")return {csrfToken:"test"};throw Error("not signed in")}});
@@ -944,4 +954,222 @@ test('no sudden iOS zoom on focus/tap; language check is blue circle',async()=>{
     assert.ok(!/maximum-scale|user-scalable\s*=\s*no/.test(css.replace(/\/\*[\s\S]*?\*\//g,'')),f+' pinch zoom stays available');
   }
   assert.match(cssSource,/\.lang-choice \.selected-label:not\(:empty\)\{[^}]*border-radius:50%;background:var\(--blue\);color:#fff/,'selected language blue circle white check');
+});
+
+// --- Test cards: list, detail toggles, add-card form ---
+const cardId=n=>String(n).repeat(32).slice(0,32).replace(/[^a-f0-9]/g,'a');
+function cardsApi(calls,handler){
+  return async(path,options)=>{
+    calls.push([path,options?.method||'GET',options?.data]);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    return handler(path,options);
+  };
+}
+const toastText=document=>document.querySelector('.toast')?.textContent;
+function fillCardForm(root,{name='Sami Ahmed',number='',expiry='12/99',cvv='123'}={}){
+  const [holder,pan,exp,code]=root.querySelectorAll('input');
+  holder.value=name;pan.value=number;exp.value=expiry;code.value=cvv;
+  for(const input of [pan,exp,code])input.handlers.input?.forEach(f=>f());
+  return {holder,pan,exp,code};
+}
+
+for(const lang of ['ar','en'])test(lang+' cards list shows loading, then rows with brand, last4, primary and test badges',async()=>{
+  let resolveCards;
+  const calls=[];
+  const api=cardsApi(calls,path=>{
+    if(path==='/api/wallet/test-cards')return new Promise(r=>resolveCards=r);
+    throw Error('unexpected '+path);
+  });
+  const {root}=runtime(lang,'/cards/',{api});
+  await settled();await settled();
+  assert.ok(root.querySelector('.card-loading'),'loading state while fetching');
+  assert.equal(calls.filter(c=>c[0]==='/api/wallet/test-cards').length,1);
+  resolveCards({backend:'legacy',cards:[
+    {id:cardId(1),brand:'Visa',last4:'4242',isPrimary:true,agentEnabled:false,isTest:true},
+    {id:cardId(2),brand:'mada',last4:'0002',isPrimary:false,agentEnabled:true,isTest:true},
+  ]});
+  await settled();await settled();
+  const rows=root.querySelectorAll('.card-list-row');
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].querySelector('.card-brand-icon .network-logo').src,'/assets/networks/visa.svg');
+  assert.equal(rows[1].querySelector('.card-brand-icon .network-logo').src,'/assets/networks/mada.svg');
+  assert.ok(rows[0].textContent.includes('•••• 4242'));
+  assert.ok(rows[1].textContent.includes('•••• 0002'));
+  assert.equal(rows[0].querySelector('.primary-tag').textContent,lang==='ar'?'أساسية':'Primary');
+  assert.equal(rows[1].querySelector('.primary-tag'),null);
+  assert.deepEqual(rows.map(r=>r.querySelector('.test-tag').textContent),[lang==='ar'?'تجريبية':'Test',lang==='ar'?'تجريبية':'Test']);
+  assert.ok(root.querySelectorAll('.nav .icon-btn')[1],'plus button in nav');
+});
+
+for(const lang of ['ar','en'])test(lang+' cards list error state toasts exactly and retry refetches',async()=>{
+  const calls=[];let attempts=0;
+  const api=cardsApi(calls,path=>{
+    if(path==='/api/wallet/test-cards'){attempts++;if(attempts===1)throw Error('boom');return {backend:'vault',cards:[]}}
+    throw Error('unexpected '+path);
+  });
+  const {root,document}=runtime(lang,'/cards/',{api});
+  await settled();await settled();
+  assert.ok(root.querySelector('.card-error'));
+  assert.equal(toastText(document),lang==='ar'?'تعذر تحميل البطاقات، حاول من جديد':'Could not load your cards, try again');
+  assert.doesNotMatch(toastText(document),/\.$/);
+  root.querySelector('.card-retry').click();
+  await settled();await settled();
+  assert.equal(attempts,2);
+  assert.equal(root.querySelector('.empty').textContent,lang==='ar'?'لا توجد بطاقات بعد':'No cards yet');
+});
+
+test('legacy card detail toggles primary and agent, and remove flow returns to refreshed list',async()=>{
+  const calls=[];
+  let cards=[
+    {id:cardId(1),brand:'Visa',last4:'4242',isPrimary:true,agentEnabled:false,isTest:true},
+    {id:cardId(2),brand:'Mastercard',last4:'4444',isPrimary:false,agentEnabled:false,isTest:true},
+  ];
+  const api=cardsApi(calls,(path,options)=>{
+    if(path==='/api/wallet/test-cards'&&!options?.method)return {backend:'legacy',cards};
+    if(path==='/api/wallet/test-cards/agent'){cards=cards.map(c=>c.id===options.data.id?{...c,agentEnabled:options.data.enabled}:c);return {status:'ok'}}
+    if(path==='/api/wallet/test-cards/primary'){cards=cards.map(c=>({...c,isPrimary:c.id===options.data.id}));return {status:'ok'}}
+    if(path==='/api/wallet/test-cards/remove'){cards=cards.filter(c=>c.id!==options.data.id);return {status:'ok'}}
+    throw Error('unexpected '+path);
+  });
+  const {root,overlay,location,document}=runtime('en','/cards/',{api});
+  await settled();await settled();
+  root.querySelectorAll('.card-list-row')[1].click();
+  await settled();
+  assert.equal(root.querySelector('h1').textContent,'Card details');
+  assert.equal(root.querySelector('.test-tag').textContent,'Test');
+  let switches=root.querySelectorAll('[role="switch"]');
+  assert.equal(switches.length,2);
+  assert.equal(switches[0].disabled,false,'primary toggle works on legacy backend');
+  assert.equal(switches[1].disabled,false,'agent toggle works on legacy backend');
+  switches[1].click();
+  await settled();await settled();await settled();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/wallet/test-cards/agent')[2])),{id:cardId(2),enabled:true});
+  switches=root.querySelectorAll('[role="switch"]');
+  assert.equal(switches[1].getAttribute('aria-checked'),'true','agent state refreshed from backend');
+  switches[0].click();
+  await settled();await settled();await settled();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/wallet/test-cards/primary')[2])),{id:cardId(2)});
+  switches=root.querySelectorAll('[role="switch"]');
+  assert.equal(switches[0].getAttribute('aria-checked'),'true');
+  assert.equal(switches[0].disabled,true,'current primary cannot be unset');
+  root.querySelector('.card-remove').click();
+  await settled();
+  overlay.querySelector('.pill.danger').click();
+  await settled();await settled();await settled();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/wallet/test-cards/remove')[2])),{id:cardId(2)});
+  assert.equal(location.pathname,'/cards/');
+  assert.equal(root.querySelectorAll('.card-list-row').length,1,'list refreshed after removal');
+  assert.equal(toastText(document),'Card removed');
+});
+
+for(const lang of ['ar','en'])test(lang+' add-card validation toasts are exact, with no final period and no request sent',async()=>{
+  const calls=[];
+  const api=cardsApi(calls,path=>{throw Error('must not call '+path)});
+  const {root,document}=runtime(lang,'/cards/add/',{api});
+  await settled();await settled();
+  const save=()=>root.querySelector('.add-card-save').click();
+  const expectToast=async(options,ar,en)=>{
+    fillCardForm(root,options);save();await settled();
+    assert.equal(toastText(document),lang==='ar'?ar:en);
+    assert.doesNotMatch(toastText(document),/\.$/);
+  };
+  await expectToast({name:'',number:'4242424242424242'},'أدخل اسم حامل البطاقة','Enter the cardholder name');
+  await expectToast({name:'Sami123',number:'4242424242424242'},'اسم حامل البطاقة غير صالح','Invalid cardholder name');
+  await expectToast({number:'424242'},'أدخل رقم البطاقة كاملًا','Enter the full card number');
+  await expectToast({number:'4242424242424241'},'رقم البطاقة غير صحيح، تحقق منه','Card number is incorrect, check it');
+  await expectToast({number:'4242424242424242',expiry:'13/99'},'أدخل تاريخ انتهاء صحيح بصيغة MM/YY','Enter a valid expiry date as MM/YY');
+  await expectToast({number:'4242424242424242',expiry:'01/20'},'البطاقة منتهية، أدخل تاريخًا مستقبليًا','Card has expired, enter a future date');
+  await expectToast({number:'4242424242424242',cvv:'12'},'أدخل رمز الأمان CVV من 3 إلى 4 أرقام','Enter the 3 to 4 digit CVV');
+  // A Luhn-valid real-looking Visa that is not a known test PAN.
+  const {pan}=fillCardForm(root,{number:'4111111111111111'});
+  save();await settled();
+  assert.equal(toastText(document),lang==='ar'?'البطاقات الحقيقية غير متاحة بعد، استخدم بطاقة تجريبية':'Real cards are not available yet, use a test card');
+  assert.equal(pan.value,'','rejected real PAN is cleared from the field');
+  assert.equal(calls.filter(c=>c[0].includes('test-cards')).length,0,'nothing was sent');
+});
+
+test('add-card converts Arabic digits, formats spaces, detects mada, and sends only the fixture',async()=>{
+  const calls=[];let added=false;
+  const api=cardsApi(calls,(path,options)=>{
+    if(path==='/api/wallet/test-cards'&&options?.method==='POST'){added=true;return {status:'ok'}}
+    if(path==='/api/wallet/test-cards')return {backend:'legacy',cards:added?[{id:cardId(3),brand:'mada',last4:'0002',isPrimary:true,agentEnabled:false,isTest:true}]:[]};
+    throw Error('unexpected '+path);
+  });
+  const {root,location,document}=runtime('ar','/cards/add/',{api});
+  await settled();await settled();
+  assert.match(root.querySelector('.add-card-note').textContent,/بطاقات تجريبية فقط حاليًا، البطاقات الحقيقية قادمة مع مزود الدفع/);
+  const {pan,exp}=fillCardForm(root,{name:'سالم أحمد',number:'٥٢٩٧٤١٠٠٠٠٠٠٠٠٠٢',expiry:'1299',cvv:'٩٨٧'});
+  assert.equal(pan.value,'5297 4100 0000 0002','Arabic digits converted and grouped');
+  assert.equal(exp.value,'12/99');
+  assert.equal(root.querySelector('.card-brand-detect').dataset.brand,'mada');
+  assert.equal(root.querySelector('.card-brand-detect .network-logo').src,'/assets/networks/mada.svg');
+  root.querySelector('.add-card-save').click();
+  await settled();await settled();await settled();
+  const post=calls.find(c=>c[0]==='/api/wallet/test-cards'&&c[1]==='POST');
+  assert.deepEqual(JSON.parse(JSON.stringify(post[2])),{fixture:'mada'},'only the fixture id is sent');
+  const sent=JSON.stringify(calls);
+  assert.doesNotMatch(sent,/5297410000000002|5297 4100|987|12\/99/,'PAN, CVV and expiry never leave the device');
+  assert.equal(location.pathname,'/cards/');
+  assert.equal(root.querySelectorAll('.card-list-row').length,1,'back to refreshed list');
+  assert.equal(toastText(document),'تمت إضافة البطاقة التجريبية');
+});
+
+test('add-card accepts the Visa and Mastercard test PANs by fixture only',async()=>{
+  for(const [pan,fixture,brand,last4] of [['4242424242424242','visa','Visa','4242'],['5555555555554444','mastercard','Mastercard','4444']]){
+    const calls=[];let added=false;
+    const api=cardsApi(calls,(path,options)=>{
+      if(path==='/api/wallet/test-cards'&&options?.method==='POST'){added=true;return {status:'ok'}}
+      if(path==='/api/wallet/test-cards')return {backend:'vault',cards:added?[{id:cardId(4),brand,last4,isPrimary:true,agentEnabled:false,isTest:true}]:[]};
+      throw Error('unexpected '+path);
+    });
+    const {root,location,document}=runtime('en','/cards/add/',{api});
+    await settled();await settled();
+    const filled=fillCardForm(root,{number:pan,cvv:'1234'});
+    assert.equal(filled.pan.value,pan.replace(/([0-9]{4})(?=[0-9])/g,'$1 '));
+    assert.equal(root.querySelector('.card-brand-detect').dataset.brand,fixture);
+    root.querySelector('.add-card-save').click();
+    await settled();await settled();await settled();
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[1]==='POST')[2])),{fixture});
+    assert.doesNotMatch(JSON.stringify(calls),new RegExp(pan+'|1234'));
+    assert.equal(location.pathname,'/cards/');
+    assert.equal(toastText(document),'Test card added');
+  }
+});
+
+test('duplicate test card toasts exactly, from backend rejection and from the loaded list',async()=>{
+  // Backend rejection (direct visit to the form, list not loaded).
+  const calls=[];
+  const api=cardsApi(calls,path=>{
+    if(path==='/api/wallet/test-cards'){const e=Error('dup');e.status=409;e.code='duplicate';throw e}
+    throw Error('unexpected '+path);
+  });
+  const first=runtime('en','/cards/add/',{api});
+  await settled();await settled();
+  fillCardForm(first.root,{number:'4242424242424242'});
+  first.root.querySelector('.add-card-save').click();
+  await settled();await settled();
+  assert.equal(toastText(first.document),'This card is already added');
+  assert.equal(first.location.pathname,'/cards/add/');
+  // Already in the loaded list: refused locally, no second request.
+  const calls2=[];
+  const api2=cardsApi(calls2,path=>{
+    if(path==='/api/wallet/test-cards')return {backend:'legacy',cards:[{id:cardId(1),brand:'Visa',last4:'4242',isPrimary:true,agentEnabled:false,isTest:true}]};
+    throw Error('unexpected '+path);
+  });
+  const second=runtime('ar','/cards/',{api:api2});
+  await settled();await settled();
+  second.root.querySelectorAll('.nav .icon-btn')[1].click();
+  await settled();
+  fillCardForm(second.root,{name:'سالم أحمد',number:'4242424242424242'});
+  second.root.querySelector('.add-card-save').click();
+  await settled();await settled();
+  assert.equal(toastText(second.document),'هذه البطاقة مضافة من قبل');
+  assert.equal(calls2.filter(c=>c[1]==='POST').length,0);
+});
+
+test('add-card inputs are 16px so iOS does not focus-zoom',async()=>{
+  const css=await readFile('public/css/wallet-v2.css','utf8');
+  assert.match(css,/\.add-card-form \.input\{font-size:16px/);
+  assert.match(css,/input,select,textarea\{font-size:16px\}/);
 });
