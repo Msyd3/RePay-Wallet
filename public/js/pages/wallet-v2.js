@@ -52,6 +52,7 @@ function apiErrorMessage(e){
     case "invalid_challenge":return t("طلب التحقق لم يعد صالحًا، اطلب رمزًا جديدًا","Verification request expired, request a new code");
     case "cooldown":return wait?t(`انتظر ${wait} ثانية قبل طلب رمز جديد`,`Wait ${wait} seconds before requesting a new code`):t("انتظر دقيقة قبل طلب رمز جديد","Wait a minute before requesting a new code");
     case "rate_limited":return t("طلبات رموز كثيرة، انتظر قليلًا","Too many code requests, wait a while");
+    case "phone_required":return t("أدخل رقم الجوال","Enter your mobile number");
     case "invalid_format":return e.field==="email"?t("صيغة البريد غير صحيحة","Invalid email format"):e.field==="code"?t("الرمز يجب أن يكون ٦ أرقام","Code must be 6 digits"):t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format");
     case "email_mismatch":return t("البريد لا يطابق البريد المتحقق منه","Email does not match the verified email");
     case "email_verification_required":return t("تحقق من بريدك الإلكتروني أولًا","Verify your email first");
@@ -496,9 +497,9 @@ function authForm(signup=false,verified=false){
   const lockedEmail=verified?(signupData?.email||profile?.email||null):null;
   if(signup){name=authField(t("الاسم الثنائي","Full name"),"","text",signupData?.fullName||signupPrefill?.fullName||"");name.i.autocomplete="name";name.i.maxLength=80;name.i.required=true;fields.append(name.l);
     email=authField(t("البريد الإلكتروني","Email address"),"","email",lockedEmail||signupData?.email||signupPrefill?.email||"");email.i.autocomplete="email";email.i.maxLength=254;email.i.dir="ltr";email.i.required=true;if(verified){email.i.readOnly=true;email.i.setAttribute("aria-readonly","true")}fields.append(email.l)}
-  const phoneLabel=signup?t("رقم الجوال (اختياري)","Mobile number (optional)"):t("رقم الجوال أو البريد الإلكتروني","Mobile number or email");
+  const phoneLabel=signup?t("رقم الجوال","Mobile number"):t("رقم الجوال أو البريد الإلكتروني","Mobile number or email");
   const phone=authField(phoneLabel,"",signup||verified?"tel":"text",verified?(signupData?.pendingPhone?maskedPhone(signupData.pendingPhone):profile?.phone||maskedOtpPhone||""):signup?(signupPrefill?.phone||""):rememberedLogin());
-  phone.i.setAttribute("aria-label",phoneLabel);phone.i.autocomplete=signup||verified?"tel-national":"username";phone.i.required=!signup;
+  phone.i.setAttribute("aria-label",phoneLabel);phone.i.autocomplete=signup||verified?"tel-national":"username";phone.i.required=!verified;
   phone.i.readOnly=verified||!apiReady;
   phone.i.addEventListener("input",()=>{phone.i.value=RePay.digits(phone.i.value)});
   if(signup&&!verified)numericField(phone,15);else{phone.i.dir="ltr";phone.i.classList.add("phone-bidi")}
@@ -514,12 +515,12 @@ function authForm(signup=false,verified=false){
   if(signup){const c=signupConsent();consent=c.consent;fields.append(c.row)}
   let alreadyRegistered=false,alreadyRegisteredField=null;
   const identifier=()=>signup?{phone:e164Phone(phone.i.value,COUNTRY_DIAL[countrySelect?.value||"SA"])}:loginIdentifier(phone.i.value);
-  // Signup phone is optional: empty is fine, typed must be a valid number.
+  // Signup phone is required and must be a valid number.
   const phoneTyped=()=>RePay.digits(phone.i.value).replace(/[^0-9]/g,"").length>0;
   const valid=()=>{
     if(verified)return apiReady;
     if(!apiReady)return false;
-    if(signup)return !!normalizedName(name.i.value)&&!!normalizedEmail(email.i.value)&&(!phoneTyped()||!!identifier().phone);
+    if(signup)return !!normalizedName(name.i.value)&&!!normalizedEmail(email.i.value)&&!!identifier().phone;
     return !!identifier();
   };
   const send=primary(t("متابعة","Continue"),async()=>{
@@ -528,7 +529,8 @@ function authForm(signup=false,verified=false){
     const contactEmail=signup?(verified?lockedEmail:normalizedEmail(email.i.value)):null;
     if(signup&&!fullName){toast(t("أدخل الاسم الأول والأخير","Enter your first and last name"));return}
     if(signup&&!contactEmail){toast(t("صيغة البريد غير صحيحة","Invalid email format"));return}
-    if(signup&&!verified&&phoneTyped()&&!identifier().phone){toast(t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format"));return}
+    if(signup&&!verified&&!phoneTyped()){toast(t("أدخل رقم الجوال","Enter your mobile number"));return}
+    if(signup&&!verified&&!identifier().phone){toast(t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format"));return}
     if(signup&&!consent.checked){toast(t("وافق على الخصوصية والشروط للمتابعة","Accept the privacy policy and terms to continue"));return}
     if(signup&&!legalVersion){toast(t("نص السياسة والشروط غير متاح بعد","The policy and terms are not available yet"));return}
     if(signup&&!verified&&alreadyRegistered){rememberLogin(alreadyRegisteredField==="phone"&&identifier().phone?identifier().phone:contactEmail);go("login");return}
@@ -542,8 +544,8 @@ function authForm(signup=false,verified=false){
       if(signup)signupData={fullName,email:contactEmail,acceptedTerms:true,legalVersion,...(verified?(signupData?.pendingPhone?{pendingPhone:signupData.pendingPhone}:{}):local?{pendingPhone:local}:{})};
       if(verified){await finishRegistration();return}
       challenge=null;maskedOtpPhone=null;maskedOtpEmail=null;authOrigin=signup?"register":"login";
-      // The signup code goes to the new email; the optional phone is sent
-      // only when provided, for the later linking step.
+      // The signup code goes to the new email; the required phone is sent
+      // for duplicate checking, pending save and the later linking step.
       const data=signup?{email:contactEmail,...(local?{phone:local}:{}),signup:true,language:lang}:id.email?{email:id.email,language:lang}:{phone:local,language:lang};
       const result=await RePay.api("/api/auth/otp/request",{method:"POST",data});
       if(result.status==="not_registered"){
