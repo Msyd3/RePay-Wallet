@@ -17,9 +17,8 @@ const byId = (id) => document.getElementById(id);
 const englishDigits = RePay.digits;
 const text = (value) => typeof value === "string" ? englishDigits(value.trim().slice(0, 160)) : "";
 function setStatus(key) {
+  if (key && key !== statusKey) RePay.toast(translations[language][key]);
   statusKey = key;
-  byId("payment-status").hidden = !key;
-  byId("payment-status").textContent = key ? translations[language][key] : "";
 }
 function goToExpired() {
   const target = new URL("/expired/", location.origin);

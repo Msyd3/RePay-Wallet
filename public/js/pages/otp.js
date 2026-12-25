@@ -4,14 +4,13 @@ const otpInput = document.getElementById("otp-code");
 const next = document.getElementById("login-next");
 const resend = document.getElementById("resend-code");
 const timer = document.getElementById("resend-timer");
-const status = document.getElementById("login-status");
 const demo = !!otpConfig.demo && sessionStorage.getItem("repay-otp-demo") === "true";
 let challengeId = sessionStorage.getItem("repay-otp-challenge");
 try { if (challengeId) RePay.safeId(challengeId); } catch { challengeId = null; RePay.clearChallenge(); }
 let deadline = Number(sessionStorage.getItem("repay-otp-deadline"));
 if (!deadline || !Number.isFinite(deadline)) deadline = Date.now() + 60000;
 let busy = false;
-function message(text) { status.hidden = false; status.textContent = text; }
+function message(text) { RePay.toast(text); }
 function update() {
  const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
  timer.textContent = seconds ? ` ${String(Math.floor(seconds / 60)).padStart(2,"0")}:${String(seconds % 60).padStart(2,"0")}` : "";

@@ -22,7 +22,7 @@ window.RePay = (() => {
   const split = location.origin === "https://wallet.repay.sa";
   const splitOrigin = "https://repay-whatsapp-gateway-xtnyng.tarout.app";
   const tokenPattern = /^[0-9a-f]{64}$/;
-  const splitRoutes = /^\/api\/(?:session|profile(?:\/email\/(?:request|verify))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify))|wallet\/(?:test-cards(?:\/(?:remove|primary|agent))?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?))$/;
+  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:email|phone)\/(?:request|verify))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify))|wallet\/(?:test-cards(?:\/(?:remove|primary|agent))?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?))$/;
   const sessionLifetimeMs = 30*24*60*60*1000;
   const storageKey = "repay-wallet-session";
   let access = null, csrf = null, bootstrap = null, verified = false, deadline = 0, sessionTimer = null;
@@ -68,7 +68,7 @@ window.RePay = (() => {
     const response = await fetch(url, { method, headers, credentials: "omit", mode: "cors",
       redirect: "error", cache: "no-store", ...(data ? { body: JSON.stringify(data) } : {}), signal: AbortSignal.timeout(15000) });
     if (!response.ok) {
-      if (verified && response.status === 401 && path !== "/api/auth/otp/verify" && path !== "/api/profile/email/verify") {
+      if (verified && response.status === 401 && path !== "/api/auth/otp/verify" && path !== "/api/profile/email/verify" && path !== "/api/profile/phone/verify") {
         expire();
       }
       throw await apiError(response);
@@ -122,5 +122,21 @@ window.RePay = (() => {
     return response.json();
   }
   function clearChallenge() { for (const key of ["repay-otp-challenge", "repay-otp-deadline", "repay-otp-demo"]) sessionStorage.removeItem(key); }
-  return { digits, phone, validPhone, money, safeId, validateReceipt, api, clearChallenge };
+  // The one notification mechanism for the whole wallet: a full-width
+  // glass banner at the top (css/toast.css), short message, no final
+  // period. Nothing is ever shown inline below fields.
+  let toastTimer = null;
+  function toast(label) {
+    if (typeof document === "undefined" || !document.body) return;
+    const text = String(label).replace(/[.。]+$/, "");
+    document.querySelector(".toast")?.remove();
+    const node = document.createElement("div");
+    node.className = "toast";
+    node.textContent = text;
+    node.setAttribute("role", "status");
+    document.body.append(node);
+    if (toastTimer !== null) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => node.remove(), Math.max(4000, Math.min(9000, text.length * 70)));
+  }
+  return { digits, phone, validPhone, money, safeId, validateReceipt, api, clearChallenge, toast };
 })();

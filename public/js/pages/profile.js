@@ -1,7 +1,6 @@
 "use strict";
 const form = document.getElementById("profile-form");
 const fields = Array.from(form.querySelectorAll("input"));
-const status = document.getElementById("profile-status");
 const saveButton = document.getElementById("profile-save");
 let originalValues = [];
 let loaded = false;
@@ -12,7 +11,7 @@ let avatarDraft = null;
 const avatarButton = document.getElementById("profile-avatar");
 const avatarDialog = document.getElementById("avatar-dialog");
 RePayAvatars.render(avatarButton, { id: "current-user" }, true, RePayAvatars.current());
-function message(text) { status.hidden = false; status.textContent = text; }
+function message(text) { RePay.toast(text); }
 function changed() { return loaded && (avatarSelection !== null || fields.some((field, i) => field.value !== originalValues[i])); }
 function updateSaveVisibility() { saveButton.hidden = !changed(); saveButton.disabled = saving; }
 function applyProfile(data) {
@@ -37,7 +36,7 @@ form.addEventListener("submit", async event => {
     return;
   }
   const data = Object.fromEntries(new FormData(form)); data.fullName = data.fullName.trim();
-  if (!data.fullName || !form.reportValidity()) return;
+  if (!data.fullName) { message("أدخل الاسم الكامل"); return; }
   saving = true; fields.forEach(field => { field.readOnly = true; }); updateSaveVisibility();
   try {
     if (avatarSelection) data.avatar=RePayAvatars.normalize(avatarSelection);

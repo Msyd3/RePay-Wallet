@@ -1,7 +1,6 @@
 "use strict";
 const accountToggle = document.getElementById("account-toggle");
 const accountMenu = document.getElementById("account-menu");
-const homeStatus = document.getElementById("home-status");
 let homeLanguage = localStorage.getItem("repay-language") === "en" ? "en" : "ar";
 let wallet = null;
 const homeCopy = {
@@ -54,7 +53,7 @@ let loggingOut = false;
 document.getElementById("logout-button").addEventListener("click", async () => {
   if (loggingOut) return; loggingOut = true; closeAccountMenu();
   try { if (!window.REPAY_CONFIG.demo) await window.REPAY_CONFIG.onLogout(); RePay.clearChallenge(); location.assign("/login/"); }
-  catch { homeStatus.hidden = true; }
+  catch { RePay.toast(homeLanguage === "en" ? "Could not sign out, try again" : "تعذر تسجيل الخروج، حاول مرة أخرى"); }
   finally { loggingOut = false; }
 });
 document.getElementById("home-language").addEventListener("click", () => { homeLanguage = homeLanguage === "ar" ? "en" : "ar"; localStorage.setItem("repay-language", homeLanguage); renderWallet(); closeAccountMenu(); });
@@ -65,6 +64,6 @@ async function loadWallet() {
     if (!wallet || typeof wallet.displayName !== "string" || !Number.isSafeInteger(wallet.balanceMinor) || wallet.balanceMinor < 0 || !Array.isArray(wallet.transactions) || wallet.transactions.length > 500) throw Error();
     for (const item of wallet.transactions) if (!["incoming", "outgoing"].includes(item.direction) || typeof item.name !== "string" || !Number.isSafeInteger(item.amountMinor) || item.amountMinor <= 0 || !Number.isFinite(Date.parse(item.createdAt))) throw Error();
     renderWallet();
-  } catch (error) { wallet = null; if (error.status === 401) { location.replace("/login/"); return; } homeStatus.hidden = true; renderWallet(); }
+  } catch (error) { wallet = null; if (error.status === 401) { location.replace("/login/"); return; } RePay.toast(homeLanguage === "en" ? "Could not load your account" : "تعذر تحميل بيانات الحساب"); renderWallet(); }
 }
 loadWallet();

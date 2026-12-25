@@ -9,6 +9,7 @@
   <title>RePay | الرئيسية</title>
   <meta name="description" content="محفظة RePay — أرسل الأموال وادفع بسهولة رسالة وبموافقتك">
   <link rel="icon" type="image/png" href="assets/repay-logo.png">
+  <link rel="stylesheet" href="css/toast.css">
   <link rel="stylesheet" href="css/styles.css">
   <script src="js/core.js"></script>
   <script src="js/config.js"></script>
@@ -25,7 +26,6 @@
   <header class="home-header"><a href="https://repay.sa" aria-label="RePay"><img src="assets/repay-logo.png" width="48" height="48" alt="RePay"></a><div class="account-control"><button type="button" class="home-avatar" id="account-toggle" aria-label="حساب محمد" aria-expanded="false" aria-controls="account-menu">M</button><div id="account-menu" class="account-menu" hidden><a href="/profile/">الصفحة الشخصية</a><a href="/waitlist/" id="waitlist-link">قائمة الانتظار</a><button type="button" id="logout-button">تسجيل خروج</button><button type="button" id="home-language">English</button></div></div></header>
   <section class="balance-card" aria-labelledby="balance-title"><h1 id="balance-title">الرصيد</h1><p><img src="assets/sar.svg" width="30" height="34" alt="ريال سعودي"><bdi id="balance-value">0.00</bdi></p></section>
   <div class="home-actions"><button id="transfer-button" type="button">تحويل سريع</button><button id="withdraw-button" type="button">سحب</button></div>
-  <p id="home-status" role="status" hidden></p>
   <section class="transactions"><h2>العمليات</h2><div id="transaction-list"></div></section>
 </main>
 <dialog id="bank-sheet" class="bank-sheet" aria-labelledby="bank-title">
@@ -38,7 +38,6 @@
 <button id="bank-save" type="submit" disabled>حفظ الحساب</button>
 <button type="button" id="bank-form-cancel" hidden>رجوع</button>
 </form>
-<p id="bank-status" role="status" hidden></p>
 </dialog>
 </body>
 </html>

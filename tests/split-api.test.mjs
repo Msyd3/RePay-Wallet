@@ -101,3 +101,19 @@ test("expired stored session is cleared and not restored",async()=>{
   await assert.rejects(r.api("/api/profile"));
   assert.equal(calls.find(c=>c.path==="/api/profile").opts.headers.Authorization,"Bearer "+A);
 });
+
+test("phone linking routes are allowlisted on the pinned API, neighbours are not",async()=>{
+  const calls=[];
+  const r=run(async(url,opts)=>{
+    calls.push(url.pathname);
+    if(url.pathname==="/api/session")return json({csrfToken:C,sessionToken:A});
+    if(url.pathname==="/api/profile/phone/request")return json({status:"sent",challengeId:C});
+    if(url.pathname==="/api/profile/phone/verify")return json({status:"verified",profile:{phone:"+966512345678"}});
+    throw Error("unexpected");
+  });
+  assert.equal((await r.api("/api/profile/phone/request",{method:"POST",data:{phone:"+966512345678"}})).status,"sent");
+  assert.equal((await r.api("/api/profile/phone/verify",{method:"POST",data:{challengeId:C,code:"123456"}})).status,"verified");
+  await assert.rejects(r.api("/api/profile/phone/delete",{method:"POST"}));
+  await assert.rejects(r.api("/api/profile/phone",{method:"POST"}));
+  assert.deepEqual(calls,["/api/session","/api/profile/phone/request","/api/profile/phone/verify"]);
+});

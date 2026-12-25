@@ -76,7 +76,7 @@
     bind(q(f,"Delete account"),old.querySelector(".text-danger"));
   }
   function extra(f,old,preview,screen,lang){
-    const extras=[...old.querySelectorAll(screen===1?".notice,.link-button":".notice,.link-button,.auth-footer")]; // OTP page has no footer
+    const extras=[...old.querySelectorAll(screen===1?".empty,.link-button":".empty,.link-button,.auth-footer")]; // OTP page has no footer
     if(!extras.length)return;
     const area=document.createElement("div");area.className="fig-side-actions";area.dir=lang==="ar"?"rtl":"ltr";
     extras.forEach(x=>{area.append(x)});

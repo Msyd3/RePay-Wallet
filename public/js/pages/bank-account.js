@@ -4,11 +4,10 @@ const bankForm=document.getElementById('bank-form');
 const bankIban=document.getElementById('bank-iban');
 const bankHolder=document.getElementById('bank-holder');
 const bankSave=document.getElementById('bank-save');
-const bankStatus=document.getElementById('bank-status');
 let bankAccounts=[],bankBusy=false,bankLoaded=false,bankEditing=null,bankShowForm=false;
 const bankCopy={ar:{add:'إضافة حساب بنكي',saved:'الحسابات البنكية',iban:'الآيبان',name:'الاسم الكامل',placeholder:'الاسم كما هو مسجّل في البنك',save:'حفظ الحساب',edit:'تعديل',remove:'حذف',addMore:'+ إضافة حساب إضافي',back:'رجوع',paste:'لصق',last:'أضف حسابًا ثانيًا قبل حذف هذا الحساب.',error:'تعذر تحميل الحسابات البنكية. حاول مرة أخرى.',saveError:'تعذر حفظ الحساب. حاول مرة أخرى.',demo:'تم حفظ الحساب لهذه المعاينة فقط.',invalid:'تحقق من الآيبان والاسم الكامل.',pasteError:'لم نتمكن من قراءة الحافظة. الصق الآيبان داخل الخانة.',deleteError:'تعذر حذف الحساب. حاول مرة أخرى.',duplicate:'هذا الحساب مضاف مسبقًا.'},en:{add:'Add a bank account',saved:'Bank accounts',iban:'IBAN',name:'Full name',placeholder:'Name as registered with your bank',save:'Save account',edit:'Edit',remove:'Delete',addMore:'+ Add another account',back:'Back',paste:'Paste',last:'Add another account before deleting this one.',error:'Unable to load bank accounts. Please try again.',saveError:'Unable to save your account. Please try again.',demo:'Account saved for this preview only.',invalid:'Check your IBAN and full name.',pasteError:'Unable to read clipboard. Paste the IBAN into the field.',deleteError:'Unable to delete this account. Please try again.',duplicate:'This account has already been added.'}};
 function bankText(){return bankCopy[document.documentElement.lang==='en'?'en':'ar'];}
-function bankMessage(text){bankStatus.hidden=false;bankStatus.textContent=text;}
+function bankMessage(text){RePay.toast(text);}
 function validateBankAccounts(value){if(!Array.isArray(value)||value.length>20||value.some(a=>!a||typeof a.id!=='string'||typeof a.accountHolder!=='string'||typeof a.maskedIban!=='string'))throw Error('Invalid accounts');value.forEach(a=>RePay.safeId(a.id));return value;}
 function bankUpdate(){bankSave.disabled=bankBusy || !bankLoaded || !RePayBanking.validIban(bankIban.value) || !RePayBanking.validHolder(bankHolder.value);document.getElementById('bank-add').disabled=bankBusy;document.querySelectorAll('.bank-delete').forEach(b=>b.disabled=bankBusy||bankAccounts.length<=1);document.querySelectorAll('.bank-edit').forEach(b=>b.disabled=bankBusy);}
 function bankElement(tag,className,text){const el=document.createElement(tag);if(className)el.className=className;if(text!==undefined)el.textContent=text;return el;}
@@ -22,23 +21,23 @@ function bankRender(){
  for(const account of bankAccounts){
   const card=bankElement('div','saved-bank-card');const logo=bankElement('img');logo.src=window.REPAY_CONFIG.demo?'assets/banks/bank-01.png':RePayBanking.logo(account.bankLogoUrl);logo.alt='';logo.width=44;logo.height=44;
   const copy=bankElement('div');copy.append(bankElement('p','saved-holder',account.accountHolder));const iban=bankElement('bdi','saved-iban',account.maskedIban);iban.dir='ltr';copy.append(iban);
-  const actions=bankElement('div','bank-card-actions');const menu=bankElement('div','bank-options-menu');menu.hidden=true;const more=bankElement('button','bank-more','⋯');more.type='button';more.setAttribute('aria-label',document.documentElement.lang==='en'?'Account options':'خيارات الحساب');more.setAttribute('aria-expanded','false');more.addEventListener('click',()=>{const opening=menu.hidden;closeBankMenus();menu.hidden=!opening;more.setAttribute('aria-expanded',String(opening));});const edit=bankElement('button','bank-edit',t.edit);edit.type='button';edit.addEventListener('click',()=>{if(bankBusy)return;bankEditing=account.id;bankShowForm=true;bankIban.value='';bankHolder.value=account.accountHolder;bankStatus.hidden=true;bankRender();});
+  const actions=bankElement('div','bank-card-actions');const menu=bankElement('div','bank-options-menu');menu.hidden=true;const more=bankElement('button','bank-more','⋯');more.type='button';more.setAttribute('aria-label',document.documentElement.lang==='en'?'Account options':'خيارات الحساب');more.setAttribute('aria-expanded','false');more.addEventListener('click',()=>{const opening=menu.hidden;closeBankMenus();menu.hidden=!opening;more.setAttribute('aria-expanded',String(opening));});const edit=bankElement('button','bank-edit',t.edit);edit.type='button';edit.addEventListener('click',()=>{if(bankBusy)return;bankEditing=account.id;bankShowForm=true;bankIban.value='';bankHolder.value=account.accountHolder;bankRender();});
   const remove=bankElement('button','bank-delete',t.remove);remove.type='button';remove.disabled=bankAccounts.length<=1;remove.title=bankAccounts.length<=1?t.last:t.remove;remove.addEventListener('click',()=>bankDelete(account.id));menu.append(edit,remove);actions.append(more,menu);card.append(logo,copy,actions);list.append(card);
  }
  bankUpdate();
 }
 async function bankDelete(id){
  if(bankBusy||bankAccounts.length<=1)return;bankBusy=true;bankUpdate();
- try{if(window.REPAY_CONFIG.demo)bankAccounts=bankAccounts.filter(a=>a.id!==id);else{const result=await window.REPAY_CONFIG.onDeleteBankAccount(id);const next=validateBankAccounts(result.accounts);if(!next.length)throw Error();bankAccounts=next;}bankStatus.hidden=true;}
+ try{if(window.REPAY_CONFIG.demo)bankAccounts=bankAccounts.filter(a=>a.id!==id);else{const result=await window.REPAY_CONFIG.onDeleteBankAccount(id);const next=validateBankAccounts(result.accounts);if(!next.length)throw Error();bankAccounts=next;}}
  catch{bankMessage(bankText().deleteError);}finally{bankBusy=false;bankRender();}
 }
 document.getElementById('withdraw-button').addEventListener('click',async()=>{
- if(bankBusy)return;bankStatus.hidden=true;bankLoaded=false;bankShowForm=false;bankEditing=null;bankRender();bankSheet.showModal();bankBusy=true;bankUpdate();
+ if(bankBusy)return;bankLoaded=false;bankShowForm=false;bankEditing=null;bankRender();bankSheet.showModal();bankBusy=true;bankUpdate();
  try{if(!window.REPAY_CONFIG.demo){const result=await window.REPAY_CONFIG.onLoadBankAccount();bankAccounts=validateBankAccounts(result.accounts);}bankLoaded=true;}
  catch{bankMessage(bankText().error);}finally{bankBusy=false;bankRender();}
 });
 document.getElementById('bank-close').addEventListener('click',()=>bankSheet.close());
-document.getElementById('bank-add').addEventListener('click',()=>{if(bankBusy)return;bankEditing=null;bankShowForm=true;bankIban.value='';bankHolder.value='';bankStatus.hidden=true;bankRender();});
+document.getElementById('bank-add').addEventListener('click',()=>{if(bankBusy)return;bankEditing=null;bankShowForm=true;bankIban.value='';bankHolder.value='';bankRender();});
 document.getElementById('bank-form-cancel').addEventListener('click',()=>{if(bankBusy)return;bankShowForm=false;bankEditing=null;bankRender();});
 function bankNormalizeInput(){const normalized=RePayBanking.normalize(bankIban.value).replace(/[^SA0-9]/g,'').slice(0,24);bankIban.value=normalized.replace(/(.{4})/g,'$1 ').trim();bankUpdate();}
 bankIban.addEventListener('input',bankNormalizeInput);bankHolder.addEventListener('input',bankUpdate);
@@ -54,7 +53,7 @@ bankForm.addEventListener('submit',async event=>{
    if(bankAccounts.some(a=>a.fingerprint===hash && a.id!==bankEditing))throw Error('duplicate');
    const account={id:bankEditing||crypto.randomUUID(),accountHolder:data.accountHolder,maskedIban:'SA•• •••• •••• •••• •••• '+data.iban.slice(-4),fingerprint:hash};
    bankAccounts=bankEditing?bankAccounts.map(a=>a.id===bankEditing?account:a):[...bankAccounts,account];bankMessage(bankText().demo);
-  }else{const result=await window.REPAY_CONFIG.onSaveBankAccount(data);bankAccounts=validateBankAccounts(result.accounts);bankStatus.hidden=true;}
+  }else{const result=await window.REPAY_CONFIG.onSaveBankAccount(data);bankAccounts=validateBankAccounts(result.accounts);}
   bankIban.value='';bankShowForm=false;bankEditing=null;
  }catch(err){bankMessage(err.message==='duplicate'?bankText().duplicate:bankText().saveError);}
  finally{bankBusy=false;bankIban.readOnly=bankHolder.readOnly=false;bankRender();}
