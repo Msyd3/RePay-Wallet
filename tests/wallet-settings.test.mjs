@@ -241,13 +241,32 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==="/api/auth/register")[1])),{fullName:"سالم أحمد",email:"person@example.com",acceptedTerms:true,legalVersion:"test-document-version"});
   assert.equal(document.querySelector(".auth-loading-overlay"),null);
 });
-test("signup fails closed while approved PDFs are missing",async()=>{
-  const {root}=runtime("en","/register/",{preview:false,api:async path=>{if(path==="/api/session")return {csrfToken:"test"};throw Error("Not signed in")}});
+test("consent checkbox is tappable, unchecked by default, and blocks Continue with a toast",async()=>{
+  const calls=[];
+  const {root,document,overlay}=runtime("en","/register/",{preview:false,api:async path=>{calls.push(path);if(path==="/api/session")return {csrfToken:"test"};throw Error("Not signed in")}});
   await settled();
-  assert.equal(root.querySelector(".primary").disabled,true);
-  assert.equal(root.querySelector(".consent-checkbox").disabled,true);
+  const [name,email,phone,consent]=root.querySelectorAll("input");
+  assert.equal(consent.disabled,false);
+  assert.equal(consent.checked,false);
   assert.equal(root.querySelector(".auth-legal-note"),null);
   assert.equal(root.querySelectorAll(".legal-link")[0].href,undefined);
+  // Opening a policy link must not toggle the checkbox.
+  root.querySelectorAll(".consent-row .legal-link")[0].click();
+  assert.equal(consent.checked,false);
+  assert.match(overlay.textContent,/approved document will be available/);
+  overlay.querySelector(".pill").click();
+  name.value="Sami Ahmed";email.value="person@example.com";phone.value="0512345678";
+  for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());
+  assert.equal(root.querySelector(".primary").disabled,false);
+  root.querySelector(".primary").click();await settled();
+  assert.equal(document.querySelector(".toast").textContent,"Accept the privacy policy and terms to continue");
+  assert.equal(calls.filter(x=>x.includes("/otp/request")).length,0);
+  // Checked by the user, but signup still fails closed with the exact
+  // reason while the approved policy/terms PDFs are missing.
+  consent.checked=true;consent.handlers.change?.forEach(fn=>fn());
+  root.querySelector(".primary").click();await settled();
+  assert.equal(document.querySelector(".toast").textContent,"The policy and terms are not available yet");
+  assert.equal(calls.filter(x=>x.includes("/otp/request")).length,0);
 });
 test("provider failure does not display a fake code screen; loading logo and top toast",async()=>{
   let resolve;
@@ -262,6 +281,9 @@ test("provider failure does not display a fake code screen; loading logo and top
   assert.ok(document.querySelector(".toast"));
   const css=await readFile("public/css/wallet-v2.css","utf8");
   assert.match(css,/\.toast\{position:fixed;top:/);
+  assert.match(css,/\.toast\{[^}]*background:rgba\(255,255,255,\.72\)[^}]*backdrop-filter:blur\(20px\) saturate\(180%\)[^}]*border-radius:999px/);
+  assert.match(css,/@keyframes toast-in/);
+  assert.doesNotMatch(css,/auth-availability/);
   assert.match(css,/\.loading-logo\{[^}]*width:38px;height:38px;[^}]+filter:grayscale\(1\)/);
   assert.match(css,/\.wallet>\.repay-loading\{position:fixed;inset:0;[^}]+place-items:center/);
   assert.match(css,/\.auth-loading-overlay\{position:fixed;inset:0;[^}]+place-items:center/);
@@ -344,7 +366,7 @@ test('signup checks while filling whether the account is already registered',asy
     if(path==='/api/profile')throw Error('Not signed in');
     if(path==='/api/auth/check')return {registered:true};
     throw Error('Unexpected API')};
-  const {root,timers}=runtime('ar','/register/',{preview:false,api,legalVersion:'test-document-version'});await settled();
+  const {root,timers,location,document}=runtime('ar','/register/',{preview:false,api,legalVersion:'test-document-version'});await settled();
   const [name,email,phone,consent]=root.querySelectorAll('input');
   name.value='سالم أحمد';email.value='person@example.com';phone.value='0512345678';consent.checked=true;
   for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());
@@ -352,8 +374,13 @@ test('signup checks while filling whether the account is already registered',asy
   for(const fn of timers.splice(0))await fn();
   await settled();
   assert.ok(calls.some(c=>c[0]==='/api/auth/check'));
-  assert.match(root.querySelector('.auth-availability').textContent,/مسجل من قبل/);
-  assert.equal(root.querySelector('.primary').disabled,true);
+  assert.equal(root.querySelector('.auth-availability'),null,'no inline text below fields');
+  assert.equal(document.querySelector('.toast'),null,'no notification while typing');
+  assert.equal(root.querySelector('.primary').disabled,false);
+  root.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/login/','duplicate signup goes straight to login');
+  assert.equal(root.querySelector('input').value,'+966512345678','login prefilled');
+  assert.equal(document.querySelector('.toast'),null,'no notification on redirect');
 });
 
 test('language follows device until user changes it, then stays saved',async()=>{
@@ -399,26 +426,37 @@ test('login and signup keep footer while OTP has none',async()=>{
   const signup=runtime('en','/register/',{preview:false,api});await settled();
   assert.ok(signup.root.querySelector('.auth-footer .auth-contact-pill'));
 });
-for(const lang of ['ar','en'])test(lang+' login with unregistered email or phone sends no code and offers signup prefilled',async()=>{
+for(const lang of ['ar','en'])test(lang+' login with unregistered email or phone goes straight to signup prefilled, no notification',async()=>{
   for(const [value,field,prefill] of [['nobody@example.com','email','nobody@example.com'],['0512345678','phone','0512345678']]){
     const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
       if(path==='/api/auth/otp/request')return {status:'not_registered',field};throw Error('Unexpected API')};
     const {root,location,document}=runtime(lang,'/login/',{preview:false,api});await settled();
     const input=root.querySelector('input');input.value=value;input.handlers.input.forEach(f=>f());
     root.querySelector('.primary').click();await settled();await settled();
-    assert.equal(location.pathname,'/login/','must not go to OTP page');
-    const note=root.querySelector('.auth-availability');assert.equal(note.hidden,false);
-    assert.match(note.textContent,lang==='ar'?/غير مسجل.*لم نرسل رمز تحقق/: /not registered.*no verification code was sent/);
-    assert.match(document.body.textContent,lang==='ar'?/غير مسجل/: /not registered/);
-    const action=root.querySelector('.auth-availability-action');assert.equal(action.hidden,false);
-    action.click();await settled();
-    assert.equal(location.pathname,'/register/');
+    assert.equal(location.pathname,'/register/','directly to signup, never OTP');
+    assert.equal(document.querySelector('.toast'),null,'no notification at all');
+    assert.equal(root.querySelector('.auth-availability'),null,'no inline text below fields');
     const inputs=root.querySelectorAll('input');
     assert.ok(inputs.some(i=>i.value===prefill),'signup prefilled with typed identifier');
   }
 });
+test('signup submit already registered goes straight to login prefilled, no notification',async()=>{
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
+    if(path==='/api/auth/check')return {registered:false,available:true};
+    if(path==='/api/auth/otp/request')return {status:'already_registered',field:'email'};throw Error('Unexpected API')};
+  const {root,location,document}=runtime('ar','/register/',{preview:false,api,legalVersion:'test-document-version'});await settled();
+  const [name,email,phone,consent]=root.querySelectorAll('input');
+  name.value='سالم أحمد';email.value='person@example.com';phone.value='0512345678';consent.checked=true;
+  for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());
+  consent.handlers.change?.forEach(fn=>fn());
+  root.querySelector('.primary').click();await settled();await settled();
+  assert.equal(location.pathname,'/login/');
+  assert.equal(root.querySelector('input').value,'person@example.com');
+  assert.equal(document.querySelector('.toast'),null);
+  assert.equal(root.querySelector('.auth-availability'),null);
+});
 test('otp errors explain exact cause in arabic and english',async()=>{
-  const cases=[['invalid_code',/رمز التحقق غير صحيح/],['expired',/انتهت صلاحية رمز التحقق/],['too_many_attempts',/تجاوزت عدد محاولات/]];
+  const cases=[['invalid_code',/رمز التحقق غير صحيح/],['expired',/انتهت صلاحية الرمز، اطلب رمزًا جديدًا/],['too_many_attempts',/محاولات كثيرة، اطلب رمزًا جديدًا/]];
   for(const [code,pattern] of cases){
     const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
       if(path==='/api/auth/otp/request')return {status:'sent',challengeId:'c1'};
@@ -429,6 +467,7 @@ test('otp errors explain exact cause in arabic and english',async()=>{
     const otpInput=root.querySelector('input');otpInput.value='123456';otpInput.handlers.input?.forEach(f=>f());
     root.querySelector('.primary').click();await settled();await settled();
     assert.match(document.body.textContent,pattern,code);
+    assert.doesNotMatch(document.querySelector('.toast').textContent,/\.$/,'no period at end of toast');
   }
   // Network failure (no HTTP status) is named as a connection problem.
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
@@ -437,5 +476,5 @@ test('otp errors explain exact cause in arabic and english',async()=>{
   const input=root.querySelector('input');input.value='person@example.com';input.handlers.input.forEach(f=>f());
   root.querySelector('.primary').click();await settled();await settled();
   assert.equal(location.pathname,'/login/');
-  assert.match(document.body.textContent,/Could not reach the server\. Check your internet connection/);
+  assert.match(document.body.textContent,/Could not reach the server, check your connection/);
 });
