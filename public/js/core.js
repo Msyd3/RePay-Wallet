@@ -22,13 +22,13 @@ window.RePay = (() => {
   const split = location.origin === "https://wallet.repay.sa";
   const splitOrigin = "https://repay-whatsapp-gateway-xtnyng.tarout.app";
   const tokenPattern = /^[0-9a-f]{64}$/;
-  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:email|phone)\/(?:request|verify))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify))|wallet\/(?:test-cards(?:\/(?:remove|primary|agent))?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?))$/;
+  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent))?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?))$/;
   const sessionLifetimeMs = 30*24*60*60*1000;
   const storageKey = "repay-wallet-session";
-  let access = null, csrf = null, bootstrap = null, verified = false, deadline = 0, sessionTimer = null;
+  let access = null, csrf = null, bootstrap = null, verified = false, restricted = false, deadline = 0, sessionTimer = null;
   const storeSession = () => { try{localStorage.setItem(storageKey,JSON.stringify({token:access,expiresAt:deadline}))}catch{} };
   const clearStoredSession = () => { try{localStorage.removeItem(storageKey)}catch{} };
-  const reset = () => { if(sessionTimer!==null)window.clearTimeout?.(sessionTimer);sessionTimer=null;access=null;csrf=null;bootstrap=null;verified=false;deadline=0;clearStoredSession(); };
+  const reset = () => { if(sessionTimer!==null)window.clearTimeout?.(sessionTimer);sessionTimer=null;access=null;csrf=null;bootstrap=null;verified=false;restricted=false;deadline=0;clearStoredSession(); };
   const expire = () => { reset();window.dispatchEvent?.(new Event("repay-session-expired")); };
   const checkExpiry = () => { if(verified && Date.now()>=deadline)expire(); };
   // Chunk the timer: a single 30-day setTimeout overflows the 32-bit delay.
@@ -68,6 +68,7 @@ window.RePay = (() => {
     const response = await fetch(url, { method, headers, credentials: "omit", mode: "cors",
       redirect: "error", cache: "no-store", ...(data ? { body: JSON.stringify(data) } : {}), signal: AbortSignal.timeout(15000) });
     if (!response.ok) {
+      if (restricted && (response.status===401||response.status===410)){const error=await apiError(response);reset();throw error}
       if (verified && response.status === 401 && path !== "/api/auth/otp/verify" && path !== "/api/profile/email/verify" && path !== "/api/profile/phone/verify") {
         expire();
       }
@@ -83,11 +84,19 @@ window.RePay = (() => {
       csrf = result.csrfToken;
       return { csrfToken: csrf };
     }
-    if (path === "/api/auth/otp/verify") {
+    if (path === "/api/auth/otp/verify" || path === "/api/auth/deletion/restore") {
+      // A pending-deletion proof is a short-lived credential only for restoration.
+      // Never persist it, never let it authorize normal account or wallet reads.
+      if(path==="/api/auth/otp/verify"&&result.status==="deletion_pending"){
+        if(!tokenPattern.test(result.sessionToken||"")||typeof result.deletionDeadline!=="string"||!Number.isFinite(Date.parse(result.deletionDeadline))||Date.parse(result.deletionDeadline)<=Date.now()){reset();throw Error("Invalid deletion response")}
+        reset();access=result.sessionToken;restricted=true;
+        return {status:"deletion_pending",deletionDeadline:result.deletionDeadline};
+      }
       if (result.status !== "verified" || !tokenPattern.test(result.sessionToken || "")) throw Error("Invalid verification response");
-      access = result.sessionToken; csrf = null; verified = true;deadline=Date.now()+sessionLifetimeMs;storeSession();scheduleExpiry();
+      reset();access=result.sessionToken;verified=true;deadline=Date.now()+sessionLifetimeMs;storeSession();scheduleExpiry();
       return { status: "verified" };
     }
+    if(path==="/api/profile/deletion"&&result.status==="deletion_pending")reset();
     if (path === "/api/auth/logout") reset();
     return result;
   }
@@ -100,6 +109,10 @@ window.RePay = (() => {
     if (split) {
       checkExpiry();
       if (typeof path !== "string" || !splitRoutes.test(path)) throw Error("Invalid wallet API destination");
+      if(restricted&&!["/api/session","/api/auth/deletion/restore","/api/auth/logout"].includes(path))throw Error("Restricted deletion session");
+      if(path==="/api/auth/deletion/restore"&&!restricted)throw Error("Fresh deletion proof required");
+      if(path==="/api/subscriptions"&&!["GET","POST"].includes(method)||path==="/api/subscriptions/search"&&method!=="POST"||/^\/api\/subscriptions\/[a-f0-9]{32}$/.test(path)&&!["PATCH","DELETE"].includes(method))throw Error("Invalid subscription method");
+      if(["/api/profile/deletion","/api/auth/deletion/restore"].includes(path)&&method!=="POST")throw Error("Invalid account deletion method");
       if (path === "/api/session") {
         if (method !== "GET") throw Error("Invalid session method");
         return splitSession();
@@ -138,5 +151,5 @@ window.RePay = (() => {
     if (toastTimer !== null) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => node.remove(), Math.max(4000, Math.min(9000, text.length * 70)));
   }
-  return { digits, phone, validPhone, money, safeId, validateReceipt, api, clearChallenge, toast };
+  return { digits, phone, validPhone, money, safeId, validateReceipt, api, clearChallenge, clearSession:reset, toast };
 })();

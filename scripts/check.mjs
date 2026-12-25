@@ -10,8 +10,8 @@ for (const file of all.filter(f => f.endsWith('.js'))) {
   assert.ok(!/innerHTML\s*=|document\.write\(|eval\(/.test(await readFile(file, 'utf8')), `Unsafe DOM/code sink: ${file}`);
 }
 const appRoutes = new Map([
-  ['/', 'index.html'], ['/summary/', 'summary.html'], ['/login/', 'index.html'], ['/otp/', 'index.html'],
-  ['/home/', 'index.html'], ['/profile/', 'index.html'], ['/cards/', 'index.html'], ['/transactions/', 'index.html'], ['/subscriptions/', 'index.html'], ['/add-card/', 'index.html'], ['/cards/add/', 'index.html'], ['/approval/', 'index.html'], ['/waitlist/', 'waitlist/index.html'], ['/success/', 'success.html'], ['/failure/', 'failure.html']
+  ['/', 'index.html'], ['/summary/', 'summary.html'], ['/login/', 'index.html'], ['/otp/', 'index.html'], ['/deletion/', 'index.html'],
+  ['/home/', 'index.html'], ['/profile/', 'index.html'], ['/agents/', 'index.html'], ['/cards/', 'index.html'], ['/transactions/', 'index.html'], ['/subscriptions/', 'index.html'], ['/add-card/', 'index.html'], ['/cards/add/', 'index.html'], ['/approval/', 'index.html'], ['/waitlist/', 'waitlist/index.html'], ['/success/', 'success.html'], ['/failure/', 'failure.html']
 ]);
 for (const file of all.filter(f => f.endsWith('.html'))) {
   const html = await readFile(file, 'utf8');

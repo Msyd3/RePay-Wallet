@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 const source=await readFile('public/js/pages/wallet-v2.js','utf8');
 const coreSource=await readFile('public/js/core.js','utf8');
+const subscriptionSource=await readFile('public/js/pages/wallet-subscriptions.js','utf8');
 const cssSource=await readFile('public/css/wallet-v2.css','utf8');
 
 // Minimal DOM surface to exercise the native settings controller without a browser.
@@ -48,7 +49,7 @@ function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefin
   // only the API surface is mocked.
   vm.runInContext(coreSource,context);
   context.RePay={...context.window.RePay,api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}};
-  const runnable=legalVersion===undefined?source:source.replace(/const legalVersion = [^;]+;/,"const legalVersion = "+JSON.stringify(legalVersion)+";");vm.runInContext(runnable,context);
+  const runnable=legalVersion===undefined?source:source.replace(/const legalVersion = [^;]+;/,"const legalVersion = "+JSON.stringify(legalVersion)+";");vm.runInContext(subscriptionSource,context);vm.runInContext(runnable,context);
   return {root,overlay,history,document,location,storage,session,timers,intervals,advance:ms=>{clockOffset+=ms},now:()=>realNow()+clockOffset};
 }
 for(const lang of ['ar','en']){
@@ -143,15 +144,15 @@ for(const lang of ['ar','en'])test(lang+' subscriptions row sits under cards and
   const {root,location}=runtime(lang,'/',{api});await settled();await settled();
   const labels=root.querySelectorAll('.settings-row').map(row=>row.querySelector('strong').textContent);
   const expected=lang==='ar'?['البطاقات','العمليات','الاشتراكات']:['Cards','Transactions','Subscriptions'];
-  assert.deepEqual(labels.slice(3,6),expected);
-  const row=root.querySelectorAll('.settings-row')[5];
+  assert.deepEqual(labels.slice(4,7),expected);
+  const row=root.querySelectorAll('.settings-row')[6];
   assert.ok(row.querySelector('.icon-subscription'));
   row.click();
   assert.equal(location.pathname,'/subscriptions/');
   assert.equal(root.querySelector('h1').textContent,expected[2]);
 });
 for(const lang of ['ar','en'])test(lang+' subscriptions calendar is official empty calendar',async()=>{
-  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};throw Error('unexpected '+path)};
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/subscriptions')return {subscriptions:[]};throw Error('unexpected '+path)};
   const {root}=runtime(lang,'/subscriptions/',{api});await settled();await settled();
   assert.equal(root.querySelectorAll('.subs-day').length,42);
   assert.equal(root.querySelectorAll('.subs-marker').length,0);
@@ -183,9 +184,10 @@ for(const lang of ["ar","en"])test(lang+" production query cannot activate previ
     if(path==="/api/session")return {csrfToken:"test"};
     if(path==="/api/profile")return {fullName:"Verified User",phone:"+966511111111"};
     if(path==="/api/wallet/test-cards")return {backend:"legacy",cards:[]};
+    if(path==="/api/subscriptions")return {subscriptions:[]};
     throw Error("unexpected: "+path);
   };
-  for(const path of ["/","/cards/","/cards/add/","/transactions/","/subscriptions/","/approval/"]){
+  for(const path of ["/","/agents/","/cards/","/cards/add/","/transactions/","/subscriptions/","/approval/"]){
     const {root,location}=runtime(lang,path,{preview:true,api});await settled();await settled();
     assert.equal(location.search,"");
     // Public beta exposes only preset fixture choices on the authenticated add page.
@@ -199,7 +201,7 @@ for(const lang of ["ar","en"])test(lang+" production query cannot activate previ
     assert.equal(root.querySelectorAll(".approval-actions").length,0);
     if(path==="/cards/add/")assert.equal(root.querySelectorAll("input").length,0);
   }
-  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/test-cards"));
+  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/test-cards"||p==="/api/subscriptions"));
 });
 test("production requires a real session instead of a dummy profile",async()=>{
   const {root,location}=runtime("en","/",{preview:true,api:async path=>{if(path==="/api/session")return {csrfToken:"test"};throw Error("not signed in")}});
@@ -239,7 +241,7 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   const [name,email,phone,consent]=root.querySelectorAll("input");
   assert.equal(email.type,"email");assert.equal(email.required,true);assert.equal(phone.required,true);assert.equal(root.querySelectorAll(".auth-field").length,3);
   assert.ok(root.textContent.includes(lang==="ar"?"رقم الجوال":"Mobile number"));assert.doesNotMatch(root.textContent,/اختياري|optional/i);
-  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"");const country=root.querySelector(".auth-country-select");assert.ok(country);assert.equal(country.textContent.replace(/\s+/g," ").trim(),"🇸🇦 +966⌄",'closed country box shows only flag and dial code');assert.ok(root.querySelectorAll(".auth-country-option").length>150,'tapping opens the full country list');assert.equal(root.querySelector(".auth-country-list").hidden,true);country.click();assert.equal(root.querySelector(".auth-country-list").hidden,false,'country list opens on tap');country.click();
+  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"");const country=root.querySelector(".auth-country-select");assert.ok(country);assert.equal(country.textContent.replace(/\s+/g," ").trim(),"🇸🇦 +966",'closed country box shows only flag and dial code');assert.ok(root.querySelectorAll(".auth-country-option").length>150,'tapping opens the full country list');assert.equal(root.querySelector(".auth-country-list").hidden,true);country.click();assert.equal(root.querySelector(".auth-country-list").hidden,false,'country list opens on tap');country.click();
   // Phone is required: valid name/email/consent alone cannot continue.
   name.value="سالم أحمد";email.value="person@example.com";consent.checked=true;
   for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());consent.handlers.change?.forEach(fn=>fn());
@@ -725,7 +727,7 @@ test('profile with no phone can add one: Saudi gets SMS OTP, non-Saudi saved pen
     assert.ok(overlay.textContent.includes('إضافة رقم جوال'),'add-phone sheet opens');
     assert.ok(!overlay.textContent.includes('بنرسل لك رمز تحقق'),'no description text in sheet');
     const countryBox=overlay.querySelector('.auth-country-select');assert.ok(countryBox,'country selector present');
-    assert.equal(countryBox.textContent.replace(/\s+/g,' ').trim(),'🇸🇦 +966⌄','closed box is flag and dial code only');
+    assert.equal(countryBox.textContent.replace(/\s+/g,' ').trim(),'🇸🇦 +966','closed box is flag and dial code only');
     assert.equal(overlay.querySelector('.auth-country-list').hidden,true);
     countryBox.getBoundingClientRect=()=>({left:300,right:404,top:700,bottom:754});
     countryBox.click();assert.equal(overlay.querySelector('.auth-country-list').hidden,false,'list opens on tap');
@@ -754,7 +756,7 @@ test('profile with no phone can add one: Saudi gets SMS OTP, non-Saudi saved pen
     root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('Phone')).click();
     overlay.querySelector('.auth-country-select').click();
     overlay.querySelectorAll('.auth-country-option').find(o=>o.dataset.iso==='AE').click();
-    assert.equal(overlay.querySelector('.auth-country-select').textContent.replace(/\s+/g,' ').trim(),'🇦🇪 +971⌄');
+    assert.equal(overlay.querySelector('.auth-country-select').textContent.replace(/\s+/g,' ').trim(),'🇦🇪 +971');
     overlay.querySelector('input').value='512345678';
     overlay.querySelector('.primary').click();await settled();await settled();
     assert.deepEqual(calls.filter(c=>c[0]==='/api/profile/phone/request').map(c=>c[1].phone),['+971512345678']);
@@ -917,7 +919,7 @@ test('settings rows use uploaded-style inline SVG icons and country list is fixe
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',emailVerified:true,phone:'0512 XXXX 5678',phoneVerified:true,pendingPhone:null,registrationRequired:false};throw Error('unexpected '+path)};
   const {root,overlay,document}=runtime('ar','/',{preview:false,api});
   await settled();await settled();
-  assert.deepEqual(root.querySelectorAll('.settings-icon').map(i=>i.dataset.icon),['person','mail','phone','card','list','subscription','globe','lock','document']);
+  assert.deepEqual(root.querySelectorAll('.settings-icon').map(i=>i.dataset.icon),['person','mail','phone','agents','card','list','subscription','globe','lock','document']);
   // Real SVG DOM nodes, not CSS mask data-URIs: page CSP img-src 'self'
   // blocks data: masks, which kept new icons from rendering live.
   for(const icon of root.querySelectorAll('.settings-icon'))assert.ok(icon.querySelector('svg'),'svg node for '+icon.dataset.icon);
@@ -950,7 +952,7 @@ test('no sudden iOS zoom on focus/tap; language check is blue circle',async()=>{
   for(const f of ['public/css/wallet-v2.css','public/css/styles.css','public/css/wallet-figma.css']){
     const css=await readFile(f,'utf8');
     assert.match(css,/input,select,textarea\{font-size:16px\}/,f+' controls >=16px, no focus zoom');
-    assert.match(css,/touch-action:manipulation/,f+' no double-tap zoom delay');
+    assert.match(css,/html,body\{touch-action:manipulation\}/,f+' no double-tap zoom across page');
     assert.ok(!/maximum-scale|user-scalable\s*=\s*no/.test(css.replace(/\/\*[\s\S]*?\*\//g,'')),f+' pinch zoom stays available');
   }
   assert.match(cssSource,/\.lang-choice \.selected-label:not\(:empty\)\{[^}]*border-radius:50%;background:var\(--blue\);color:#fff/,'selected language blue circle white check');
@@ -1068,7 +1070,7 @@ for(const lang of ['ar','en'])test(lang+' add-card public beta does not accept r
   const api=cardsApi(calls,path=>{throw Error('must not call '+path)});
   const {root}=runtime(lang,'/cards/add/',{api});
   await settled();await settled();
-  assert.match(root.querySelector('.add-card-note').textContent,lang==='ar'?/لا تدخل بيانات بطاقتك الحقيقية/:/Do not enter real card details/);
+  assert.match(root.querySelector('.add-card-note').textContent,lang==='ar'?/لا تدخل بيانات بطاقة حقيقية/:/Do not enter real card details/);
   assert.equal(root.querySelectorAll('input').length,0,'no editable card data, including CVV');
   assert.equal(root.querySelectorAll('textarea').length,0);
   assert.equal(root.querySelectorAll('.fixture-choice').length,3);
@@ -1154,4 +1156,73 @@ test('add-card inputs are 16px so iOS does not focus-zoom',async()=>{
   const css=await readFile('public/css/wallet-v2.css','utf8');
   assert.match(css,/\.add-card-form \.input\{font-size:16px/);
   assert.match(css,/input,select,textarea\{font-size:16px\}/);
+});
+
+for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local logos, English names and coming-soon only',async()=>{
+  const calls=[];
+  const api=async(path)=>{calls.push(path);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};throw Error('unexpected '+path)};
+  const {root,location,document}=runtime(lang,'/',{api});await settled();await settled();
+  const rows=root.querySelectorAll('.settings-row');
+  assert.equal(rows[3].querySelector('strong').textContent,lang==='ar'?'وكلاء الذكاء الاصطناعي':'AI Agents');
+  assert.ok(rows[3].querySelector('.icon-agents'));
+  assert.equal(rows[4].querySelector('strong').textContent,lang==='ar'?'البطاقات':'Cards');
+  rows[3].click();assert.equal(location.pathname,'/agents/');
+  const tiles=root.querySelectorAll('.agent-tile');
+  assert.deepEqual(tiles.map(t=>t.querySelector('.agent-name').textContent),['ChatGPT','Claude','Muse','Gemini','Grok','Perplexity','Manus','Cursor','New Agent']);
+  for(const tile of tiles){
+    const logo=tile.querySelector('img');
+    if(logo){assert.match(logo.src,/^\/assets\/agents\/[a-z-]+\.svg$/);assert.match(await readFile('public'+logo.src,'utf8'),/<svg/)}
+    assert.equal(tile.querySelector('.agent-name').dir,'ltr');
+    tile.click();assert.equal(document.querySelector('.toast').textContent,lang==='ar'?'بيتم تفعيل الربط قريبًا':'Connection will be available soon');
+  }
+  assert.deepEqual(calls,['/api/session','/api/profile']);
+  root.querySelector('.back').click();assert.equal(location.pathname,'/');
+});
+test('unauthenticated direct agent route redirects to login',async()=>{
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};throw Error('Not signed in')};
+  const {location}=runtime('en','/agents/',{api});await settled();await settled();assert.equal(location.pathname,'/login/');
+});
+
+test('subscription list adds a second same-service reminder and groups currencies separately',async()=>{
+ const now=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),id='a'.repeat(32);
+ let subscriptions=[{id,serviceId:'netflix',name:'Netflix',amountMinor:3500,currency:'SAR',interval:'monthly',startedDate:now,nextPaymentDate:now,trialEndDate:null}];const calls=[];
+ const api=async(path,opts)=>{calls.push([path,opts]);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions'&&opts?.method==='POST'){const subscription={...opts.data,id:'b'.repeat(32)};subscriptions.push(subscription);return {subscription}}if(path==='/api/subscriptions')return {subscriptions};throw Error('Unexpected '+path)};
+ const {root,overlay}=runtime('en','/subscriptions/',{api});await settled();await settled();
+ assert.equal(root.querySelector('.subs-hero').querySelector('.amount').textContent,'35.00');
+ const plus=root.querySelectorAll('.nav .icon-btn')[1];assert.equal(plus.getAttribute('aria-label'),'Add subscription');plus.click();
+ const tile=overlay.querySelectorAll('.subs-service-tile').find(x=>x.getAttribute('aria-label')==='Netflix');assert.ok(tile.textContent.includes('Added'));tile.click();
+ overlay.querySelector('.subs-amount-input').value='10.99';overlay.querySelector('.subs-currency-select').value='USD';overlay.querySelector('.subs-trial-toggle').checked=true;
+ overlay.querySelector('.subs-save').click();await settled();await settled();
+ assert.equal(subscriptions.length,2);assert.equal(subscriptions[1].amountMinor,1099);assert.equal(subscriptions[1].currency,'USD');assert.equal(subscriptions[1].trialEndDate,now);
+ assert.equal(root.querySelector('.subs-hero').querySelectorAll('.amount').length,2);assert.match(root.querySelector('.subs-hero').textContent,/USD10\.99/);assert.equal(root.querySelector('.subs-count').textContent,'2');
+ const group=root.querySelector('.subs-group-row');assert.match(group.textContent,/2 subscriptions/);group.click();assert.equal(root.querySelectorAll('.subs-expanded-row').length,2);
+});
+test('subscription directory search uses local aliases then safe external lookup or manual fallback',async()=>{
+ const calls=[];const api=async(path,opts)=>{calls.push([path,opts]);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions')return {subscriptions:[]};if(path==='/api/subscriptions/search')throw Error('disabled');throw Error(path)};
+ const {root,overlay,timers}=runtime('ar','/subscriptions/',{api});await settled();await settled();
+ root.querySelectorAll('.nav .icon-btn')[1].click();const input=overlay.querySelector('.subs-search');
+ input.value='نتفلكس';input.handlers.input.forEach(fn=>fn());assert.equal(overlay.querySelectorAll('.subs-service-row').length,1);assert.match(overlay.querySelector('.subs-service-row').textContent,/Netflix/);
+ input.value='Unknown Fixture';input.handlers.input.forEach(fn=>fn());timers.at(-1)();await settled();assert.equal(calls.at(-1)[0],'/api/subscriptions/search');assert.match(overlay.querySelector('.subs-search-status').textContent,/البحث الخارجي غير متاح/);
+ overlay.querySelector('.subs-custom-btn').click();assert.equal(overlay.querySelector('.subs-name-input').value,'Unknown Fixture');
+});
+test('deletion confirmation is explicit; accepted server request signs out and no restoration is automatic',async()=>{
+ const expires=new Date(Date.now()+30*86400000).toISOString(),calls=[];
+ let signedIn=true,pending=false;
+ const api=async(path,opts)=>{calls.push([path,opts]);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile'){if(signedIn)return {fullName:'Fixture'};throw Error('signed out')}if(path==='/api/profile/deletion'){signedIn=false;pending=true;return {status:'deletion_pending',deadline:expires}}if(path==='/api/auth/otp/request')return {status:'sent',challengeId:'fixture'};if(path==='/api/auth/otp/verify')return {status:'deletion_pending',deletionDeadline:expires};if(path==='/api/auth/deletion/restore'){pending=false;signedIn=true;return {status:'verified'}}throw Error(path)};
+ const {root,overlay,location}=runtime('en','/',{api});await settled();await settled();
+ root.querySelector('.account-delete').click();assert.match(overlay.textContent,/30 days/);assert.equal(pending,false);overlay.querySelector('.danger').click();await settled();assert.equal(pending,true);assert.equal(location.pathname,'/login/');
+ const input=root.querySelector('input');input.value='0512345678';input.handlers.input?.forEach(fn=>fn());root.querySelector('.primary').click();await settled();assert.equal(location.pathname,'/otp/');
+ const code=root.querySelector('input');code.value='123456';root.querySelector('.primary').click();await settled();assert.equal(location.pathname,'/deletion/');assert.equal(pending,true);assert.ok(!calls.some(c=>c[0]==='/api/auth/deletion/restore'));
+ assert.match(root.textContent,/Verification alone does not cancel/);root.querySelector('.primary').click();await settled();assert.equal(pending,false);assert.equal(location.pathname,'/');
+ assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/auth/deletion/restore')[1].data)),{confirmed:true});
+});
+
+test('subscription edit and remove affect tracking only and external service failure is not an empty-list claim',async()=>{
+ const now=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),id='c'.repeat(32);
+ let subscriptions=[{id,serviceId:'shahid',name:'Shahid',amountMinor:2500,currency:'SAR',interval:'monthly',startedDate:now,nextPaymentDate:now,trialEndDate:null}],available=true;const calls=[];
+ const api=async(path,opts)=>{calls.push([path,opts]);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions'){if(!available)throw Error('not available');return {subscriptions}}if(path==='/api/subscriptions/'+id&&opts?.method==='PATCH'){const subscription={...opts.data,id};subscriptions=[subscription];return {subscription}}if(path==='/api/subscriptions/'+id&&opts?.method==='DELETE'){subscriptions=[];return {deleted:true}}throw Error(path)};
+ const {root,overlay}=runtime('en','/subscriptions/',{api});await settled();await settled();root.querySelector('.subs-row').click();
+ overlay.querySelector('.subs-amount-input').value='39.99';overlay.querySelector('.subs-save').click();await settled();await settled();assert.equal(subscriptions[0].amountMinor,3999);
+ root.querySelector('.subs-row').click();overlay.querySelector('.subs-remove').click();assert.match(overlay.textContent,/does not cancel your subscription with the provider/);overlay.querySelector('.danger').click();await settled();await settled();assert.equal(subscriptions.length,0);
+ available=false;const retry=runtime('en','/subscriptions/',{api});await settled();await settled();assert.match(retry.root.textContent,/Could not load subscriptions/);assert.doesNotMatch(retry.root.textContent,/No upcoming subscriptions/);assert.match(retry.root.querySelector('.subs-hero').textContent,/—/);
 });

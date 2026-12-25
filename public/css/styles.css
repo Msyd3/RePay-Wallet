@@ -1215,7 +1215,7 @@ h2,.transaction-copy h3,.profile-field label,#bank-form label,.saved-holder{font
 .waitlist-reward-line strong{font-size:14px}
 .waitlist-username button:disabled{background:#cbd1d8;color:#fff;cursor:not-allowed;transform:none}
 .waitlist-username{display:flex;gap:8px;margin-top:14px;direction:ltr}
-.waitlist-username input{min-width:0;flex:1;border:0;border-radius:16px;background:#fff;padding:12px;color:var(--ink);font:500 15px "Tajarib",sans-serif}
+.waitlist-username input{min-width:0;flex:1;border:0;border-radius:16px;background:#fff;padding:12px;color:var(--ink);font:500 16px "Tajarib",sans-serif}
 .waitlist-username input:focus{outline:2px solid #008CFF;outline-offset:2px}
 .waitlist-username button{width:auto;min-height:44px;padding:0 16px;border-radius:16px;background:#008CFF;font-size:13px;white-space:nowrap}
 .waitlist-leaders{display:flex;flex-direction:column;gap:9px;margin-top:14px}
@@ -1273,5 +1273,6 @@ button:focus-visible,a:focus-visible,#transaction-note:focus{
 
 /* iOS Safari focus zoom guard (see wallet-v2.css). */
 html{-webkit-text-size-adjust:100%}
+html,body{touch-action:manipulation}
 input,select,textarea{font-size:16px}
 button,input,select,textarea,a,label{touch-action:manipulation}

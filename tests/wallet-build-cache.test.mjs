@@ -28,7 +28,7 @@ test('published wallet uses fresh stable paths and version hashes and exact new 
     const hash = v => createHash('sha256').update(v).digest('hex').slice(0,12);
     const scriptPath = 'js/pages/wallet-v2.current.js';
     const cssPath = 'css/wallet-v2.current.css';
-    for (const page of ['index.html', 'profile/index.html', 'profile.html', 'cards/index.html']) {
+    for (const page of ['index.html', 'profile/index.html', 'profile.html', 'agents/index.html', 'deletion/index.html', 'cards/index.html']) {
       const built = await readFile(join(dist, page),'utf8');
       assert.ok(built.includes('src="' + scriptPath + '?v=' + hash(script) + '"'), page);
       assert.ok(built.includes('href="' + cssPath + '?v=' + hash(css) + '"'), page);
