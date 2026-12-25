@@ -119,3 +119,25 @@ test("phone linking routes are allowlisted on the pinned API, neighbours are not
   await assert.rejects(r.api("/api/profile/phone",{method:"POST"}));
   assert.deepEqual(calls,["/api/session","/api/profile/phone/request","/api/profile/phone/verify"]);
 });
+
+test("subscription CRUD and search use only pinned paths and permitted methods",async()=>{
+ const calls=[];const r=run(async(url,opts)=>{calls.push([url.pathname,opts.method,opts.body]);if(url.pathname==="/api/session")return json({csrfToken:C,sessionToken:A});return json({})});
+ const id="f".repeat(32);await r.api("/api/subscriptions");await r.api("/api/subscriptions",{method:"POST",data:{name:"Fixture",amountMinor:235}});await r.api("/api/subscriptions/"+id,{method:"PATCH",data:{name:"Fixture edited"}});await r.api("/api/subscriptions/"+id,{method:"DELETE"});await r.api("/api/subscriptions/search",{method:"POST",data:{query:"Example"}});
+ await assert.rejects(r.api("/api/subscriptions/search?q=private"));await assert.rejects(r.api("/api/subscriptions/search"));await assert.rejects(r.api("/api/subscriptions/"+id));await assert.rejects(r.api("/api/subscriptions/"+id,{method:"POST"}));await assert.rejects(r.api("/api/subscriptions/../profile"));assert.equal(calls.length,6);
+});
+test("pending deletion OTP token is memory-only and blocks data until explicit restore",async()=>{
+ const calls=[],expiry=new Date(Date.now()+30*86400000).toISOString();
+ const r=run(async(url,opts)=>{calls.push([url.pathname,opts.headers.Authorization,opts.body]);if(url.pathname==="/api/session")return opts.headers.Authorization?json({csrfToken:C}):json({csrfToken:C,sessionToken:A});if(url.pathname==="/api/auth/otp/verify")return json({status:"deletion_pending",deletionDeadline:expiry,sessionToken:B});if(url.pathname==="/api/auth/deletion/restore")return json({status:"verified",sessionToken:D});if(url.pathname==="/api/profile")return json({fullName:"Fixture"});throw Error("unexpected")});
+ const pending=await r.api("/api/auth/otp/verify",{method:"POST",data:{code:"123456",challengeId:C}});
+ assert.equal(pending.status,"deletion_pending");assert.equal(pending.deletionDeadline,expiry);assert.equal(r.storage.has("repay-wallet-session"),false);
+ await assert.rejects(r.api("/api/profile"));await assert.rejects(r.api("/api/subscriptions"));await assert.rejects(r.api("/api/wallet/test-cards"));assert.equal(calls.length,2);
+ await r.api("/api/auth/deletion/restore",{method:"POST",data:{confirmed:true}});
+ assert.equal(calls.find(c=>c[0]==="/api/auth/deletion/restore")[1],"Bearer "+B);assert.equal(JSON.parse(r.storage.get("repay-wallet-session")).token,D);
+ assert.equal((await r.api("/api/profile")).fullName,"Fixture");assert.equal(calls.at(-1)[1],"Bearer "+D);
+});
+test("accepted deletion clears normal stored credential but 503 never clears or claims deletion",async()=>{
+ const storage=new Map([["repay-wallet-session",JSON.stringify({token:B,expiresAt:Date.now()+1000000})]]);let available=false;
+ const r=run(async(url,opts)=>{if(url.pathname==="/api/session")return json({csrfToken:C});if(url.pathname==="/api/profile/deletion")return available?json({status:"deletion_pending",deadline:new Date(Date.now()+30*86400000).toISOString()}):json({status:"service_unavailable"},503);throw Error("unexpected")},storage);
+ await assert.rejects(r.api("/api/profile/deletion",{method:"POST",data:{confirmed:true}}));assert.equal(JSON.parse(storage.get("repay-wallet-session")).token,B);
+ available=true;assert.equal((await r.api("/api/profile/deletion",{method:"POST",data:{confirmed:true}})).status,"deletion_pending");assert.equal(storage.has("repay-wallet-session"),false);
+});

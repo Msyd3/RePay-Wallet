@@ -1,0 +1,179 @@
+{
+  "shahid": {
+    "app": "MBC Shahid",
+    "developer": "MBC Group",
+    "store": "https://apps.apple.com/sa/app/mbc-shahid/id879915134?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/14/e4/4b/14e44bbe-59a8-faea-b9a7-edad830d8187/AppIcon-0-0-1x_U007emarketing-0-0-0-11-0-0-85-220.png/100x100bb.jpg"
+  },
+  "watch-it": {
+    "app": "WATCH IT: Drama,Movies",
+    "developer": "Watch iT",
+    "store": "https://apps.apple.com/sa/app/watch-it-drama-movies/id1462196003?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/70/e4/88/70e4887c-ba79-6668-5110-de1ea184fffe/AppIcon-0-0-1x_U007emarketing-0-8-0-sRGB-85-220.png/100x100bb.jpg"
+  },
+  "stc-tv": {
+    "app": "stc tv",
+    "developer": "STC",
+    "store": "https://apps.apple.com/sa/app/stc-tv/id1315586892?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/cc/8c/20/cc8c2059-2060-723a-a783-9f7129a58b5f/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+  },
+  "osn-plus": {
+    "app": "OSN+",
+    "developer": "Anghami",
+    "store": "https://apps.apple.com/sa/app/osn/id862390640?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/fd/a0/2a/fda02ab1-8808-f6af-3249-5b754717585a/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+  },
+  "jahez-prime": {
+    "app": "Jahez - جاهز",
+    "developer": "Jahez",
+    "store": "https://apps.apple.com/sa/app/jahez-%D8%AC%D8%A7%D9%87%D8%B2/id1137352156?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e8/bc/34/e8bc34a1-20a5-4f8f-3dfd-4aaff858ae56/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+  },
+  "anghami": {
+    "app": "Anghami: Play Music & Podcasts",
+    "developer": "Anghami",
+    "store": "https://apps.apple.com/sa/app/anghami-play-music-podcasts/id545395155?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/58/d7/3c/58d73ca9-5cd6-8d20-01b1-fb8d3bb7783c/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+  },
+  "netflix": {
+    "app": "Netflix",
+    "developer": "Netflix, Inc.",
+    "store": "https://apps.apple.com/sa/app/netflix/id363590051?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e0/ae/ba/e0aebafc-ce8d-c03a-24e2-4170b869db28/AppIcon-0-0-1x_U007epad-0-1-0-sRGB-0-85-220.png/100x100bb.jpg"
+  },
+  "spotify": {
+    "app": "Spotify: Music and Podcasts",
+    "developer": "Spotify",
+    "store": "https://apps.apple.com/sa/app/spotify-music-and-podcasts/id324684580?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/b6/7e/e9/b67ee97c-2d08-5e8d-b010-730e05436421/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+  },
+  "youtube-premium": {
+    "app": "YouTube",
+    "developer": "Google",
+    "store": "https://apps.apple.com/sa/app/youtube/id544007664?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/cf/ba/d3/cfbad38b-4063-8c53-7905-955799cb51fa/logo_youtube_2024_q4_color-0-0-1x_U007emarketing-0-0-0-7-0-0-0-85-220.png/100x100bb.jpg"
+  },
+  "disney-plus": {
+    "app": "Disney+",
+    "developer": "Disney",
+    "store": "https://apps.apple.com/sa/app/disney/id1446075923?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/0f/82/9c/0f829cae-8083-b346-c954-33ccde053237/AppIcon-0-0-1x_U007emarketing-0-8-0-0-0-85-220.png/100x100bb.jpg"
+  },
+  "chatgpt": {
+    "app": "ChatGPT",
+    "developer": "OpenAI OpCo, LLC",
+    "store": "https://apps.apple.com/sa/app/chatgpt/id6448311069?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/79/d5/73/79d57389-3bdc-2667-60a5-bdbfe128f6a5/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
+  },
+  "apple-music": {
+    "app": "Apple Music",
+    "developer": "Apple",
+    "store": "https://apps.apple.com/sa/app/apple-music/id1108187390?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/ef/cf/1e/efcf1ef2-c20a-0363-c9eb-4f1de6bad7ec/musicValkyrie-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+  },
+  "google-one": {
+    "app": "Google One",
+    "developer": "Google",
+    "store": "https://apps.apple.com/sa/app/google-one/id1451784328?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/45/06/53/45065320-559d-85df-0ca4-855168e98fc4/logo_one_color-0-0-1x_U007emarketing-0-0-0-7-0-0-0-0-85-220.png/100x100bb.jpg"
+  },
+  "playstation-plus": {
+    "app": "PlayStation App",
+    "developer": "PlayStation Mobile Inc.",
+    "store": "https://apps.apple.com/sa/app/playstation-app/id410896080?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/7e/c5/4a/7ec54aa3-af88-c255-4e5e-7d056e0b91e4/PlayStation-0-0-1x_U007epad-0-1-0-sRGB-85-220.png/100x100bb.jpg"
+  },
+  "prime-video": {
+    "app": "Amazon Prime Video",
+    "developer": "AMZN Mobile LLC",
+    "store": "https://apps.apple.com/sa/app/amazon-prime-video/id545519333?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/72/40/2a/72402a2e-2d1c-3fdc-8df0-cf763901294a/AppIcon-0-0-1x_U007epad-0-1-0-0-85-220.png/100x100bb.jpg"
+  },
+  "noon-one": {
+    "app": "noon Shopping, Food, Grocery",
+    "developer": "noon E Commerce",
+    "store": "https://apps.apple.com/sa/app/noon-shopping-food-grocery/id1269038866?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/65/06/33/650633a6-30d9-0b66-2993-e465b51c7f98/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+  },
+  "claude": {
+    "app": "Claude by Anthropic",
+    "developer": "Anthropic PBC",
+    "store": "https://apps.apple.com/sa/app/claude-by-anthropic/id6473753684?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/c5/0b/08/c50b0874-fc39-c053-d8b2-746cdf69d982/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
+  },
+  "gemini": {
+    "app": "Google Gemini",
+    "developer": "Google",
+    "store": "https://apps.apple.com/sa/app/google-gemini/id6477489729?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/6b/0f/0c/6b0f0cc0-8996-e680-a9f7-f6dc48ff9f4a/AppIcon-0-0-1x_U007epad-0-0-0-1-0-0-0-0-85-220.png/100x100bb.jpg"
+  },
+  "notion": {
+    "app": "Notion: notes, tasks, AI",
+    "developer": "Notion Labs, Incorporated",
+    "store": "https://apps.apple.com/sa/app/notion-notes-tasks-ai/id1232780281?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/07/76/b9/0776b948-de2f-a297-6382-c6f48362e57d/AppIconProd-0-0-1x_U007epad-0-0-0-1-0-0-85-220.png/100x100bb.jpg"
+  },
+  "dropbox": {
+    "app": "Dropbox: Cloud File Storage",
+    "developer": "Dropbox, Inc.",
+    "store": "https://apps.apple.com/sa/app/dropbox-cloud-file-storage/id327630330?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/e1/9d/6d/e19d6d33-1136-9099-83b5-671a270a9bf2/AppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+  },
+  "onepassword": {
+    "app": "1Password - Password Manager",
+    "developer": "AgileBits Inc.",
+    "store": "https://apps.apple.com/sa/app/1password-password-manager/id568903335?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/5f/94/24/5f9424df-5acb-b9fd-d483-835b2a3cbd28/AppIcon-0-0-1x_U007emarketing-0-7-0-sRGB-0-0-85-220.png/100x100bb.jpg"
+  },
+  "canva": {
+    "app": "Canva: AI Video & Photo Editor",
+    "developer": "Canva",
+    "store": "https://apps.apple.com/sa/app/canva-ai-video-photo-editor/id897446215?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/a2/0e/67/a20e67d1-f489-26da-9adf-dc6aafae93df/AppIcon-0-0-1x_U007epad-0-11-0-85-220.png/100x100bb.jpg"
+  },
+  "duolingo": {
+    "app": "Duolingo: Language & Chess",
+    "developer": "Duolingo",
+    "store": "https://apps.apple.com/sa/app/duolingo-language-chess/id570060128?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/12/75/94/127594ad-5261-7242-aa9f-1b8bddcec173/AppIcon-0-0-1x_U007epad-0-1-85-220.png/100x100bb.jpg"
+  },
+  "telegram-premium": {
+    "app": "Telegram Messenger",
+    "developer": "Telegram FZ-LLC",
+    "store": "https://apps.apple.com/sa/app/telegram-messenger/id686449807?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/86/65/85/866585fb-bc8a-cdfd-df18-759409d68938/Telegram-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+  },
+  "snapchat-plus": {
+    "app": "Snapchat: Chat with friends",
+    "developer": "Snap, Inc.",
+    "store": "https://apps.apple.com/sa/app/snapchat-chat-with-friends/id447188370?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/01/ea/db/01eadb75-dc27-1b59-eebc-0971f56400af/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+  },
+  "soundcloud": {
+    "app": "SoundCloud: The Music You Love",
+    "developer": "SoundCloud Global Limited & Co KG",
+    "store": "https://apps.apple.com/sa/app/soundcloud-the-music-you-love/id336353151?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/2b/5e/00/2b5e007f-3651-939c-6b10-19cb6a0f0a14/AppIcon-0-0-1x_U007epad-0-1-0-85-220.png/100x100bb.jpg"
+  },
+  "youtube-music": {
+    "app": "YouTube Music: Songs, Podcasts",
+    "developer": "Google",
+    "store": "https://apps.apple.com/sa/app/youtube-music-songs-podcasts/id1017492454?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/94/06/7f/94067f8a-66ba-d58a-607b-9a7deb1e5532/logo_youtube_music_2024_q4_color-0-0-1x_U007emarketing-0-0-0-7-0-0-0-85-220.png/100x100bb.jpg"
+  },
+  "x-premium": {
+    "app": "X",
+    "developer": "X Corp.",
+    "store": "https://apps.apple.com/sa/app/x/id333903271?uo=4",
+    "artwork": "https://is1-ssl.mzstatic.com/image/thumb/Purple211/v4/d3/48/49/d3484936-afa9-2221-710e-468a8ce83cc0/ProductionAppIcon-0-0-1x_U007emarketing-0-8-0-85-220.png/100x100bb.jpg"
+  },
+  "amazon-prime": {
+    "source": "https://commons.wikimedia.org/wiki/File:Amazon_Prime_logo_(2022).svg"
+  },
+  "adobe": {
+    "source": "https://commons.wikimedia.org/wiki/File:Adobe_Creative_Cloud_mark.svg"
+  },
+  "icloud": {
+    "source": "https://github.com/simple-icons/simple-icons/blob/develop/icons/icloud.svg"
+  }
+}

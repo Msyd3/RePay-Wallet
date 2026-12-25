@@ -1,0 +1,2 @@
+/* Disable double-tap zoom, retain pinch zoom. */
+html,body{touch-action:manipulation}

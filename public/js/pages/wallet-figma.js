@@ -57,6 +57,30 @@
     i.addEventListener("input",()=>{i.value=RePay.digits(i.value);source.value=i.value;source.dispatchEvent(new Event("input",{bubbles:true}))});
     const parent=p.parentElement;parent.classList.add("fig-control-slot");p.classList.add("fig-text");p.replaceChildren(i);p.classList.add("w-full");return i;
   }
+  function bindOtpFields(group,src,lang){
+    const boxes=[...(group?.children||[])],inputs=[];
+    const digits=value=>RePay.digits(value).replace(/\D/g,"").slice(0,6);
+    const fillCode=value=>{inputs.forEach((a,j)=>a.value=value[j]||"");src.value=value;inputs[Math.min(value.length,inputs.length-1)]?.focus()};
+    boxes.forEach((b,i)=>{
+      const p=b.querySelector("p")||b,inp=document.createElement("input");
+      inp.className="fig-otp";inp.type="text";inp.setAttribute("aria-label",(lang==="ar"?"رقم ":"Digit ")+(i+1));
+      inp.inputMode="numeric";inp.maxLength=i===0?6:1;inp.autocomplete=i===0?"one-time-code":"off";
+      if(i===0)inp.name="one-time-code";
+      inp.readOnly=src.readOnly;inp.placeholder=p.textContent.trim();inp.value=src.readOnly?"":src.value[i]||"";
+      p.replaceChildren(inp);if(p!==b)p.classList.add("w-full","h-full");inputs.push(inp);
+      inp.addEventListener("focus",()=>{if(inp.value)inp.select()});
+      inp.addEventListener("input",()=>{
+        if(inp.readOnly)return;
+        const value=digits(inp.value);
+        // Mobile OTP suggestions insert all six digits in the first field.
+        // Keep its maxlength large enough and distribute the complete value.
+        if(value.length===6){fillCode(value);return}
+        inp.value=value.slice(-1);src.value=inputs.map(a=>a.value).join("");if(inp.value)inputs[i+1]?.focus();
+      });
+      inp.addEventListener("keydown",e=>{if(e.key==="Backspace"&&!inp.value)inputs[i-1]?.focus()});
+      inp.addEventListener("paste",e=>{e.preventDefault();if(!inp.readOnly)fillCode(digits(e.clipboardData.getData("text")))});
+    });
+  }
   function profileData(f,old,lang,preview){
     const rows=[...old.querySelectorAll(".row")];const keys=["Name","Email","Phone","Cards","Transactions","Language","Privacy policy","Terms & conditions"];
     keys.forEach((key,i)=>{
@@ -84,7 +108,7 @@
   }
   function project(root,screen,lang,preview,approved){
     // Responsive native views handle dynamic profile values, cards and card details.
-    if(["profile","cards","card-detail"].includes(screen)){root.classList.remove("fig-shell");return}
+    if(["profile","agents","cards","card-detail"].includes(screen)){root.classList.remove("fig-shell");return}
     const index={login:0,otp:1,"add-card":2,approval:3,profile:4,cards:8,transactions:9}[screen];
     // Unverified wallet services and legacy transfers keep their existing safe state screens.
     const canProject=screen==="login"||screen==="otp"||screen==="profile"&&!!root.querySelector(".actions .text-danger")||screen==="cards"&&!!root.querySelector(".card-record")||screen==="add-card"&&!!root.querySelector(".test-card-picker");
@@ -106,14 +130,13 @@
       input?.addEventListener("input",syncContinue);syncContinue();
     }
     if(index===1){
-      const group=q(f,"Six digit code"),src=old.querySelector("input");const boxes=[...(group?.children||[])],inputs=[];
-      boxes.forEach((b,i)=>{const p=b.querySelector("p")||b;const inp=document.createElement("input");inp.className="fig-otp";inp.setAttribute("aria-label",(lang==="ar"?"رقم ":"Digit ")+(i+1));inp.inputMode="numeric";inp.maxLength=1;inp.autocomplete=i===0?"one-time-code":"off";inp.readOnly=src.readOnly;inp.placeholder=p.textContent.trim();inp.value=src.readOnly?"":src.value[i]||"";p.replaceChildren(inp);if(p!==b)p.classList.add("w-full","h-full");inputs.push(inp);inp.addEventListener("input",()=>{inp.value=RePay.digits(inp.value).replace(/[^0-9]/g,"").slice(-1);src.value=inputs.map(a=>a.value).join("");if(inp.value)inputs[i+1]?.focus()});inp.addEventListener("keydown",e=>{if(e.key==="Backspace"&&!inp.value)inputs[i-1]?.focus()});inp.addEventListener("paste",e=>{e.preventDefault();const value=RePay.digits(e.clipboardData.getData("text")).replace(/\D/g,"").slice(0,6);inputs.forEach((a,j)=>a.value=value[j]||"");src.value=value})});
+      bindOtpFields(q(f,"Six digit code"),old.querySelector("input"),lang);
       bind(q(f,"Verify"),old.querySelector(".pill.primary"));const resend=old.querySelector(".link-button");bind(q(f,"Resend"),resend);resend?.remove();{const desc=q(f,"Heading")?.querySelector("p:last-child"),message=old.querySelector(".auth-heading .muted");if(desc&&message)desc.textContent=message.textContent;const r=q(f,"Resend")?.querySelector("p");if(r&&resend)r.textContent=resend.textContent;}
     }
     if(index===2){
       const src=[...old.querySelectorAll("input")];["Cardholder name","Card number","Expiry date","CVV"].forEach((n,i)=>{const node=q(f,n);if(node)replaceInput([...node.querySelectorAll("p")].at(-1),src[i],{dir:i?"ltr":"auto",align:lang==="ar"?"right":"left"})});
       const save=q(f,"Save card"),picker=old.querySelector(".test-card-picker");
-      const safety=[...f.querySelectorAll("p")].find(p=>/بطاقتك محمية|Your card is protected|Your card is secure/i.test(p.textContent));if(safety)safety.textContent=lang==="ar"?"لا تدخل بيانات بطاقة حقيقية. هذه تجربة فقط.":"Do not enter real card details. Test only.";
+      const safety=[...f.querySelectorAll("p")].find(p=>/بطاقتك محمية|Your card is protected|Your card is secure/i.test(p.textContent)),warning=old.querySelector(".add-card-note");if(safety&&warning)safety.replaceWith(warning);else if(warning&&save)save.parentElement.insertBefore(warning,save);
       if(save&&picker){save.parentElement.insertBefore(picker,save);const p=save.querySelector("p");if(p)p.textContent=lang==="ar"?"حفظ البطاقة التجريبية":"Save test card"}
       bind(save,old.querySelector(".pill.primary"));
     }

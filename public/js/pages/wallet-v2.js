@@ -11,6 +11,7 @@ if(pendingTransfer && (location.pathname==="/" || location.pathname==="/index.ht
 }
 const readLocale=()=>{try{const saved=localStorage.getItem("repay-wallet-language");if(saved==="ar"||saved==="en")return saved}catch{}const device=(typeof navigator!=="undefined"&&(navigator.languages?.[0]||navigator.language))||"ar";return String(device).toLowerCase().startsWith("ar")?"ar":"en"};
 let transferReview=null,transferError=false,transferLoading=false;
+let deletionPending=null,deletionBusy=false;
 let lang=readLocale(), profile=null, apiReady=false, loading=true, modal=null, lastFocus=null, savedCards=null, cardLoading=false, cardLoadError=false, challenge=null, maskedOtpPhone=null, maskedOtpEmail=null, emailChange=null, approvalDecision=null;
 // The exact version must match the approved PDF pair and the server.
 const legalVersion = "1.0";
@@ -27,7 +28,7 @@ function clearPersistedOtp(){resendDeadline=0;try{for(const k of ["repay-otp-cha
 function setChallenge(id,force=false){const next=RePay.safeId(id);if(force||next!==challenge||!resendDeadline)resendDeadline=Date.now()+RESEND_COOLDOWN_MS;challenge=next;persistOtp()}
 try{const savedChallenge=RePay.safeId(sessionStorage.getItem("repay-otp-challenge"));if(savedChallenge){challenge=savedChallenge;resendDeadline=Number(sessionStorage.getItem("repay-otp-deadline"))||0;const ctx=JSON.parse(sessionStorage.getItem("repay-otp-context")||"null");if(ctx){maskedOtpPhone=ctx.maskedOtpPhone||null;maskedOtpEmail=ctx.maskedOtpEmail||null;authOrigin=ctx.authOrigin||authOrigin;phoneLink=ctx.phoneLink||null;emailChange=ctx.emailChange||null}}}catch{}
 const t=(ar,en)=>lang==="ar"?ar:en;
-const routes=["profile","cards","transactions","subscriptions","add-card","approval","login","register","otp"];
+const routes=["profile","agents","cards","transactions","subscriptions","add-card","approval","login","register","otp","deletion"];
 const page=()=>{const p=location.pathname.replace(/^\/|\/$/g,"").replace(/\.html$/,"");if(p==="cards/add")return "add-card";if(p==="cards"&&history.state?.cardDetailId)return "card-detail";if(p==="summary")return "approval";if(/^approval\/[a-f0-9]{32}$/.test(p))return "approval";if(/^transactions\/[a-f0-9]{32}$/.test(p))return "transactions";return routes.includes(p)?p:"profile"};
 function el(tag, cls="", value=""){const x=document.createElement(tag);if(cls)x.className=cls;if(value)x.textContent=value;return x}
 function append(parent,...children){for(const child of children)if(child)parent.append(child);return parent}
@@ -59,6 +60,8 @@ function apiErrorMessage(e){
     case "email_mismatch":return t("البريد لا يطابق البريد المتحقق منه","Email does not match the verified email");
     case "email_verification_required":return t("تحقق من بريدك الإلكتروني أولًا","Verify your email first");
     case "phone_verification_unavailable":return t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet");
+    case "deletion_expired":return t("انتهت مهلة استعادة الحساب","The account recovery period has ended");
+    case "reauthentication_required":return t("يلزم تسجيل الدخول من جديد للتحقق","Sign in again to verify your identity");
     case "session_expired":return t("انتهت جلستك، سجل الدخول من جديد","Session expired, sign in again");
     case "send_failed":return t("تعذر إرسال الرمز، حاول بعد قليل","Could not send the code, try again shortly");
     case "service_unavailable":return t("خدمة التحقق غير متاحة مؤقتًا","Verification service is temporarily unavailable");
@@ -157,6 +160,7 @@ const settingsIconPaths={
   person:[["circle",{cx:12,cy:7.5,r:4}],["path",{d:"M4 21c.6-4.2 3.8-6.5 8-6.5s7.4 2.3 8 6.5"}]],
   mail:[["rect",{x:2.5,y:5,width:19,height:14,rx:3.5}],["path",{d:"M4 7.5l8 6 8-6"}]],
   phone:[["rect",{x:7,y:2.5,width:10,height:19,rx:2.8}],["path",{d:"M10.3 5.8h3.4"}],["circle",{cx:12,cy:18,r:.6,fill:"currentColor",stroke:"none"}]],
+  agents:[["path",{d:"M12 2.5l1.6 5 5 1.6-5 1.6-1.6 5-1.6-5-5-1.6 5-1.6zM19 14l.8 2.7L22.5 17.5l-2.7.9-.8 2.6-.9-2.6-2.6-.9 2.6-.8zM5 15l.7 2.3L8 18l-2.3.7L5 21l-.7-2.3L2 18l2.3-.7z"}]],
   card:[["rect",{x:2.5,y:5,width:19,height:14,rx:3}],["path",{d:"M2.5 10h19M15.5 15.5h3.5"}]],
   list:[["path",{d:"M4 7h13M14 3.8L17.2 7 14 10.2M20 17H7M10 13.8L6.8 17 10 20.2"}]],
   subscription:[["path",{d:"M4 17.5L3 7l6 4.2L12 4.5l3 6.7L21 7l-1 10.5z"}],["path",{d:"M5 21h14"}]],
@@ -207,11 +211,27 @@ function profileScreen(){
   root.append(heading);
   root.append(
     group(settingsRow(t("الاسم","Name"),fullName,editName,"person"),settingsRow(t("البريد الإلكتروني","Email"),"\u2066"+email+"\u2069",editEmail,"mail",profile?.emailVerified===true),phoneRow),
-    group(settingsRow(t("البطاقات","Cards"),"",()=>go("cards"),"card"),settingsRow(t("العمليات","Transactions"),"",()=>go("transactions"),"list"),settingsRow(t("الاشتراكات","Subscriptions"),"",()=>go("subscriptions"),"subscription")),
+    group(settingsRow(t("وكلاء الذكاء الاصطناعي","AI Agents"),"",()=>go("agents"),"agents"),settingsRow(t("البطاقات","Cards"),"",()=>go("cards"),"card"),settingsRow(t("العمليات","Transactions"),"",()=>go("transactions"),"list"),settingsRow(t("الاشتراكات","Subscriptions"),"",()=>go("subscriptions"),"subscription")),
     group(settingsRow(t("اللغة","Language"),t("العربية","English"),showLanguage,"globe"),settingsRow(t("سياسة الخصوصية","Privacy policy"),"",()=>legal("privacy"),"lock"),settingsRow(t("الشروط والأحكام","Terms & conditions"),"",()=>legal("terms"),"document")),
     spacer());
   if(!available())return;
-  root.append(actions(secondary(t("تسجيل الخروج","Sign out"),()=>sheet(t("تسجيل الخروج","Sign out"),t("هل أنت متأكد من تسجيل الخروج؟","Are you sure you want to sign out?"),[primary(t("تسجيل الخروج","Sign out"),async()=>{try{await RePay.api("/api/auth/logout",{method:"POST"});profile=null;savedCards=null;cardLoadError=false;transferReview=null;transferError=false;approvalDecision=null;go("login")}catch{noService()}}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])),btn(t("حذف الحساب","Delete account"),()=>{sheet(t("حذف الحساب","Delete account"),t("حذف الحساب من المحفظة غير متاح حاليًا.","Account deletion is not available in the wallet yet."),[secondary(t("إغلاق","Close"),()=>closeSheet())],{native:true})},"text-danger account-delete")))
+  root.append(actions(secondary(t("تسجيل الخروج","Sign out"),()=>sheet(t("تسجيل الخروج","Sign out"),t("هل أنت متأكد من تسجيل الخروج؟","Are you sure you want to sign out?"),[primary(t("تسجيل الخروج","Sign out"),async()=>{try{await RePay.api("/api/auth/logout",{method:"POST"});clearAccountState();go("login")}catch{noService()}}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])),btn(t("حذف الحساب","Delete account"),()=>requestAccountDeletion(),"text-danger account-delete")))
+}
+// Planned connections are presentation-only. No provider APIs or permissions are invoked.
+const agentCatalog=[["ChatGPT","openai"],["Claude","claude-color"],["Muse","muse-color"],["Gemini","gemini-color"],["Grok","grok"],["Perplexity","perplexity-color"],["Manus","manus"],["Cursor","cursor"],["New Agent",null]];
+function agentsScreen(){
+  if(!profile){go("login",true);return}
+  root.append(nav("profile"),title(t("وكلاء الذكاء الاصطناعي","AI Agents")));
+  const grid=el("section","agent-grid");
+  const comingSoon=()=>toast(t("بيتم تفعيل الربط قريبًا","Connection will be available soon"));
+  for(const [name,icon] of agentCatalog){
+    const tile=btn("",comingSoon,"agent-tile");tile.setAttribute("aria-label",name);
+    const art=icon?image("/assets/agents/"+icon+".svg","agent-logo"):el("span","agent-new-icon","+");
+    if(!icon)art.setAttribute("aria-hidden","true");
+    const label=el("span","agent-name",name);label.dir="ltr";label.setAttribute("lang","en");
+    grid.append(append(tile,art,label));
+  }
+  root.append(grid);
 }
 const fixtures=[{id:"visa",brand:"Visa",last4:"4242"},{id:"mada",brand:"mada",last4:"0002"},{id:"mastercard",brand:"Mastercard",last4:"4444"}];
 // Only these published test PANs may be added. The PAN itself never
@@ -323,55 +343,8 @@ function cardDetailScreen(){
   root.append(summary,group(primarySetting,agentSetting,remove));
 }
 function transactionScreen(){root.append(nav(),title(t("العمليات","Transactions")),note(t("سجل عمليات الدفع غير متاح حاليًا.","Payment history is not available yet.")))}
-let subscriptionMonthOffset=0, subscriptionFlip=0;
-function subscriptionScreen(){
-  root.append(nav(),title(t("الاشتراكات","Subscriptions")));
-  const items=[];
-  const now=new Date(), today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
-  const shown=new Date(today.getFullYear(),today.getMonth()+subscriptionMonthOffset,1);
-  const year=shown.getFullYear(), month=shown.getMonth();
-  const daysInMonth=new Date(year,month+1,0).getDate();
-  const dated=items.map(item=>{const day=Math.min(item.day,daysInMonth);return {...item,day,date:new Date(year,month,day)}}).sort((a,b)=>a.day-b.day);
-  const remaining=dated.filter(item=>item.date>=today).reduce((sum,item)=>sum+item.amount,0);
-  const locale=lang==="ar"?"ar-SA-u-ca-gregory":"en-GB";
-  const monthName=new Intl.DateTimeFormat(locale,{month:"long"}).format(shown);
-  const caption=subscriptionMonthOffset===0?t("المتبقي هذا الشهر","Remaining this month"):subscriptionMonthOffset>0?t("المستحق في هذا الشهر","Due this month"):t("استحق في هذا الشهر","Was due this month");
-  root.append(append(el("section","subs-hero"),money(remaining.toFixed(2),true),el("p","muted",caption)));
-  const rings=el("div","subs-rings");rings.setAttribute("aria-hidden","true");for(let i=0;i<9;i++)rings.append(el("span"));
-  const chevron=point=>{const c=el("span","subs-chevron point-"+point);c.setAttribute("aria-hidden","true");return c};
-  const prev=btn("",()=>{subscriptionMonthOffset--;subscriptionFlip=-1;render()},"icon-btn subs-prev");prev.append(chevron("left"));prev.setAttribute("aria-label",t("الشهر السابق","Previous month"));
-  const next=btn("",()=>{subscriptionMonthOffset++;subscriptionFlip=1;render()},"icon-btn subs-next");next.append(chevron("right"));next.setAttribute("aria-label",t("الشهر التالي","Next month"));
-  const calHead=append(el("div","subs-cal-head"),append(el("h2","subs-month"),el("span","subs-month-name",monthName+" "),el("span","subs-year",String(year))),append(el("div","subs-cal-nav"),prev,next));
-  const weekdays=lang==="ar"?["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"]:["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-  const grid=el("div","subs-grid");
-  for(const day of weekdays)grid.append(el("span","subs-weekday",day));
-  const firstOffset=shown.getDay();
-  for(let cell=0;cell<42;cell++){
-    const date=new Date(year,month,cell-firstOffset+1);
-    const inMonth=date.getMonth()===month;
-    const item=inMonth?dated.find(x=>x.day===date.getDate()):null;
-    const box=el("div","subs-day"+(inMonth?"":" outside")+(date.getTime()===today.getTime()?" today":""));
-    if(item){
-      const marker=el("span","subs-marker tone-"+item.tone,item.initial);
-      const paid=date<today;
-      const badge=el("span","subs-badge"+(paid?" paid":""),paid?"✓":String(date.getDate()));
-      box.append(marker,badge);
-      box.setAttribute("aria-label",t(item.ar,item.en)+" · "+date.getDate()+" "+monthName);
-    }else box.append(el("span","subs-date",String(date.getDate())));
-    grid.append(box);
-  }
-  const pageFlip=subscriptionFlip>0?" flip-next":subscriptionFlip<0?" flip-prev":"";subscriptionFlip=0;
-  root.append(append(el("section","subs-calendar"),rings,append(el("div","subs-page"+pageFlip),calHead,grid)));
-  const upcoming=dated.filter(item=>item.date>=today);
-  root.append(append(el("div","subs-upcoming-head"),el("h2","",t("القادمة","Upcoming"))));
-  if(!upcoming.length)root.append(el("div","empty",t("لا توجد اشتراكات قادمة","No upcoming subscriptions")));
-  for(const item of upcoming){
-    const diff=Math.round((item.date-today)/86400000);
-    const when=diff===0?t("اليوم","Today"):diff===1?t("غدًا","Tomorrow"):new Intl.DateTimeFormat(locale,{weekday:"long",day:"numeric",month:"long"}).format(item.date);
-    const icon=el("span","subs-icon tone-"+item.tone,item.initial);icon.setAttribute("aria-hidden","true");
-    root.append(append(el("article","subs-row"),icon,append(el("div","stack"),el("strong","",t(item.ar,item.en)),el("small","",when)),money(item.amount.toFixed(2),true)));
-  }
-}
+const subscriptionController=window.RePaySubscriptions.createController({root,overlay,el,append,btn,image,title,muted,money,nav,primary,secondary,sheet,closeSheet,toast,t,go,renderWallet:render,getProfile:()=>profile,getLang:()=>lang,currentPage:page,api:(...args)=>RePay.api(...args)});
+function subscriptionScreen(){subscriptionController.render()}
 function addCard(){
   root.append(nav("cards"),title(t("إضافة بطاقة","Add card")));
   if(!available()){root.append(note(t("سجل الدخول لإضافة بطاقة","Sign in to add a card")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}
@@ -414,7 +387,7 @@ function addCard(){
   });
   options.append(...choices);
   root.append(append(el("div","add-card-form"),
-    el("p","add-card-note",t("بطاقات تجريبية فقط. اختر بطاقة جاهزة للتجربة، لا تدخل بيانات بطاقتك الحقيقية. لا يتم خصم أي مبلغ.","Test cards only. Choose a preset test card. Do not enter real card details. No money will be charged.")),
+    append(el("p","add-card-note"),settingsIcon("lock"),el("span","",t("بطاقات تجريبية فقط. لا تدخل بيانات بطاقة حقيقية. هذه تجربة فقط. اختر بطاقة جاهزة للتجربة، لا يتم خصم أي مبلغ. يتم تطوير بيئة إضافة بطاقات الدفع مع مزودي خدمة معتمدين وتقنيات ري باي المالية.","Test cards only. Choose a preset test card. Do not enter real card details. No money will be charged. We are developing the payment-card enrollment environment with approved service providers and RePay financial technologies."))),
     options,save));
 }
 function legacyApproval(){root.append(nav("profile"),title(t("الموافقة على التحويل","Transfer approval")));if(loading){root.append(note(t("جارٍ التحقق من الجلسة…","Checking session…")));return}if(!profile){root.append(note(t("سجّل الدخول للاستعراض الآمن لطلب التحويل.","Sign in to securely view your transfer request.")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}if(!transferReview&&!transferError&&!transferLoading){transferLoading=true;RePay.api("/api/wallet/transfer-reviews/"+pendingTransfer).then(r=>{if(r.id!==pendingTransfer||r.currency!=="SAR"||r.demo!==true||!Number.isSafeInteger(r.amountMinor)||r.amountMinor<=0)throw Error();transferReview=r}).catch(()=>transferError=true).finally(()=>{transferLoading=false;render()})}if(!transferReview){root.append(note(transferError?t("انتهت صلاحية الطلب أو لم يعد متاحًا. اطلب تحويلًا جديدًا من المحادثة.","This request expired or is unavailable. Request a new transfer in chat."):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}root.append(append(el("div","hero"),append(el("div","card-icon"),image(assets+"fc1017414bca29e4.svg")),money(RePay.money(transferReview.amountMinor)),muted(t("إلى ","To ")+String(transferReview.recipient||""))),note(t("عملية تجريبية فقط — لا يتم تحويل أو خصم الأموال.","Pilot preview only — no funds are sent or charged.")),group(append(el("div","detail"),el("strong","",t("تفاصيل العملية","Transaction details")),muted(transferReview.note||t("تحويل من ري باي","RePay transfer")))),spacer());if(approvalDecision)root.append(note(approvalDecision==="approve"?t("تم تسجيل إشعار التجربة فقط، لم يتم تحويل الأموال.","Demo acknowledged only; no money was transferred."):t("تم رفض الطلب التجريبي.","Demo request denied.")),primary(t("العودة للبروفايل","Back to profile"),()=>go("profile")));else {const confirmButton=primary(t("تأكيد تجريبي","Demo confirm"),async()=>{confirmButton.disabled=true;try{await RePay.api("/api/wallet/transfer-reviews/"+pendingTransfer+"/acknowledge",{method:"POST"});approvalDecision="approve";render()}catch{confirmButton.disabled=false;toast(t("تعذر تسجيل التجربة","Unable to acknowledge demo"))}});root.append(append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>{approvalDecision="deny";render()}),confirmButton))}}
@@ -556,7 +529,7 @@ function countrySelectEl(){
   const button=btn("",()=>toggle(),"auth-country-select");
   button.setAttribute("aria-label",t("رمز الدولة","Country code"));
   button.setAttribute("aria-haspopup","listbox");button.setAttribute("aria-expanded","false");
-  append(button,label,el("span","auth-country-chevron","\u2304"));
+  append(button,label);
   const list=el("div","auth-country-list");list.hidden=true;list.setAttribute("role","listbox");
   const options=new Map();
   for(const [iso,dial] of Object.entries(COUNTRY_DIAL).sort((a,b)=>countryName(a[0]).localeCompare(countryName(b[0]),lang))){
@@ -773,7 +746,7 @@ function deferPhoneLink(){
 function otp(){
   persistOtp();
   root.append(nav(authOrigin,null,false,phoneLink?deferPhoneLink:()=>go(authOrigin)),authHeading(t("رمز التحقق","Verification code"),otpDescription()));
-  const f=field(t("رمز التحقق","Verification code"),"000000","text");f.i.classList.add("otp");numericField(f,6);f.i.autocomplete="one-time-code";f.i.readOnly=!challenge;f.i.value="";root.append(f.l);
+  const f=field(t("رمز التحقق","Verification code"),"000000","text");f.i.classList.add("otp");numericField(f,6);f.i.autocomplete="one-time-code";f.i.name="one-time-code";f.i.setAttribute("pattern","[0-9]{6}");f.i.readOnly=!challenge;f.i.value="";root.append(f.l);
   const resend=btn(t("إعادة إرسال الرمز","Resend code"),async()=>{
     if(!challenge||authBusy||Date.now()<resendDeadline)return;const done=beginAuthBusy();if(!done)return;resend.disabled=true;
     try{
@@ -830,7 +803,9 @@ function otp(){
         profile=r.profile||await RePay.api("/api/profile");challenge=null;emailChange=null;maskedOtpEmail=null;
         toast(t("تم حفظ بريدك الإلكتروني","Your email has been saved"));go("profile",true);return;
       }
-      const r=await RePay.api("/api/auth/otp/verify",{method:"POST",data:{challengeId:challenge,code}});if(r.status!=="verified")throw Error();
+      const r=await RePay.api("/api/auth/otp/verify",{method:"POST",data:{challengeId:challenge,code}});
+      if(r.status==="deletion_pending"&&validDeadline(r.deletionDeadline)){clearAccountState(false);deletionPending=r.deletionDeadline;go("deletion",true);return}
+      if(r.status!=="verified")throw reasonError(r);
       profile=await RePay.api("/api/profile");challenge=null;maskedOtpPhone=null;savedCards=null;cardLoadError=false;
       if(profile.registrationRequired){
         if(authOrigin==="register"&&signupData){
@@ -839,18 +814,67 @@ function otp(){
       }else{signupData=null;go(pendingTransfer?"approval":"profile",true)}
     }catch(e){
       toast(apiErrorMessage(e));
-      if(e.code==="session_expired"){profile=null;emailChange=null;phoneLink=null;go("login",true)}
+      if(e.code==="session_expired"||e.code==="deletion_expired"){clearAccountState();go("login",true)}
       else if(phoneLink&&(e.code==="already_registered"||e.code==="phone_verification_unavailable")){phoneLink=null;challenge=null;maskedOtpPhone=null;go(pendingTransfer?"approval":"profile",true)}
     }
     finally{verify.disabled=false;done()}
   });verify.disabled=!challenge;root.append(verify);
 }
+function validDeadline(value){return typeof value==="string"&&Number.isFinite(Date.parse(value))&&Date.parse(value)>Date.now()}
+function deadlineLabel(value){try{return new Intl.DateTimeFormat(lang==="ar"?"ar-SA-u-ca-gregory":"en-GB",{day:"numeric",month:"long",year:"numeric",timeZone:"Asia/Riyadh"}).format(new Date(value))}catch{return ""}}
+function clearAccountState(clearCredential=true){
+  if(clearCredential)RePay.clearSession?.();
+  profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;signupPrefill=null;phoneLink=null;emailChange=null;maskedOtpPhone=null;maskedOtpEmail=null;transferReview=null;transferError=false;approvalDecision=null;deletionPending=null;
+  clearPersistedOtp();subscriptionController.reset();
+}
+async function signOutForDeletion(){
+  if(deletionBusy)return;
+  deletionBusy=true;
+  try{await RePay.api("/api/auth/logout",{method:"POST"})}catch{}
+  finally{clearAccountState();deletionBusy=false;closeSheet(false);go("login",true)}
+}
+function requestAccountDeletion(){
+  if(!profile)return;
+  const current=profile;
+  const confirmBtn=btn(t("تأكيد طلب الحذف","Confirm deletion request"),async()=>{
+    if(deletionBusy||profile!==current)return;deletionBusy=true;confirmBtn.disabled=true;
+    try{
+      const result=await RePay.api("/api/profile/deletion",{method:"POST",data:{confirmed:true}});
+      if(result?.status!=="deletion_pending"||!validDeadline(result.deadline))throw reasonError(result);
+      clearAccountState();try{localStorage.removeItem("repay-login-identifier")}catch{}closeSheet(false);go("login",true);
+      toast(t("تم طلب حذف الحساب. يمكنك استعادته حتى "+deadlineLabel(result.deadline),"Deletion requested. You can restore your account until "+deadlineLabel(result.deadline)));
+    }catch(e){
+      if(e.code==="reauthentication_required"){
+        closeSheet(false);sheet(t("تحقق من هويتك","Verify your identity"),t("سجّل دخولك من جديد ثم افتح حذف الحساب وأكّد الطلب بنفسك. لم يُطلب الحذف بعد.","Sign in again, then open Delete account and confirm yourself. No deletion has been requested."),[primary(t("تسجيل الدخول من جديد","Sign in again"),signOutForDeletion),secondary(t("إلغاء","Cancel"),()=>closeSheet())],{native:true});
+      }else toast(e.status===503||e.code==="service_unavailable"?t("حذف الحساب غير متاح مؤقتًا. لم يتم طلب الحذف.","Account deletion is temporarily unavailable. No deletion was requested."):apiErrorMessage(e));
+    }finally{deletionBusy=false;confirmBtn.disabled=false}
+  },"pill danger");
+  sheet(t("حذف الحساب","Delete account"),t("سيتم تسجيل خروجك فور تأكيد الطلب. لديك 30 يومًا لإلغاء طلب الحذف بعد تسجيل الدخول والتحقق من هويتك. بعد انتهاء المهلة لن تتمكن من استعادة حسابك عبر ري باي. لا يُلغي هذا اشتراكاتك لدى مزوديها، وقد نحتفظ ببعض البيانات عندما يقتضي النظام ذلك.","You will be signed out when you confirm. You have 30 days to cancel the deletion request after signing in and verifying your identity. After that period, you cannot restore the account through RePay. This does not cancel subscriptions with their providers. Some data may be retained where legally required."),[confirmBtn,secondary(t("إلغاء","Cancel"),()=>closeSheet())],{native:true});
+}
+function deletionScreen(){
+  if(!validDeadline(deletionPending)){clearAccountState();go("login",true);return}
+  const deadline=deletionPending;
+  const restore=primary(t("استعادة الحساب وإلغاء الحذف","Restore account and cancel deletion"),async()=>{
+    if(deletionBusy||deletionPending!==deadline)return;deletionBusy=true;restore.disabled=true;keep.disabled=true;
+    try{
+      const result=await RePay.api("/api/auth/deletion/restore",{method:"POST",data:{confirmed:true}});
+      if(result?.status!=="verified")throw reasonError(result);
+      deletionPending=null;
+      profile=await RePay.api("/api/profile");go("profile",true);toast(t("تم إلغاء طلب حذف الحساب","Account deletion request cancelled"));
+    }catch(e){
+      if(e.code==="deletion_expired"||e.code==="session_expired"||!deletionPending){clearAccountState();go("login",true)}
+      toast(apiErrorMessage(e));
+    }finally{deletionBusy=false;restore.disabled=false;keep.disabled=false}
+  });
+  const keep=secondary(t("الإبقاء على طلب الحذف وتسجيل الخروج","Keep deletion request and sign out"),signOutForDeletion);
+  root.append(authHeading(t("حذف الحساب قيد الانتظار","Account deletion is pending"),t("طلب حذف حسابك ما زال قائمًا حتى "+deadlineLabel(deadline)+". لن تُلغيه عملية التحقق وحدها. اختر استعادة الحساب إذا أردت إلغاء الطلب.","Your deletion request is pending until "+deadlineLabel(deadline)+". Verification alone does not cancel it. Choose Restore account to cancel the request.")),restore,keep);
+}
 function completeRegistration(){
   root.classList.remove("fig-shell");root.classList.add("registration-form");authForm(true,true);
 }
-function render(){if(resendTimer){clearInterval(resendTimer);resendTimer=null}applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,login,register,otp};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,false,approvalDecision)}
+function render(){if(resendTimer){clearInterval(resendTimer);resendTimer=null}applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(deletionPending&&page()!=="deletion"){go("deletion",true);return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,agents:agentsScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,login,register,otp,deletion:deletionScreen};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,false,approvalDecision)}
 matchMedia("(min-width:600px)").addEventListener("change",()=>{closeSheet(false);render()});window.addEventListener("popstate",()=>{closeSheet(false);render()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modal)closeSheet();if(e.key==="Tab"&&modal){const nodes=[...modal.querySelectorAll("button:not(:disabled),input:not(:disabled),[role=button]:not([aria-disabled=true])")];if(nodes.length&&e.shiftKey&&document.activeElement===nodes[0]){e.preventDefault();nodes.at(-1).focus()}else if(nodes.length&&!e.shiftKey&&document.activeElement===nodes.at(-1)){e.preventDefault();nodes[0].focus()}}});
-window.addEventListener("repay-session-expired",()=>{profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;phoneLink=null;emailChange=null;maskedOtpPhone=null;maskedOtpEmail=null;transferReview=null;transferError=false;approvalDecision=null;go("login",true);toast(t("انتهت جلستك، سجل الدخول من جديد","Session expired, sign in again"));});
+window.addEventListener("repay-session-expired",()=>{deletionPending=null;subscriptionController.reset();profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;phoneLink=null;emailChange=null;maskedOtpPhone=null;maskedOtpEmail=null;transferReview=null;transferError=false;approvalDecision=null;go("login",true);toast(t("انتهت جلستك، سجل الدخول من جديد","Session expired, sign in again"));});
 render();
 (async()=>{try{const r=await RePay.api("/api/session");apiReady=typeof r.csrfToken==="string"&&r.csrfToken.length>0;if(apiReady){try{const p=await RePay.api("/api/profile");if(typeof p.fullName==="string")profile=p}catch{}}}catch{}finally{loading=false;if(page()==="otp"&&!challenge){go("login",true);return}render()}})()
 })();

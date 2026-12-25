@@ -40,10 +40,10 @@
 
 
 /* RePay account and card screens: shared text hierarchy and in-flow responsive layout. */
-.wallet[data-screen="profile"],.wallet[data-screen="cards"],.wallet[data-screen="card-detail"],.wallet[data-screen="add-card"]{
+.wallet[data-screen="profile"],.wallet[data-screen="agents"],.wallet[data-screen="cards"],.wallet[data-screen="card-detail"],.wallet[data-screen="add-card"]{
   max-width:460px;min-height:100dvh;gap:16px;padding:24px 20px max(24px,env(safe-area-inset-bottom));font-family:Tajarib,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif
 }
-.wallet[data-screen="profile"] h1,.wallet[data-screen="cards"] h1,.wallet[data-screen="card-detail"] h1,.wallet[data-screen="add-card"] h1{font-weight:500;font-size:23px;line-height:1.35}
+.wallet[data-screen="profile"] h1,.wallet[data-screen="agents"] h1,.wallet[data-screen="cards"] h1,.wallet[data-screen="card-detail"] h1,.wallet[data-screen="add-card"] h1{font-weight:500;font-size:23px;line-height:1.35}
 .wallet[data-screen="profile"] .group,.wallet[data-screen="cards"] .group,.wallet[data-screen="card-detail"] .group{border-radius:20px;gap:0;background:#f5f5f7}
 .profile-header{display:flex;flex-direction:column;gap:14px;align-items:center;text-align:center;padding:0 0 4px}
 .profile-header .identity{position:relative;padding:0;margin:0;width:88px;height:88px;flex:none;border-radius:50%;background:#f5f5f7}
@@ -102,7 +102,7 @@
 .switch-knob{width:22px;height:22px;border-radius:50%;background:white;box-shadow:0 1px 2px #0002;display:block}
 .card-remove{color:#ff3b30;font-size:16px;font-weight:400}
 @media(min-width:600px){
-  .wallet[data-screen="profile"],.wallet[data-screen="cards"],.wallet[data-screen="card-detail"],.wallet[data-screen="add-card"]{padding-top:36px;padding-inline:20px}
+  .wallet[data-screen="profile"],.wallet[data-screen="agents"],.wallet[data-screen="cards"],.wallet[data-screen="card-detail"],.wallet[data-screen="add-card"]{padding-top:36px;padding-inline:20px}
   .avatar-overlay{align-items:center}
 }
 @media(max-width:360px){.settings-row{padding-inline:11px;gap:7px}.settings-label{gap:8px}.settings-row .settings-label strong{font-size:15px}.settings-row .value{font-size:14px}.avatar-sheet .avatar-grid{gap:7px}}
@@ -197,7 +197,6 @@
    field beside it; tapping opens the full country list. */
 .auth-country-picker{position:relative;flex:none;display:flex}
 .auth-country-select{display:flex;align-items:center;justify-content:center;gap:6px;height:100%;min-height:54px;width:104px;padding:10px 8px;background:var(--auth-surface,#f3f3f5);border:1px solid transparent;border-radius:16px;font-size:16px;font-weight:500;color:var(--auth-ink,#1d1d1f);white-space:nowrap;direction:ltr}
-.auth-country-chevron{font-size:13px;line-height:1;color:#68686b}
 .auth-country-list{position:fixed;left:16px;z-index:60;width:min(320px,calc(100vw - 32px));max-height:min(340px,55dvh);overflow:auto;background:#fff;border:1px solid #e4e4e8;border-radius:16px;box-shadow:0 16px 40px #0003;padding:6px}
 .auth-country-list[hidden]{display:none}
 .auth-country-option{display:flex;align-items:center;gap:10px;width:100%;padding:11px 10px;border-radius:11px;font-size:15px;text-align:start;color:var(--auth-ink,#1d1d1f)}
@@ -228,6 +227,7 @@
    sudden zoom on tap/focus; touch-action manipulation removes double-tap
    zoom delay on controls. No maximum-scale, so pinch zoom stays available. */
 html{-webkit-text-size-adjust:100%}
+html,body{touch-action:manipulation}
 input,select,textarea{font-size:16px}
 button,input,select,textarea,a,label{touch-action:manipulation}
 /* Language sheet selected indicator: blue circle, white check. */
@@ -251,3 +251,59 @@ button,input,select,textarea,a,label{touch-action:manipulation}
 /* Public beta fixture choice (no editable financial fields). */
 .test-card-picker .fixture-choice{border:1px solid #e4e4e8;border-radius:16px;background:#f5f5f7;text-align:start}
 .test-card-picker .fixture-choice[aria-pressed="true"]{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+
+/* Planned AI-agent connections: native square tiles, no live connection. */
+.agent-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.agent-tile{aspect-ratio:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;border-radius:20px;background:var(--surface);padding:10px 4px;text-align:center}
+.agent-tile:hover,.agent-tile:active{background:#eeeef0}
+.agent-logo,.agent-new-icon{width:40px;height:40px;object-fit:contain;flex:none}
+.agent-new-icon{font-size:32px;line-height:40px;font-family:Arial,sans-serif;font-weight:400;color:#1d1d1f}
+.agent-name{font-size:14px;font-weight:500;line-height:1.25;text-align:center;overflow-wrap:anywhere}
+@media(max-width:360px){.agent-grid{gap:8px}.agent-tile{gap:8px;border-radius:16px}.agent-logo,.agent-new-icon{width:32px;height:32px}.agent-name{font-size:13px}}
+
+/* Subscription catalog and editor: RePay sheet, two/three rows of brand tiles. */
+.subscription-sheet{position:relative;overflow-y:auto;max-height:90dvh;gap:16px;padding-top:18px}
+.subscription-sheet>.handle{display:none}
+.subscription-sheet>h2{font-size:18px;font-weight:600;min-height:36px;padding:7px 48px 0}
+.subs-sheet-close{position:absolute;top:14px;left:20px;width:38px;height:38px;background:#f5f5f7;border:1px solid #e4e4e8;font:28px/1 Arial,sans-serif;z-index:1;display:grid;place-items:center}
+.subs-search{font-size:16px;height:48px}
+.subs-popular:empty{display:none}
+.subs-popular h3,.subs-directory-list h3{font-size:16px;margin:0 0 10px;font-weight:600}
+.subs-popular-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px 8px}
+@media(min-width:600px){.subs-popular-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.subs-service-tile{min-width:0;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;font-size:12px;padding:2px}
+.subs-tile-logo,.subs-list-logo,.subs-form-logo,.subs-brand-icon,.subs-generic-icon{display:grid;place-items:center;overflow:hidden;border-radius:14px;background:#f5f5f7;flex:none}
+.subs-tile-logo{width:52px;height:52px;border-radius:14px;margin-bottom:3px}
+.subs-list-logo{width:38px;height:38px;border-radius:10px}
+.subs-form-logo{width:72px;height:72px;border-radius:18px;box-shadow:0 4px 14px #0001}
+.subs-brand-icon img,.subs-generic-icon img{width:100%;height:100%;object-fit:contain}
+.subs-brand-icon img[src$=".svg"]{width:76%;height:76%}
+.subs-generic-mark{font-size:26px;font-family:Arial,sans-serif;color:#7a7a7a}
+.subs-tile-name{font-weight:500;line-height:1.25;overflow-wrap:anywhere}
+.subs-added{font-size:11px;color:#8a8a8f}
+.subs-service-row{width:100%;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 2px;border-bottom:1px solid #f0f0f2}
+.subs-service-row .stack strong{font-size:15px;font-weight:500;overflow-wrap:anywhere}.subs-service-row .stack small{font-size:12px}
+.subs-service-row .row-chevron{margin-inline-start:auto}.subs-custom-btn{min-height:44px;width:100%;color:#008cff;background:#f5f5f7;padding:10px;border-radius:16px;text-align:center;font-weight:500;font-size:14px;overflow-wrap:anywhere}
+.subs-search-status{font-size:13px;padding:8px 2px}
+.subs-form-hero{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
+.subs-form-hero h2{font-size:20px;font-weight:600}.subs-name-input{text-align:center;font-size:16px}
+.subs-amount-entry{direction:ltr;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-width:0}
+.subs-currency-select,.subs-interval-select,.subs-date-input{font:500 16px Tajarib,sans-serif;border:0;background:#f5f5f7;color:#1d1d1f;border-radius:14px;padding:8px}
+.subs-currency-select{flex:none}.subs-amount-input{min-width:0;width:55%;border:0;background:none;font:700 42px Tajarib,sans-serif;color:#1d1d1f;text-align:start}
+.subs-interval-select{font-size:16px;padding:7px 10px}.subs-form-fields{display:flex;flex-direction:column;border-radius:20px;background:#f5f5f7;padding:0 12px}
+.subs-form-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:54px;font-size:15px;font-weight:500}
+.subs-form-row+.subs-form-row{border-top:1px solid #e4e4e8}.subs-date-input{max-width:60%;min-width:0;background:#eaeaec;padding:6px;font-size:16px}
+.subs-trial-toggle{appearance:none;position:relative;background:#c7c7cc;width:46px;height:28px;flex:none;border-radius:999px;cursor:pointer}
+.subs-trial-toggle:checked{background:#008cff}.subs-trial-toggle:before{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;background:#fff;border-radius:50%;box-shadow:0 1px 3px #0002}.subs-trial-toggle:checked:before{left:21px}
+.subs-save{width:100%}.subscription-sheet>.muted{font-size:12px;line-height:1.6;color:#7a7a7a}
+.subs-marker,.subs-stack-icon{position:relative;display:block;background:none;box-shadow:none;transform:none;width:34px;height:34px;flex:none}
+.subs-stack-icon{width:44px;height:44px}.subs-stack-item{width:100%;height:100%;position:absolute;inset:0;overflow:hidden;border-radius:10px;border:1px solid #fff;background:#f5f5f7;box-shadow:0 2px 4px #0002}
+.subs-stack-item img{width:100%;height:100%;object-fit:contain}.subs-stack-item img[src$=".svg"]{width:76%;height:76%;margin:auto;display:block}
+.stacked .subs-stack-item{width:79%;height:79%;inset:auto;inset-inline-end:0;top:0}.stacked .subs-stack-item:nth-child(2){transform:translate(-4px,4px)}.stacked .subs-stack-item:last-child{transform:translate(-8px,8px)}
+[dir=rtl] .stacked .subs-stack-item:nth-child(2){transform:translate(4px,4px)}[dir=rtl] .stacked .subs-stack-item:last-child{transform:translate(8px,8px)}
+.subs-count{position:absolute;top:0;inset-inline-start:0;background:#1d1d1f;color:#fff;font-size:9px;padding:0 3px;min-width:13px;line-height:13px;text-align:center;border-radius:8px;border:1px solid white;font-weight:700}
+.subs-totals{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none}.subs-hero .subs-totals{align-items:center}.subs-hero .subs-totals:has(>.amount:nth-child(2)) .amount{font-size:26px}.subs-currency-code{font-size:.48em;font-weight:500}
+.subs-row{width:100%;text-align:start}.subs-row .stack{min-width:0}.subs-row .amount{margin:0}.subs-row .row-chevron.expanded{transform:rotate(135deg)}.subs-expanded{display:flex;flex-direction:column;margin-top:-10px;background:#f5f5f7;border-radius:16px;padding:4px 10px}
+.subs-expanded-row{display:flex;align-items:center;gap:8px;padding:8px 0;width:100%;text-align:start}.subs-expanded-row strong{font-size:14px;font-weight:500;flex:1;min-width:0;overflow-wrap:anywhere}.subs-expanded-row+.subs-expanded-row{border-top:1px solid #e4e4e8}
+.subs-other strong{flex:1;min-width:0;overflow-wrap:anywhere}.subs-row .subs-totals{margin-inline-start:auto}
+.add-card-note{display:flex;align-items:flex-start;gap:8px}.add-card-note>.settings-icon{width:18px;height:18px;flex:0 0 18px;margin-top:2px;color:inherit}.add-card-note>.settings-icon svg{width:18px;height:18px}
