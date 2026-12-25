@@ -7,6 +7,13 @@ const output = resolve(demo ? 'dist-demo' : 'dist');
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
 await cp('public', output, { recursive: true });
+// Legal PDFs are stored base64-encoded in the repo (text-only publishing
+// path); decode them into real PDFs for the deployed site.
+for (const name of ['privacy', 'terms']) {
+  const encoded = await readFile(`public/legal/${name}.pdf.b64`, 'utf8');
+  await writeFile(`${output}/legal/${name}.pdf`, Buffer.from(encoded.replace(/\s/g, ''), 'base64'));
+  await rm(`${output}/legal/${name}.pdf.b64`, { force: true });
+}
 if (demo) {
   const controllerPath = `${output}/js/pages/wallet-v2.js`;
   const controller = await readFile(controllerPath, 'utf8');
