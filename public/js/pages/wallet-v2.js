@@ -17,6 +17,15 @@ const legalVersion = "1.0";
 const legalFiles={privacy:"/legal/privacy.pdf",terms:"/legal/terms.pdf"};
 let signupData=null,signupPrefill=null,authOrigin="login",authBusy=false,phoneLink=null;
 let cardBackend="legacy", cardSaving=false;
+// One-minute resend countdown, matching the server cooldown. The
+// deadline (and minimal OTP context) persist in sessionStorage so a
+// page reload keeps counting instead of allowing an instant resend.
+const RESEND_COOLDOWN_MS=60000;
+let resendDeadline=0,resendTimer=null;
+function persistOtp(){try{sessionStorage.setItem("repay-otp-challenge",challenge||"");sessionStorage.setItem("repay-otp-deadline",String(resendDeadline));sessionStorage.setItem("repay-otp-context",JSON.stringify({maskedOtpPhone,maskedOtpEmail,authOrigin,phoneLink,emailChange}))}catch{}}
+function clearPersistedOtp(){resendDeadline=0;try{for(const k of ["repay-otp-challenge","repay-otp-deadline","repay-otp-context"])sessionStorage.removeItem(k)}catch{}}
+function setChallenge(id,force=false){const next=RePay.safeId(id);if(force||next!==challenge||!resendDeadline)resendDeadline=Date.now()+RESEND_COOLDOWN_MS;challenge=next;persistOtp()}
+try{const savedChallenge=RePay.safeId(sessionStorage.getItem("repay-otp-challenge"));if(savedChallenge){challenge=savedChallenge;resendDeadline=Number(sessionStorage.getItem("repay-otp-deadline"))||0;const ctx=JSON.parse(sessionStorage.getItem("repay-otp-context")||"null");if(ctx){maskedOtpPhone=ctx.maskedOtpPhone||null;maskedOtpEmail=ctx.maskedOtpEmail||null;authOrigin=ctx.authOrigin||authOrigin;phoneLink=ctx.phoneLink||null;emailChange=ctx.emailChange||null}}}catch{}
 const t=(ar,en)=>lang==="ar"?ar:en;
 const routes=["profile","cards","transactions","subscriptions","add-card","approval","login","register","otp"];
 const page=()=>{const p=location.pathname.replace(/^\/|\/$/g,"").replace(/\.html$/,"");if(p==="cards/add")return "add-card";if(p==="cards"&&history.state?.cardDetailId)return "card-detail";if(p==="summary")return "approval";if(/^approval\/[a-f0-9]{32}$/.test(p))return "approval";if(/^transactions\/[a-f0-9]{32}$/.test(p))return "transactions";return routes.includes(p)?p:"profile"};
@@ -60,7 +69,7 @@ function apiErrorMessage(e){
 }
 function applyLanguage(){document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr"}
 function persistLanguage(){try{localStorage.setItem("repay-wallet-language",lang)}catch{}}
-function go(p,replace=false){closeSheet(false);if(p==="profile"){emailChange=null;phoneLink=null;challenge=null;maskedOtpEmail=null;maskedOtpPhone=null}if(p==="login"||p==="register"){challenge=null;maskedOtpPhone=null;maskedOtpEmail=null;emailChange=null;phoneLink=null;if(!(p==="register"&&profile?.registrationRequired))signupData=null;authOrigin=p;}const path=p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/";const query=pendingTransfer&&["login","register","otp","approval"].includes(p)?"?id="+pendingTransfer:"";history[replace?"replaceState":"pushState"]({}, "",path+query);render();window.scrollTo(0,0)}
+function go(p,replace=false){closeSheet(false);if(p!=="otp")clearPersistedOtp();if(p==="profile"){emailChange=null;phoneLink=null;challenge=null;maskedOtpEmail=null;maskedOtpPhone=null}if(p==="login"||p==="register"){challenge=null;maskedOtpPhone=null;maskedOtpEmail=null;emailChange=null;phoneLink=null;if(!(p==="register"&&profile?.registrationRequired))signupData=null;authOrigin=p;}const path=p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/";const query=pendingTransfer&&["login","register","otp","approval"].includes(p)?"?id="+pendingTransfer:"";history[replace?"replaceState":"pushState"]({}, "",path+query);render();window.scrollTo(0,0)}
 function group(...rows){return append(el("section","group"),...rows)}
 function row(label,value,action){const content=action?btn("",action,"row"):el("div","row");const val=el("div","value");if(value)append(val,el("span","",value));return append(content,el("strong","",label),val)}
 function avatar(id="",small=false){return /^remoji-(0[1-9]|10)$/.test(id)?image("/assets/avatars/"+id+".png","avatar",t("الصورة الشخصية","Avatar")):el("span","avatar avatar-default")}
@@ -115,7 +124,7 @@ function editEmail(){
       const result=await RePay.api("/api/profile/email/request",{method:"POST",data:{email,language:lang}});
       if(result.status==="already_registered"){toast(t("البريد مستخدم في حساب آخر","Email is used by another account"));return}
       if(result.status!=="sent")throw Error();
-      challenge=RePay.safeId(result.challengeId);emailChange={email};maskedOtpEmail=maskedEmail(email);maskedOtpPhone=null;authOrigin="profile";
+      setChallenge(result.challengeId);emailChange={email};maskedOtpEmail=maskedEmail(email);maskedOtpPhone=null;authOrigin="profile";
       closeSheet();go("otp");
     }catch(e){toast(apiErrorMessage(e));if(e.code==="session_expired"){closeSheet();profile=null;go("login",true)}}
     finally{send.disabled=false}
@@ -147,12 +156,24 @@ function profileScreen(){
   if(!profile){if(loading){root.append(note(t("جارٍ التحقق من الجلسة…","Checking session…")));return}go("login",true);return}
   const fullName=profile?.fullName||"—";
   const email=profile?.email||t("إضافة بريد إلكتروني","Add email");
-  const phone=profile?.phone?String(profile.phone).replace(/^\+?966\s*/, "0"):t("غير مربوط","Not linked");
+  const pendingPhone=profile?.pendingPhone||null;
+  const phoneVerified=profile?.phoneVerified===true;
+  const phoneDisplay=pendingPhone?(pendingPhone.startsWith("+966")?"0"+pendingPhone.slice(4):pendingPhone):profile?.phone?String(profile.phone).replace(/^\+?966\s*/, "0"):t("غير مربوط","Not linked");
+  const phoneRow=settingsRow(t("رقم الجوال","Phone"),"\u2066"+phoneDisplay+"\u2069",null,"phone");
+  phoneRow.classList.add("phone-row");
+  const phoneValue=phoneRow.querySelector(".value");
+  const phoneDescription=el("small","phone-description",pendingPhone?(pendingPhone.startsWith("+966")?t("بانتظار التفعيل","Awaiting activation"):t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet")):phoneVerified?t("مفعّل","Active"):"");
+  if(phoneDescription.textContent)phoneValue.append(phoneDescription);
+  if(pendingPhone&&pendingPhone.startsWith("+966")){
+    const activate=btn(t("تفعيل","Activate"),()=>startPhoneLink(pendingPhone),"phone-activate");
+    activate.setAttribute("aria-label",t("تفعيل رقم الجوال","Activate mobile number"));
+    phoneValue.append(activate);
+  }
   const pic=btn("",chooseAvatar,"identity");pic.setAttribute("aria-label",t("تغيير الصورة الشخصية","Change profile avatar"));pic.append(avatar(profile?.avatar?.id),el("span","avatar-edit","⋯"));
   const heading=append(el("header","profile-header"),pic);heading.setAttribute("aria-label",t("الملف الشخصي","Profile"));
   root.append(heading);
   root.append(
-    group(settingsRow(t("الاسم","Name"),fullName,editName,"person"),settingsRow(t("البريد الإلكتروني","Email"),"\u2066"+email+"\u2069",editEmail,"mail"),settingsRow(t("رقم الجوال","Phone"),"\u2066"+phone+"\u2069",null,"phone")),
+    group(settingsRow(t("الاسم","Name"),fullName,editName,"person"),settingsRow(t("البريد الإلكتروني","Email"),"\u2066"+email+"\u2069",editEmail,"mail"),phoneRow),
     group(settingsRow(t("البطاقات","Cards"),"",()=>go("cards"),"card"),settingsRow(t("العمليات","Transactions"),"",()=>go("transactions"),"list"),settingsRow(t("الاشتراكات","Subscriptions"),"",()=>go("subscriptions"),"subscription")),
     group(settingsRow(t("اللغة","Language"),t("العربية","English"),showLanguage,"globe"),settingsRow(t("سياسة الخصوصية","Privacy policy"),"",()=>legal("privacy"),"lock"),settingsRow(t("الشروط والأحكام","Terms & conditions"),"",()=>legal("terms"),"document")),
     spacer());
@@ -498,7 +519,7 @@ function authForm(signup=false,verified=false){
         go("register");return}
       if(result.status==="already_registered"){rememberLogin(result.field==="phone"&&local?local:contactEmail);go("login");return}
       else if(result.status!=="sent")throw Error("Unconfirmed challenge");
-      challenge=RePay.safeId(result.challengeId);
+      setChallenge(result.challengeId);
       if(signup||id.email)maskedOtpEmail=maskedEmail(signup?contactEmail:id.email);
       if(local&&!signup)maskedOtpPhone=maskedPhone(local);
       if(!signup)rememberLogin(id.email||local);if(signup&&countrySelect)try{localStorage.setItem("repay-country",countrySelect.value)}catch{}
@@ -539,7 +560,7 @@ function register(){authForm(true)}
 async function finishRegistration(){
   if(!signupData?.acceptedTerms||signupData.legalVersion!==legalVersion||!legalVersion)throw Error("Consent required");
   const pendingPhone=signupData.pendingPhone||null;
-  const result=await RePay.api("/api/auth/register",{method:"POST",data:{fullName:signupData.fullName,email:signupData.email,acceptedTerms:true,legalVersion}});
+  const result=await RePay.api("/api/auth/register",{method:"POST",data:{fullName:signupData.fullName,email:signupData.email,acceptedTerms:true,legalVersion,...(pendingPhone?{phone:pendingPhone}:{})}});
   if(result.registrationRequired)throw Error("Registration incomplete");
   profile=result;signupData=null;savedCards=null;cardLoadError=false;
   const destination=pendingTransfer?"approval":"profile";
@@ -551,11 +572,15 @@ async function finishRegistration(){
   }
   // Saudi number given at signup: link it now by SMS code. The account
   // already works email-only, so any failure here just defers linking.
+  await startPhoneLink(pendingPhone,destination);
+}
+async function startPhoneLink(phone,destination="profile"){
   try{
-    const link=await RePay.api("/api/profile/phone/request",{method:"POST",data:{phone:pendingPhone}});
+    const link=await RePay.api("/api/profile/phone/request",{method:"POST",data:{phone}});
+    if(link.status==="already_linked"){profile=await RePay.api("/api/profile");go(destination,true);return}
     if(link.status!=="sent")throw reasonError(link);
-    challenge=RePay.safeId(link.challengeId);
-    phoneLink={phone:pendingPhone};emailChange=null;maskedOtpEmail=null;maskedOtpPhone=maskedPhone(pendingPhone);authOrigin="phone-link";
+    setChallenge(link.challengeId);
+    phoneLink={phone};emailChange=null;maskedOtpEmail=null;maskedOtpPhone=maskedPhone(phone);authOrigin="phone-link";
     go("otp");
   }catch(e){
     phoneLink=null;challenge=null;maskedOtpPhone=null;
@@ -568,25 +593,34 @@ function deferPhoneLink(){
   toast(t("يمكنك ربط جوالك لاحقًا","You can link your mobile later"));
 }
 function otp(){
+  persistOtp();
   root.append(nav(authOrigin,null,false,phoneLink?deferPhoneLink:()=>go(authOrigin)),authHeading(t("رمز التحقق","Verification code"),otpDescription()));
   const f=field(t("رمز التحقق","Verification code"),"000000","text");f.i.classList.add("otp");numericField(f,6);f.i.autocomplete="one-time-code";f.i.readOnly=!challenge;f.i.value="";root.append(f.l);
   const resend=btn(t("إعادة إرسال الرمز","Resend code"),async()=>{
-    if(!challenge||authBusy)return;const done=beginAuthBusy();if(!done)return;resend.disabled=true;
+    if(!challenge||authBusy||Date.now()<resendDeadline)return;const done=beginAuthBusy();if(!done)return;resend.disabled=true;
     try{
       const r=phoneLink?await RePay.api("/api/profile/phone/request",{method:"POST",data:{phone:phoneLink.phone}})
         :emailChange?await RePay.api("/api/profile/email/request",{method:"POST",data:{email:emailChange.email,language:lang}})
         :await RePay.api("/api/auth/otp/resend",{method:"POST",data:{challengeId:challenge,language:lang}});
       if(r.status==="already_registered"&&!phoneLink){toast(t("البريد مستخدم في حساب آخر","Email is used by another account"));return}
       if(r.status!=="sent")throw reasonError(r);
-      challenge=RePay.safeId(r.challengeId);
+      setChallenge(r.challengeId,true);
       toast(maskedOtpEmail?t(`تم إرسال رمز جديد إلى ${maskedOtpEmail}`,`A new code was sent to ${maskedOtpEmail}`):t("تم إرسال رمز جديد إلى جوالك","A new code was sent to your mobile"));
     }catch(e){
+      if(e.code==="cooldown"&&e.retryAfterSeconds){resendDeadline=Date.now()+e.retryAfterSeconds*1000;persistOtp()}
       toast(apiErrorMessage(e));
       if(e.code==="session_expired"){profile=null;phoneLink=null;emailChange=null;go("login",true)}
       else if(phoneLink&&(e.code==="already_registered"||e.code==="phone_verification_unavailable")){phoneLink=null;challenge=null;maskedOtpPhone=null;go(pendingTransfer?"approval":"profile",true)}
       else if(!phoneLink&&(e.code==="expired"||e.code==="invalid_challenge")){challenge=null;go(authOrigin==="profile"?"profile":authOrigin,true)}
-    }finally{resend.disabled=false;done()}
+    }finally{done();updateResend()}
   },"link-button");root.append(resend);
+  const updateResend=()=>{
+    const remain=Math.max(0,Math.ceil((resendDeadline-Date.now())/1000));
+    if(remain>0){resend.disabled=true;const clock=Math.floor(remain/60)+":"+String(remain%60).padStart(2,"0");resend.textContent=t("إعادة الإرسال بعد "+clock,"Resend in "+clock)}
+    else{resend.disabled=!challenge||authBusy;resend.textContent=t("إعادة إرسال الرمز","Resend code");if(resendTimer){clearInterval(resendTimer);resendTimer=null}}
+  };
+  updateResend();
+  if(resendDeadline>Date.now()){if(resendTimer)clearInterval(resendTimer);resendTimer=setInterval(()=>{if(resend.isConnected===false){clearInterval(resendTimer);resendTimer=null;return}updateResend()},250);resendTimer?.unref?.()}
   const verify=primary(t("تحقق","Verify"),async()=>{
     const code=RePay.digits(f.i.value);
     if(!challenge){toast(t("طلب التحقق لم يعد صالحًا، اطلب رمزًا جديدًا","Verification request expired, request a new code"));return}if(!/^\d{6}$/.test(code)){toast(t("الرمز يجب أن يكون ٦ أرقام","Code must be 6 digits"));return}
@@ -624,7 +658,7 @@ function otp(){
 function completeRegistration(){
   root.classList.remove("fig-shell");root.classList.add("registration-form");authForm(true,true);
 }
-function render(){applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,login,register,otp};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,false,approvalDecision)}
+function render(){if(resendTimer){clearInterval(resendTimer);resendTimer=null}applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,login,register,otp};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,false,approvalDecision)}
 matchMedia("(min-width:600px)").addEventListener("change",()=>{closeSheet(false);render()});window.addEventListener("popstate",()=>{closeSheet(false);render()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modal)closeSheet();if(e.key==="Tab"&&modal){const nodes=[...modal.querySelectorAll("button:not(:disabled),input:not(:disabled),[role=button]:not([aria-disabled=true])")];if(nodes.length&&e.shiftKey&&document.activeElement===nodes[0]){e.preventDefault();nodes.at(-1).focus()}else if(nodes.length&&!e.shiftKey&&document.activeElement===nodes.at(-1)){e.preventDefault();nodes[0].focus()}}});
 window.addEventListener("repay-session-expired",()=>{profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;phoneLink=null;emailChange=null;maskedOtpPhone=null;maskedOtpEmail=null;transferReview=null;transferError=false;approvalDecision=null;go("login",true);toast(t("انتهت جلستك، سجل الدخول من جديد","Session expired, sign in again"));});
 render();

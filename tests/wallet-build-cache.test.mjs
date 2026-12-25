@@ -10,7 +10,7 @@ test('published wallet uses fresh stable paths and version hashes and exact new 
   const root = await mkdtemp(join(tmpdir(), 'repay-cache-build-'));
   try {
     const publicDir = join(root, 'public');
-    for (const dir of ['js/pages', 'css', 'assets/avatars']) await mkdir(join(publicDir, dir), { recursive: true });
+    for (const dir of ['js/pages', 'css', 'assets/avatars', 'legal']) await mkdir(join(publicDir, dir), { recursive: true });
     const html = '<link rel="stylesheet" href="css/wallet-v2.css"><script defer src="js/pages/wallet-v2.js"></script>';
     const script = '// current wallet';
     const css = 'body{color:#1d1d1f}';
@@ -22,6 +22,7 @@ test('published wallet uses fresh stable paths and version hashes and exact new 
       await cp(resolve('public/assets/avatars', id + '.png'), join(publicDir, 'assets/avatars', id + '.png'));
       await writeFile(join(publicDir, 'assets/avatars', id + '-still.svg'), '<svg><!-- outdated artwork --></svg>');
     }
+    for (const name of ['privacy','terms']) await writeFile(join(publicDir,'legal',name+'.pdf.b64'), Buffer.from('%PDF-test').toString('base64'));
     execFileSync(process.execPath, [resolve('scripts/build.mjs')], { cwd: root });
     const dist = join(root, 'dist');
     const hash = v => createHash('sha256').update(v).digest('hex').slice(0,12);

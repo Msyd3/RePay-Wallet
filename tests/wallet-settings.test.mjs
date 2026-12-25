@@ -39,15 +39,15 @@ function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefin
   const listeners={},timers=[],stack=[{state:{},url:location.href}];let i=0;
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
-  const storage=new Map();
-  const context={document,location,history,URLSearchParams,navigator:{language:deviceLanguage||(locale==='ar'?'ar-SA':'en-US'),languages:[deviceLanguage||(locale==='ar'?'ar-SA':'en-US')]},localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?(storedLanguage===undefined?locale:storedLanguage):null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},console};
+  const storage=new Map(),session=new Map(),intervals=[];let clockOffset=0;const realNow=Date.now;const FakeDate=class extends Date{static now(){return realNow()+clockOffset}};
+  const context={document,location,history,URLSearchParams,navigator:{language:deviceLanguage||(locale==='ar'?'ar-SA':'en-US'),languages:[deviceLanguage||(locale==='ar'?'ar-SA':'en-US')]},localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?(storedLanguage===undefined?locale:storedLanguage):null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length},clearInterval(){},sessionStorage:{getItem:k=>session.has(k)?session.get(k):null,setItem:(k,v)=>session.set(k,String(v)),removeItem:k=>session.delete(k)},Date:FakeDate,console};
   vm.createContext(context);
   // Load the real core first so notifications use the shared RePay.toast;
   // only the API surface is mocked.
   vm.runInContext(coreSource,context);
   context.RePay={...context.window.RePay,api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}};
   const runnable=legalVersion===undefined?source:source.replace(/const legalVersion = [^;]+;/,"const legalVersion = "+JSON.stringify(legalVersion)+";");vm.runInContext(runnable,context);
-  return {root,overlay,history,document,location,storage,timers};
+  return {root,overlay,history,document,location,storage,session,timers,intervals,advance:ms=>{clockOffset+=ms},now:()=>realNow()+clockOffset};
 }
 for(const lang of ['ar','en']){
   test(lang+' profile avatar preview and save',async()=>{
@@ -246,13 +246,16 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0].includes("/otp/request"))[1])),{email:"person@example.com",phone:"+966512345678",signup:true,language:lang});
   const code=root.querySelector("input");code.value="١٢٣٤٥٦٧";code.handlers.input[0]();assert.equal(code.value,"123456");
   root.querySelector(".primary").click();await settled();await settled();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==="/api/auth/register")[1])),{fullName:"سالم أحمد",email:"person@example.com",acceptedTerms:true,legalVersion:"test-document-version"});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==="/api/auth/register")[1])),{fullName:"سالم أحمد",email:"person@example.com",acceptedTerms:true,legalVersion:"test-document-version",phone:"+966512345678"});
   // Registration done: the Saudi mobile is linked next by SMS code.
   assert.equal(location.pathname,"/otp/");
   assert.deepEqual(calls.filter(x=>x[0]==="/api/profile/phone/request").map(x=>JSON.parse(JSON.stringify(x[1]))),[{phone:"+966512345678"}]);
   assert.match(root.querySelector(".auth-heading .muted").textContent,/05••••••78/);
-  root.querySelector(".link-button").click();await settled();
-  assert.equal(calls.filter(x=>x[0]==="/api/profile/phone/request").length,2,"resend re-requests the phone code");
+  const resendBtn=root.querySelector(".link-button");
+  assert.equal(resendBtn.disabled,true,"resend disabled during one-minute countdown");
+  assert.match(resendBtn.textContent,lang==="ar"?/إعادة الإرسال بعد 1:00|إعادة الإرسال بعد 0:59/:/Resend in 1:00|Resend in 0:59/);
+  resendBtn.click();await settled();
+  assert.equal(calls.filter(x=>x[0]==="/api/profile/phone/request").length,1,"countdown blocks an instant resend");
   const linkCode=root.querySelector("input");linkCode.value="654321";linkCode.handlers.input?.forEach(f=>f());
   root.querySelector(".primary").click();await settled();await settled();
   assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==="/api/profile/phone/verify")[1])),{challengeId:"phone-link",code:"654321"});
@@ -514,13 +517,13 @@ function signupApi(calls,overrides={}){
     if(path==='/api/auth/otp/verify'){verified=true;return {status:'verified'}}
     if(path==='/api/auth/register'){
       if(overrides.register)return overrides.register(()=>{registered=true});
-      registered=true;return {fullName:'Sami Ahmed',email:'person@example.com',phone:null,registrationRequired:false};
+      registered=true;return {fullName:'Sami Ahmed',email:'person@example.com',phone:null,phoneVerified:false,pendingPhone:options.data.phone||null,avatar:{id:'remoji-07'},registrationRequired:false};
     }
     if(path==='/api/profile/phone/request'){
       if(overrides.phoneRequest)return overrides.phoneRequest();
       return {status:'sent',challengeId:'phone-link'};
     }
-    if(path==='/api/profile/phone/verify')return {status:'verified',profile:{fullName:'Sami Ahmed',email:'person@example.com',phone:'+966512345678',registrationRequired:false}};
+    if(path==='/api/profile/phone/verify')return {status:'verified',profile:{fullName:'Sami Ahmed',email:'person@example.com',phone:'0512 XXXX 5678',phoneVerified:true,pendingPhone:null,avatar:{id:'remoji-07'},registrationRequired:false}};
     throw Error('unexpected '+path);
   };
 }
@@ -564,7 +567,9 @@ test('non-Saudi phone at signup defers linking with a toast, account stays email
   assert.equal(calls.some(c=>c[0]==='/api/profile/phone/request'),false,'no SMS attempt for non-Saudi');
   assert.equal(location.pathname,'/');
   assert.equal(document.querySelector('.toast').textContent,'ربط الجوال غير متاح لهذا الرقم حاليًا');
-  assert.ok(root.textContent.includes('غير مربوط'));
+  assert.ok(root.textContent.includes('+971501234567'),'pending non-Saudi number is saved and shown');
+  assert.equal(root.querySelector('.phone-activate'),null,'no activation for non-Saudi');
+  assert.ok(root.querySelector('.phone-description').textContent.includes('غير متاح'));
 });
 test('verified email is locked in completeRegistration and pending phone survives a retry',async()=>{
   const calls=[];let attempts=0;
@@ -611,7 +616,8 @@ test('phone link request failure toasts the reason and the account still works e
     await submitAndVerify(root);
     assert.equal(location.pathname,'/');
     assert.ok(root.querySelector('.profile-header'));
-    assert.ok(root.textContent.includes('Not linked'));
+    assert.ok(root.textContent.includes('0512345678'),'pending Saudi number shown in its field');
+    assert.ok(root.querySelector('.phone-activate'),'activation pill shown');
     assert.equal(document.querySelector('.toast').textContent,expected);
   }
 });
@@ -625,7 +631,8 @@ test('backing out of phone linking defers it and keeps the email-only account',a
   root.querySelector('.back').click();await settled();
   assert.equal(location.pathname,'/');
   assert.equal(document.querySelector('.toast').textContent,'You can link your mobile later');
-  assert.ok(root.textContent.includes('Not linked'));
+  assert.ok(root.textContent.includes('0512345678'),'pending number kept after deferring');
+  assert.ok(root.querySelector('.phone-activate'));
   assert.equal(calls.some(c=>c[0]==='/api/profile/phone/verify'),false);
 });
 test('stale duplicate-check response is ignored in favour of the latest input',async()=>{
@@ -693,4 +700,70 @@ test('one shared toast is the only notification mechanism site-wide',async()=>{
   }
   const figma=await readFile('public/js/pages/wallet-figma.js','utf8');
   assert.doesNotMatch(figma,/notice|toast/);
+});
+
+test('pending Saudi phone shows activation pill and tapping it opens OTP page',async()=>{
+  for(const [lang,activate,awaiting] of [['ar','تفعيل','بانتظار التفعيل'],['en','Activate','Awaiting activation']]){
+    const calls=[];
+    const api=async(path,options)=>{calls.push([path,options?.data]);
+      if(path==='/api/session')return {csrfToken:'test'};
+      if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',phone:'0512 XXXX 5678',phoneVerified:false,pendingPhone:'+966512345678',avatar:{id:'remoji-03'},registrationRequired:false};
+      if(path==='/api/profile/phone/request')return {status:'sent',challengeId:'phone-link'};
+      throw Error('unexpected '+path)};
+    const {root,location}=runtime(lang,'/',{preview:false,api});
+    await settled();await settled();
+    assert.ok(root.textContent.includes('0512345678'),lang+' pending number in field');
+    assert.equal(root.querySelector('.phone-description').textContent,awaiting);
+    const button=root.querySelector('.phone-activate');
+    assert.ok(button,lang+' activation pill');assert.equal(button.textContent,activate);
+    assert.ok(root.querySelector('.profile-header img')||root.querySelector('.avatar'),'saved memoji shown');
+    button.click();await settled();await settled();
+    assert.equal(location.pathname,'/otp/',lang+' activation opens verification page');
+    assert.deepEqual(calls.filter(c=>c[0]==='/api/profile/phone/request').map(c=>c[1].phone),['+966512345678']);
+  }
+});
+test('verified phone shows normally with no activation pill',async()=>{
+  const api=async(path)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',phone:'0512 XXXX 5678',phoneVerified:true,pendingPhone:null,avatar:{id:'remoji-03'},registrationRequired:false};
+    throw Error('unexpected '+path)};
+  const {root}=runtime('en','/',{preview:false,api});
+  await settled();await settled();
+  assert.ok(root.textContent.includes('0512 XXXX 5678'));
+  assert.equal(root.querySelector('.phone-activate'),null);
+});
+test('phone row description is smaller than the row value',async()=>{
+  const css=await readFile('public/css/wallet-v2.css','utf8');
+  assert.match(css,/\.phone-row \.value\{[^}]*font-size:13px/);
+  assert.match(css,/\.phone-description\{font-size:11px/);
+  assert.match(css,/\.phone-activate\{[^}]*background:#fff4e0/);
+});
+
+for(const lang of ["ar","en"])test(lang+" OTP resend shows one-minute countdown, persists deadline, enables at zero and restarts",async()=>{
+  const calls=[];
+  const api=async(path,options)=>{calls.push(path);if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/profile")throw Error("Not signed in");if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"first"};if(path==="/api/auth/otp/resend")return {status:"sent",challengeId:"second"};throw Error("unexpected")};
+  const {root,location,session,intervals,advance,now}=runtime(lang,"/login/",{api});
+  await settled();
+  root.querySelector("input").value="person@example.com";root.querySelector("input").handlers.input?.forEach(f=>f());
+  root.querySelector(".primary").click();await settled();
+  assert.equal(location.pathname,"/otp/");
+  const btn=root.querySelector(".link-button");
+  assert.equal(btn.disabled,true);
+  assert.match(btn.textContent,lang==="ar"?/إعادة الإرسال بعد (1:00|0:59)/:/Resend in (1:00|0:59)/);
+  const deadline=Number(session.get("repay-otp-deadline"));
+  assert.ok(deadline-now()>59000&&deadline-now()<=60000,"deadline persisted about 60s out");
+  assert.equal(session.get("repay-otp-challenge"),"first");
+  btn.click();await settled();
+  assert.equal(calls.filter(x=>x==="/api/auth/otp/resend").length,0,"no resend during countdown");
+  advance(30000);intervals.at(-1).fn();
+  assert.match(btn.textContent,lang==="ar"?/إعادة الإرسال بعد 0:30/:/Resend in 0:30/);
+  assert.equal(btn.disabled,true);
+  advance(31000);intervals.at(-1).fn();
+  assert.equal(btn.disabled,false,"enabled after one minute");
+  assert.equal(btn.textContent,lang==="ar"?"إعادة إرسال الرمز":"Resend code");
+  btn.click();await settled();
+  assert.equal(calls.filter(x=>x==="/api/auth/otp/resend").length,1);
+  assert.equal(btn.disabled,true,"countdown restarts after resend");
+  assert.match(btn.textContent,lang==="ar"?/إعادة الإرسال بعد (1:00|0:59)/:/Resend in (1:00|0:59)/);
+  assert.equal(session.get("repay-otp-challenge"),"second");
 });
