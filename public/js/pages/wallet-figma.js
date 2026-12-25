@@ -77,10 +77,9 @@
   }
   function extra(f,old,preview,screen,lang){
     const extras=[...old.querySelectorAll(screen===1?".notice,.link-button":".notice,.link-button,.auth-footer")]; // OTP page has no footer
-    if(preview){const badge=document.createElement("div");badge.className="fig-preview-label";badge.dir=lang==="ar"?"rtl":"ltr";badge.textContent=lang==="ar"?"معاينة تجريبية — لا توجد مدفوعات حقيقية":"Demo — no real payments";f.append(badge)}
     if(!extras.length)return;
     const area=document.createElement("div");area.className="fig-side-actions";area.dir=lang==="ar"?"rtl":"ltr";
-    extras.forEach(x=>{if(x.classList.contains("notice")&&preview) return;area.append(x)});
+    extras.forEach(x=>{area.append(x)});
     if(area.childNodes.length)(f.classList.contains("fig-auth")||screen===2||screen===8?(q(f,"Content")||f):f).append(area);
   }
   function project(root,screen,lang,preview,approved){
@@ -88,7 +87,7 @@
     if(["profile","cards","card-detail"].includes(screen)){root.classList.remove("fig-shell");return}
     const index={login:0,otp:1,"add-card":2,approval:3,profile:4,cards:8,transactions:9}[screen];
     // Unverified wallet services and legacy transfers keep their existing safe state screens.
-    const canProject=preview||screen==="login"||screen==="otp"||screen==="profile"&&!!root.querySelector(".actions .text-danger")||screen==="cards"&&!!root.querySelector(".card-record")||screen==="add-card"&&!!root.querySelector(".test-card-picker");
+    const canProject=screen==="login"||screen==="otp"||screen==="profile"&&!!root.querySelector(".actions .text-danger")||screen==="cards"&&!!root.querySelector(".card-record")||screen==="add-card"&&!!root.querySelector(".test-card-picker");
     if(!canProject||screen==="approval"&&approved){root.classList.remove("fig-shell");return}
     const f=frame(lang,index);if(!f)return;
     const old=document.createElement("div");old.append(...root.childNodes);
@@ -102,8 +101,8 @@
       const phone=q(f,"Mobile number"),p=phone?.querySelector("p:last-child");
       const src=old.querySelector("input");
       const input=replaceInput(p,src,{dir:lang==="ar"?"rtl":"ltr",placeholder:"",align:lang==="ar"?"right":"left"});if(input){input.parentElement.classList.add("fig-phone-entry");input.setAttribute("aria-label",lang==="ar"?"رقم الجوال أو البريد الإلكتروني":"Mobile number or email")}
-      const next=preview?old.querySelector(".link-button"):old.querySelector(".pill.primary");const cont=q(f,"Continue");bind(cont,next);if(preview)next?.remove();
-      const syncContinue=()=>{if(cont&&next&&!preview){cont.setAttribute("aria-disabled",String(!!next.disabled));cont.tabIndex=next.disabled?-1:0}};
+      const next=old.querySelector(".pill.primary");const cont=q(f,"Continue");bind(cont,next);
+      const syncContinue=()=>{if(cont&&next){cont.setAttribute("aria-disabled",String(!!next.disabled));cont.tabIndex=next.disabled?-1:0}};
       input?.addEventListener("input",syncContinue);syncContinue();
     }
     if(index===1){

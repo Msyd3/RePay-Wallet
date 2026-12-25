@@ -211,3 +211,6 @@
 .wallet.auth-native .auth-field input{text-align:start}
 .auth-availability{margin:0;font-size:14px;color:#ff3b30}
 .wallet.auth-native .auth-field:focus-within{border-color:#1d1d1f;background:var(--auth-surface)}
+
+.phone-bidi{unicode-bidi:plaintext;text-align:left}
+[dir="rtl"] .phone-bidi{text-align:right}
