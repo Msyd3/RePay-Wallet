@@ -77,7 +77,8 @@ for(const lang of ['ar','en']){
     assert.equal(add.getAttribute('aria-label'),lang==='ar'?'إضافة بطاقة':'Add card');
     add.click();
     assert.equal(location.pathname,'/cards/add/');
-    assert.equal(root.querySelectorAll('input').length,4,'add-card form has holder, number, expiry and CVV inputs');
+    assert.equal(root.querySelectorAll('input').length,0,'beta has no editable cardholder, number, expiry or CVV inputs');
+    assert.equal(root.querySelectorAll('.fixture-choice').length,3,'three preset test card options');
   });
 }
 
@@ -187,17 +188,16 @@ for(const lang of ["ar","en"])test(lang+" production query cannot activate previ
   for(const path of ["/","/cards/","/cards/add/","/transactions/","/subscriptions/","/approval/"]){
     const {root,location}=runtime(lang,path,{preview:true,api});await settled();await settled();
     assert.equal(location.search,"");
-    // The add-card form intentionally labels itself test-only and lists
-    // the accepted test numbers; no other screen may show sample data.
+    // Public beta exposes only preset fixture choices on the authenticated add page.
     if(path!=="/cards/add/")assert.doesNotMatch(root.textContent,/Demo user|Example Store|4242|Preview|معاينة|تجريبي|249\.00/);
-    else assert.doesNotMatch(root.textContent,/تجريبية|Test cards only/);
-    assert.equal(root.querySelectorAll(".card-list-row").length,0);
-    assert.equal(root.querySelectorAll(".test-card-picker").length,0);
+    else assert.match(root.textContent,/بطاقات تجريبية فقط|Test cards only/);
+    assert.equal(root.querySelectorAll(".card-list-row").length,path==="/cards/add/"?3:0);
+    assert.equal(root.querySelectorAll(".test-card-picker").length,path==="/cards/add/"?1:0);
     assert.equal(root.querySelectorAll(".txn").length,0);
     assert.equal(root.querySelectorAll(".subs-row").length,0);
     assert.equal(root.querySelectorAll(".subs-marker").length,0);
     assert.equal(root.querySelectorAll(".approval-actions").length,0);
-    if(path==="/cards/add/")assert.equal(root.querySelectorAll("input").length,4);
+    if(path==="/cards/add/")assert.equal(root.querySelectorAll("input").length,0);
   }
   assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/test-cards"));
 });
@@ -967,11 +967,11 @@ function cardsApi(calls,handler){
   };
 }
 const toastText=document=>document.querySelector('.toast')?.textContent;
-function fillCardForm(root,{name='Sami Ahmed',number='',expiry='12/99',cvv='123'}={}){
-  const [holder,pan,exp,code]=root.querySelectorAll('input');
-  holder.value=name;pan.value=number;exp.value=expiry;code.value=cvv;
-  for(const input of [pan,exp,code])input.handlers.input?.forEach(f=>f());
-  return {holder,pan,exp,code};
+function chooseFixture(root,id){
+  const choice=Array.from(root.querySelectorAll('.fixture-choice')).find(b=>b.dataset.fixture===id);
+  assert.ok(choice,'fixture exists');
+  choice.click();
+  return choice;
 }
 
 for(const lang of ['ar','en'])test(lang+' cards list shows loading, then rows with brand, last4, primary and test badges',async()=>{
@@ -998,7 +998,7 @@ for(const lang of ['ar','en'])test(lang+' cards list shows loading, then rows wi
   assert.ok(rows[1].textContent.includes('•••• 0002'));
   assert.equal(rows[0].querySelector('.primary-tag').textContent,lang==='ar'?'أساسية':'Primary');
   assert.equal(rows[1].querySelector('.primary-tag'),null);
-  assert.deepEqual(rows.map(r=>r.querySelector('.test-tag')),[null,null]);
+  assert.deepEqual(rows.map(r=>r.querySelector('.test-tag').textContent),[lang==='ar'?'تجريبية':'Test',lang==='ar'?'تجريبية':'Test']);
   assert.ok(root.querySelectorAll('.nav .icon-btn')[1],'plus button in nav');
 });
 
@@ -1037,7 +1037,7 @@ test('legacy card detail toggles primary and agent, and remove flow returns to r
   root.querySelectorAll('.card-list-row')[1].click();
   await settled();
   assert.equal(root.querySelector('h1').textContent,'Card details');
-  assert.equal(root.querySelector('.test-tag'),null);
+  assert.equal(root.querySelector('.test-tag').textContent,'Test');
   let switches=root.querySelectorAll('[role="switch"]');
   assert.equal(switches.length,2);
   assert.equal(switches[0].disabled,false,'primary toggle works on legacy backend');
@@ -1063,60 +1063,45 @@ test('legacy card detail toggles primary and agent, and remove flow returns to r
   assert.equal(toastText(document),'Card removed');
 });
 
-for(const lang of ['ar','en'])test(lang+' add-card validation toasts are exact, with no final period and no request sent',async()=>{
+for(const lang of ['ar','en'])test(lang+' add-card public beta does not accept real card data',async()=>{
   const calls=[];
   const api=cardsApi(calls,path=>{throw Error('must not call '+path)});
-  const {root,document}=runtime(lang,'/cards/add/',{api});
+  const {root}=runtime(lang,'/cards/add/',{api});
   await settled();await settled();
-  const save=()=>root.querySelector('.add-card-save').click();
-  const expectToast=async(options,ar,en)=>{
-    fillCardForm(root,options);save();await settled();
-    assert.equal(toastText(document),lang==='ar'?ar:en);
-    assert.doesNotMatch(toastText(document),/\.$/);
-  };
-  await expectToast({name:'',number:'4242424242424242'},'أدخل اسم حامل البطاقة','Enter the cardholder name');
-  await expectToast({name:'Sami123',number:'4242424242424242'},'اسم حامل البطاقة غير صالح','Invalid cardholder name');
-  await expectToast({number:'424242'},'أدخل رقم البطاقة كاملًا','Enter the full card number');
-  await expectToast({number:'4242424242424241'},'رقم البطاقة غير صحيح، تحقق منه','Card number is incorrect, check it');
-  await expectToast({number:'4242424242424242',expiry:'13/99'},'أدخل تاريخ انتهاء صحيح بصيغة MM/YY','Enter a valid expiry date as MM/YY');
-  await expectToast({number:'4242424242424242',expiry:'01/20'},'البطاقة منتهية، أدخل تاريخًا مستقبليًا','Card has expired, enter a future date');
-  await expectToast({number:'4242424242424242',cvv:'12'},'أدخل رمز الأمان CVV من 3 إلى 4 أرقام','Enter the 3 to 4 digit CVV');
-  // A Luhn-valid real-looking Visa that is not a known test PAN.
-  const {pan}=fillCardForm(root,{number:'4111111111111111'});
-  save();await settled();
-  assert.equal(toastText(document),lang==='ar'?'حفظ البطاقات الحقيقية يُفعّل مع مزود الدفع المعتمد':'Real card storage activates with the certified payment provider');
-  assert.equal(pan.value,'','rejected real PAN is cleared from the field');
-  assert.equal(calls.filter(c=>c[0].includes('test-cards')).length,0,'nothing was sent');
+  assert.match(root.querySelector('.add-card-note').textContent,lang==='ar'?/لا تدخل بيانات بطاقتك الحقيقية/:/Do not enter real card details/);
+  assert.equal(root.querySelectorAll('input').length,0,'no editable card data, including CVV');
+  assert.equal(root.querySelectorAll('textarea').length,0);
+  assert.equal(root.querySelectorAll('.fixture-choice').length,3);
+  assert.equal(root.querySelector('.add-card-save').disabled,true);
+  root.querySelector('.add-card-save').click();await settled();
+  assert.equal(calls.filter(c=>c[0].includes('test-cards')).length,0,'no card selection means no request');
+  assert.doesNotMatch(root.textContent,/4242424242424242|5555555555554444|5297410000000002/,'only masked fixture metadata rendered');
 });
-
-test('add-card converts Arabic digits, formats spaces, detects mada, and sends only the fixture',async()=>{
+test('add-card fixture choice is explicit and mada sends only fixture id',async()=>{
   const calls=[];let added=false;
   const api=cardsApi(calls,(path,options)=>{
     if(path==='/api/wallet/test-cards'&&options?.method==='POST'){added=true;return {status:'ok'}}
-    if(path==='/api/wallet/test-cards')return {backend:'legacy',cards:added?[{id:cardId(3),brand:'mada',last4:'0002',isPrimary:true,agentEnabled:false,isTest:true}]:[]};
+    if(path==='/api/wallet/test-cards')return {backend:'vault',cards:added?[{id:cardId(3),brand:'mada',last4:'0002',isPrimary:true,agentEnabled:false,isTest:true}]:[]};
     throw Error('unexpected '+path);
   });
   const {root,location,document}=runtime('ar','/cards/add/',{api});
   await settled();await settled();
-  assert.equal(root.querySelector('.add-card-note'),null);
-  const {pan,exp}=fillCardForm(root,{name:'سالم أحمد',number:'٥٢٩٧٤١٠٠٠٠٠٠٠٠٠٢',expiry:'1299',cvv:'٩٨٧'});
-  assert.equal(pan.value,'5297 4100 0000 0002','Arabic digits converted and grouped');
-  assert.equal(exp.value,'12/99');
-  assert.equal(root.querySelector('.card-brand-detect').dataset.brand,'mada');
-  assert.equal(root.querySelector('.card-brand-detect .network-logo').src,'/assets/networks/mada.svg');
+  const visa=chooseFixture(root,'visa');
+  const mada=chooseFixture(root,'mada');
+  assert.equal(visa.getAttribute('aria-pressed'),'false');
+  assert.equal(mada.getAttribute('aria-pressed'),'true');
+  assert.equal(root.querySelector('.add-card-save').disabled,false);
+  assert.equal(calls.filter(c=>c[1]==='POST').length,0,'selection does not submit');
   root.querySelector('.add-card-save').click();
   await settled();await settled();await settled();
   const post=calls.find(c=>c[0]==='/api/wallet/test-cards'&&c[1]==='POST');
-  assert.deepEqual(JSON.parse(JSON.stringify(post[2])),{fixture:'mada'},'only the fixture id is sent');
-  const sent=JSON.stringify(calls);
-  assert.doesNotMatch(sent,/5297410000000002|5297 4100|987|12\/99/,'PAN, CVV and expiry never leave the device');
+  assert.deepEqual(JSON.parse(JSON.stringify(post[2])),{fixture:'mada'},'only fixture id sent');
   assert.equal(location.pathname,'/cards/');
-  assert.equal(root.querySelectorAll('.card-list-row').length,1,'back to refreshed list');
-  assert.equal(toastText(document),'تمت إضافة البطاقة');
+  assert.equal(root.querySelectorAll('.card-list-row').length,1);
+  assert.equal(toastText(document),'تمت إضافة البطاقة التجريبية');
 });
-
-test('add-card accepts the Visa and Mastercard test PANs by fixture only',async()=>{
-  for(const [pan,fixture,brand,last4] of [['4242424242424242','visa','Visa','4242'],['5555555555554444','mastercard','Mastercard','4444']]){
+test('add-card selects Visa and Mastercard test fixtures',async()=>{
+  for(const [fixture,brand,last4] of [['visa','Visa','4242'],['mastercard','Mastercard','4444']]){
     const calls=[];let added=false;
     const api=cardsApi(calls,(path,options)=>{
       if(path==='/api/wallet/test-cards'&&options?.method==='POST'){added=true;return {status:'ok'}}
@@ -1125,15 +1110,12 @@ test('add-card accepts the Visa and Mastercard test PANs by fixture only',async(
     });
     const {root,location,document}=runtime('en','/cards/add/',{api});
     await settled();await settled();
-    const filled=fillCardForm(root,{number:pan,cvv:'1234'});
-    assert.equal(filled.pan.value,pan.replace(/([0-9]{4})(?=[0-9])/g,'$1 '));
-    assert.equal(root.querySelector('.card-brand-detect').dataset.brand,fixture);
+    chooseFixture(root,fixture);
     root.querySelector('.add-card-save').click();
     await settled();await settled();await settled();
     assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[1]==='POST')[2])),{fixture});
-    assert.doesNotMatch(JSON.stringify(calls),new RegExp(pan+'|1234'));
     assert.equal(location.pathname,'/cards/');
-    assert.equal(toastText(document),'Card added');
+    assert.equal(toastText(document),'Test card added');
   }
 });
 
@@ -1146,7 +1128,7 @@ test('duplicate test card toasts exactly, from backend rejection and from the lo
   });
   const first=runtime('en','/cards/add/',{api});
   await settled();await settled();
-  fillCardForm(first.root,{number:'4242424242424242'});
+  chooseFixture(first.root,'visa');
   first.root.querySelector('.add-card-save').click();
   await settled();await settled();
   assert.equal(toastText(first.document),'This card is already added');
@@ -1161,7 +1143,7 @@ test('duplicate test card toasts exactly, from backend rejection and from the lo
   await settled();await settled();
   second.root.querySelectorAll('.nav .icon-btn')[1].click();
   await settled();
-  fillCardForm(second.root,{name:'سالم أحمد',number:'4242424242424242'});
+  chooseFixture(second.root,'visa');
   second.root.querySelector('.add-card-save').click();
   await settled();await settled();
   assert.equal(toastText(second.document),'هذه البطاقة مضافة من قبل');
