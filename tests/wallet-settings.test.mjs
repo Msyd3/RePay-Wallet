@@ -190,7 +190,7 @@ for(const lang of ["ar","en"])test(lang+" production query cannot activate previ
     // The add-card form intentionally labels itself test-only and lists
     // the accepted test numbers; no other screen may show sample data.
     if(path!=="/cards/add/")assert.doesNotMatch(root.textContent,/Demo user|Example Store|4242|Preview|معاينة|تجريبي|249\.00/);
-    else assert.match(root.textContent,lang==="ar"?/بطاقات تجريبية فقط حاليًا، البطاقات الحقيقية قادمة مع مزود الدفع/:/Test cards only for now, real cards are coming with our payment provider/);
+    else assert.doesNotMatch(root.textContent,/تجريبية|Test cards only/);
     assert.equal(root.querySelectorAll(".card-list-row").length,0);
     assert.equal(root.querySelectorAll(".test-card-picker").length,0);
     assert.equal(root.querySelectorAll(".txn").length,0);
@@ -998,7 +998,7 @@ for(const lang of ['ar','en'])test(lang+' cards list shows loading, then rows wi
   assert.ok(rows[1].textContent.includes('•••• 0002'));
   assert.equal(rows[0].querySelector('.primary-tag').textContent,lang==='ar'?'أساسية':'Primary');
   assert.equal(rows[1].querySelector('.primary-tag'),null);
-  assert.deepEqual(rows.map(r=>r.querySelector('.test-tag').textContent),[lang==='ar'?'تجريبية':'Test',lang==='ar'?'تجريبية':'Test']);
+  assert.deepEqual(rows.map(r=>r.querySelector('.test-tag')),[null,null]);
   assert.ok(root.querySelectorAll('.nav .icon-btn')[1],'plus button in nav');
 });
 
@@ -1037,7 +1037,7 @@ test('legacy card detail toggles primary and agent, and remove flow returns to r
   root.querySelectorAll('.card-list-row')[1].click();
   await settled();
   assert.equal(root.querySelector('h1').textContent,'Card details');
-  assert.equal(root.querySelector('.test-tag').textContent,'Test');
+  assert.equal(root.querySelector('.test-tag'),null);
   let switches=root.querySelectorAll('[role="switch"]');
   assert.equal(switches.length,2);
   assert.equal(switches[0].disabled,false,'primary toggle works on legacy backend');
@@ -1084,7 +1084,7 @@ for(const lang of ['ar','en'])test(lang+' add-card validation toasts are exact, 
   // A Luhn-valid real-looking Visa that is not a known test PAN.
   const {pan}=fillCardForm(root,{number:'4111111111111111'});
   save();await settled();
-  assert.equal(toastText(document),lang==='ar'?'البطاقات الحقيقية غير متاحة بعد، استخدم بطاقة تجريبية':'Real cards are not available yet, use a test card');
+  assert.equal(toastText(document),lang==='ar'?'حفظ البطاقات الحقيقية يُفعّل مع مزود الدفع المعتمد':'Real card storage activates with the certified payment provider');
   assert.equal(pan.value,'','rejected real PAN is cleared from the field');
   assert.equal(calls.filter(c=>c[0].includes('test-cards')).length,0,'nothing was sent');
 });
@@ -1098,7 +1098,7 @@ test('add-card converts Arabic digits, formats spaces, detects mada, and sends o
   });
   const {root,location,document}=runtime('ar','/cards/add/',{api});
   await settled();await settled();
-  assert.match(root.querySelector('.add-card-note').textContent,/بطاقات تجريبية فقط حاليًا، البطاقات الحقيقية قادمة مع مزود الدفع/);
+  assert.equal(root.querySelector('.add-card-note'),null);
   const {pan,exp}=fillCardForm(root,{name:'سالم أحمد',number:'٥٢٩٧٤١٠٠٠٠٠٠٠٠٠٢',expiry:'1299',cvv:'٩٨٧'});
   assert.equal(pan.value,'5297 4100 0000 0002','Arabic digits converted and grouped');
   assert.equal(exp.value,'12/99');
@@ -1112,7 +1112,7 @@ test('add-card converts Arabic digits, formats spaces, detects mada, and sends o
   assert.doesNotMatch(sent,/5297410000000002|5297 4100|987|12\/99/,'PAN, CVV and expiry never leave the device');
   assert.equal(location.pathname,'/cards/');
   assert.equal(root.querySelectorAll('.card-list-row').length,1,'back to refreshed list');
-  assert.equal(toastText(document),'تمت إضافة البطاقة التجريبية');
+  assert.equal(toastText(document),'تمت إضافة البطاقة');
 });
 
 test('add-card accepts the Visa and Mastercard test PANs by fixture only',async()=>{
@@ -1133,7 +1133,7 @@ test('add-card accepts the Visa and Mastercard test PANs by fixture only',async(
     assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[1]==='POST')[2])),{fixture});
     assert.doesNotMatch(JSON.stringify(calls),new RegExp(pan+'|1234'));
     assert.equal(location.pathname,'/cards/');
-    assert.equal(toastText(document),'Test card added');
+    assert.equal(toastText(document),'Card added');
   }
 });
 

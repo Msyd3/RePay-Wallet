@@ -278,7 +278,7 @@ function cardListRow(c){
   b.setAttribute("aria-label",cardName(c)+" •••• "+c.last4);
   const art=append(el("span","card-brand-icon"),image("/assets/networks/"+c.brand.toLowerCase()+".svg","network-logo",""));
   const text=append(el("div","stack card-list-copy"),el("strong","",cardName(c)),el("small","masked-card","•••• "+c.last4));
-  append(b,art,text,c.isPrimary?el("span","primary-tag",t("أساسية","Primary")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null,el("span","row-chevron"));
+  append(b,art,text,c.isPrimary?el("span","primary-tag",t("أساسية","Primary")):null,el("span","row-chevron"));
   return b;
 }
 function cardsScreen(){
@@ -317,9 +317,9 @@ function cardDetailScreen(){
   const art=append(el("div","payment-card-art"),el("span","card-art-accent"),image("/assets/networks/"+c.brand.toLowerCase()+".svg","payment-card-network",c.brand),el("span","payment-card-number","•••• "+c.last4));
   art.dataset.brand=c.brand.toLowerCase();
   const isPrimary=c.isPrimary===true;
-  const summary=append(el("div","card-detail-hero"),art,el("h2","",cardName(c)),isPrimary?el("span","primary-tag",t("البطاقة الأساسية","Primary card")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null);
+  const summary=append(el("div","card-detail-hero"),art,el("h2","",cardName(c)),isPrimary?el("span","primary-tag",t("البطاقة الأساسية","Primary card")):null,null);
   const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{if(value)updateCard(c,"primary")},isPrimary||cardMutating());
-  const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("تفضيل تجريبي فقط، لا يصرّح بالدفع","Test preference only, not payment authorization"),c.agentEnabled===true,value=>updateCard(c,"agent",value),cardMutating());
+  const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("الوكيل يطلب موافقتك قبل كل عملية","The agent asks your approval before every payment"),c.agentEnabled===true,value=>updateCard(c,"agent",value),cardMutating());
   const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));remove.disabled=cardMutating();
   root.append(summary,group(primarySetting,agentSetting,remove));
 }
@@ -419,7 +419,7 @@ function addCard(){
   });
   cvv.i.addEventListener("input",()=>{cvv.i.value=digitsOf(cvv.i).slice(0,4)});
   let saving=false;
-  const save=primary(t("إضافة البطاقة التجريبية","Add test card"),async()=>{
+  const save=primary(t("إضافة البطاقة","Add card"),async()=>{
     if(saving)return;
     const name=holder.i.value.trim().replace(/\s+/g," ");
     if(name.length<2){toast(t("أدخل اسم حامل البطاقة","Enter the cardholder name"));holder.i.focus();return}
@@ -439,7 +439,7 @@ function addCard(){
     cvv.i.value="";
     if(!fixture){
       number.i.value="";brandMark.replaceChildren();delete brandMark.dataset.brand;
-      toast(t("البطاقات الحقيقية غير متاحة بعد، استخدم بطاقة تجريبية","Real cards are not available yet, use a test card"));
+      toast(t("حفظ البطاقات الحقيقية يُفعّل مع مزود الدفع المعتمد","Real card storage activates with the certified payment provider"));
       return;
     }
     const brand=fixtures.find(f=>f.id===fixture).brand;
@@ -451,7 +451,7 @@ function addCard(){
       if(["duplicate","already_exists","already_added","card_exists"].includes(result?.status)){toast(t("هذه البطاقة مضافة من قبل","This card is already added"));return}
       savedCards=null;cardLoadError=false;
       go("cards",true);
-      toast(t("تمت إضافة البطاقة التجريبية","Test card added"));
+      toast(t("تمت إضافة البطاقة","Card added"));
     }catch(e){
       if(e?.status===409||["duplicate","already_exists","already_added","card_exists"].includes(e?.code))toast(t("هذه البطاقة مضافة من قبل","This card is already added"));
       else toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر إضافة البطاقة، حاول من جديد","Could not add the card, try again"));
@@ -459,9 +459,7 @@ function addCard(){
   });
   save.classList.add("add-card-save");
   const form=append(el("div","add-card-form"),
-    el("p","add-card-note",t("بطاقات تجريبية فقط حاليًا، البطاقات الحقيقية قادمة مع مزود الدفع","Test cards only for now, real cards are coming with our payment provider")),
     holder.l,number.l,append(el("div","field-row"),expiry.l,cvv.l),
-    el("p","add-card-test-pans",t("أرقام تجريبية مقبولة: Visa 4242 4242 4242 4242، وMastercard 5555 5555 5555 4444، ومدى 5297 4100 0000 0002","Accepted test numbers: Visa 4242 4242 4242 4242, Mastercard 5555 5555 5555 4444, mada 5297 4100 0000 0002")),
     save);
   root.append(form);
 }
