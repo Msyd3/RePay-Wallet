@@ -444,16 +444,45 @@ function signupConsent(){
   const row=append(el("div","consent-row"),consent,copy);
   return {row,consent};
 }
+// Compact country picker: the closed box shows only the flag and dial
+// code (e.g. \u{1F1F8}\u{1F1E6} +966); tapping it opens the full country list.
 function countrySelectEl(){
-  const select=el("select","auth-country-select");
-  select.dir="ltr";select.setAttribute("aria-label",t("رمز الدولة","Country code"));
   let savedCountry="SA";try{savedCountry=localStorage.getItem("repay-country")||"SA"}catch{}
+  if(!COUNTRY_DIAL[savedCountry])savedCountry="SA";
+  const wrap=el("div","auth-country-picker");wrap.dir="ltr";wrap.value=savedCountry;
+  const listeners=[];
+  const nativeAdd=wrap.addEventListener.bind(wrap);
+  wrap.addEventListener=(type,fn,...rest)=>{if(type==="change")listeners.push(fn);else nativeAdd(type,fn,...rest)};
+  const label=el("span","auth-country-label");
+  const button=btn("",()=>toggle(),"auth-country-select");
+  button.setAttribute("aria-label",t("رمز الدولة","Country code"));
+  button.setAttribute("aria-haspopup","listbox");button.setAttribute("aria-expanded","false");
+  append(button,label,el("span","auth-country-chevron","\u2304"));
+  const list=el("div","auth-country-list");list.hidden=true;list.setAttribute("role","listbox");
+  const options=new Map();
   for(const [iso,dial] of Object.entries(COUNTRY_DIAL).sort((a,b)=>countryName(a[0]).localeCompare(countryName(b[0]),lang))){
-    const option=el("option","",countryFlag(iso)+" "+countryName(iso)+" +"+dial);
-    option.value=iso;option.selected=iso===savedCountry;select.append(option);
+    const option=btn("",()=>choose(iso),"auth-country-option");
+    option.dataset.iso=iso;option.setAttribute("role","option");
+    append(option,el("span","auth-country-option-flag",countryFlag(iso)),el("span","auth-country-option-name",countryName(iso)),el("span","auth-country-option-dial","+"+dial));
+    options.set(iso,option);list.append(option);
   }
-  if(!COUNTRY_DIAL[select.value])select.value="SA";
-  return select;
+  function sync(){
+    label.textContent=countryFlag(wrap.value)+" +"+COUNTRY_DIAL[wrap.value];
+    for(const [iso,option] of options){option.classList.toggle("selected",iso===wrap.value);option.setAttribute("aria-selected",String(iso===wrap.value))}
+  }
+  function toggle(force){
+    const open=force??list.hidden;
+    list.hidden=!open;button.setAttribute("aria-expanded",String(open));
+    if(open)options.get(wrap.value)?.scrollIntoView?.({block:"center"});
+  }
+  function choose(iso){
+    const changed=iso!==wrap.value;wrap.value=iso;sync();toggle(false);button.focus();
+    if(changed)for(const fn of listeners)fn({target:wrap});
+  }
+  document.addEventListener?.("click",e=>{if(!list.hidden&&wrap.contains&&!wrap.contains(e.target))toggle(false)});
+  wrap.addEventListener("keydown",e=>{if(e.key==="Escape")toggle(false)});
+  sync();append(wrap,button,list);
+  return wrap;
 }
 function addPhone(){
   if(!available()){go("login");return}
@@ -462,7 +491,8 @@ function addPhone(){
   const countrySelect=countrySelectEl();
   f.i.maxLength=countrySelect.value==="SA"?10:15;
   countrySelect.addEventListener("change",()=>{f.i.maxLength=countrySelect.value==="SA"?10:15;f.i.value=f.i.value.slice(0,f.i.maxLength)});
-  const phoneRow=append(el("div","auth-phone-row"),countrySelect,f.l);phoneRow.dir="ltr";
+  const phoneRow=append(el("div","auth-phone-row"),countrySelect,f.i);phoneRow.dir="ltr";
+  const phoneField=append(el("div","add-phone-field"),el("span","add-phone-label",t("رقم الجوال","Mobile number")),phoneRow);
   const send=primary(t("متابعة","Continue"),async()=>{
     const phone=e164Phone(f.i.value,COUNTRY_DIAL[countrySelect.value]);
     if(!phone){toast(t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format"));return}
@@ -483,7 +513,7 @@ function addPhone(){
     }catch(e){toast(apiErrorMessage(e));if(e.code==="session_expired"){closeSheet();profile=null;go("login",true)}}
     finally{send.disabled=false}
   });
-  sheet(t("إضافة رقم جوال","Add mobile number"),t("إذا الرقم سعودي بنرسل لك رمز تحقق برسالة نصية","Saudi numbers get a verification code by SMS"),[phoneRow,send,secondary(t("إلغاء","Cancel"),()=>closeSheet())],{native:true});
+  sheet(t("إضافة رقم جوال","Add mobile number"),"",[phoneField,append(el("div","sheet-actions"),send,secondary(t("إلغاء","Cancel"),()=>closeSheet()))],{native:true});
 }
 function authForm(signup=false,verified=false){
   root.classList.add("auth-native");

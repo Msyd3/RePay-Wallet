@@ -228,7 +228,7 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   const [name,email,phone,consent]=root.querySelectorAll("input");
   assert.equal(email.type,"email");assert.equal(email.required,true);assert.equal(phone.required,true);assert.equal(root.querySelectorAll(".auth-field").length,3);
   assert.ok(root.textContent.includes(lang==="ar"?"رقم الجوال":"Mobile number"));assert.doesNotMatch(root.textContent,/اختياري|optional/i);
-  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"");const country=root.querySelector(".auth-country-select");assert.ok(country);assert.ok(country.children.length>150);assert.match(country.textContent,/🇸🇦/);assert.match(country.textContent,/\+966/);
+  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"");const country=root.querySelector(".auth-country-select");assert.ok(country);assert.equal(country.textContent.replace(/\s+/g," ").trim(),"🇸🇦 +966⌄",'closed country box shows only flag and dial code');assert.ok(root.querySelectorAll(".auth-country-option").length>150,'tapping opens the full country list');assert.equal(root.querySelector(".auth-country-list").hidden,true);country.click();assert.equal(root.querySelector(".auth-country-list").hidden,false,'country list opens on tap');country.click();
   // Phone is required: valid name/email/consent alone cannot continue.
   name.value="سالم أحمد";email.value="person@example.com";consent.checked=true;
   for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());consent.handlers.change?.forEach(fn=>fn());
@@ -547,7 +547,7 @@ function signupApi(calls,overrides={}){
 }
 function fillSignup(root,{name='Sami Ahmed',email='person@example.com',phone='',country=null}={}){
   const [nameInput,emailInput,phoneInput,consent]=root.querySelectorAll('input');
-  if(country){const select=root.querySelector('.auth-country-select');select.value=country;select.handlers.change?.forEach(f=>f())}
+  if(country){root.querySelector('.auth-country-select').click();root.querySelectorAll('.auth-country-option').find(o=>o.dataset.iso===country).click()}
   nameInput.value=name;emailInput.value=email;phoneInput.value=phone;consent.checked=true;
   for(const f of [nameInput,emailInput,phoneInput])f.handlers.input?.forEach(fn=>fn());
   consent.handlers.change?.forEach(fn=>fn());
@@ -710,7 +710,15 @@ test('profile with no phone can add one: Saudi gets SMS OTP, non-Saudi saved pen
     await settled();await settled();
     root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('رقم الجوال')).click();
     assert.ok(overlay.textContent.includes('إضافة رقم جوال'),'add-phone sheet opens');
-    assert.ok(overlay.querySelector('select'),'country selector present');
+    assert.ok(!overlay.textContent.includes('بنرسل لك رمز تحقق'),'no description text in sheet');
+    const countryBox=overlay.querySelector('.auth-country-select');assert.ok(countryBox,'country selector present');
+    assert.equal(countryBox.textContent.replace(/\s+/g,' ').trim(),'🇸🇦 +966⌄','closed box is flag and dial code only');
+    assert.equal(overlay.querySelector('.auth-country-list').hidden,true);
+    countryBox.click();assert.equal(overlay.querySelector('.auth-country-list').hidden,false,'list opens on tap');
+    assert.ok(overlay.querySelectorAll('.auth-country-option').length>150);
+    countryBox.click();
+    const sheetActions=overlay.querySelector('.sheet-actions');assert.ok(sheetActions,'buttons side by side');
+    assert.deepEqual(sheetActions.children.map(b=>b.textContent),['متابعة','إلغاء']);
     overlay.querySelector('input').value='0512345678';
     overlay.querySelector('.primary').click();await settled();await settled();
     assert.deepEqual(calls.filter(c=>c[0]==='/api/profile/phone/request').map(c=>c[1].phone),['+966512345678']);
@@ -727,8 +735,9 @@ test('profile with no phone can add one: Saudi gets SMS OTP, non-Saudi saved pen
     const {root,overlay,location,document}=runtime('en','/',{preview:false,api});
     await settled();await settled();
     root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('Phone')).click();
-    const select=overlay.querySelector('select');select.value='AE';
-    for(const fn of select.handlers.change||[])fn({target:select});
+    overlay.querySelector('.auth-country-select').click();
+    overlay.querySelectorAll('.auth-country-option').find(o=>o.dataset.iso==='AE').click();
+    assert.equal(overlay.querySelector('.auth-country-select').textContent.replace(/\s+/g,' ').trim(),'🇦🇪 +971⌄');
     overlay.querySelector('input').value='512345678';
     overlay.querySelector('.primary').click();await settled();await settled();
     assert.deepEqual(calls.filter(c=>c[0]==='/api/profile/phone/request').map(c=>c[1].phone),['+971512345678']);
