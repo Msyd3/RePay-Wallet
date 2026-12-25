@@ -13,7 +13,7 @@ if(pendingTransfer && (location.pathname==="/" || location.pathname==="/index.ht
 }
 const readLocale=()=>{try{const saved=localStorage.getItem("repay-wallet-language");if(saved==="ar"||saved==="en")return saved}catch{}const device=(typeof navigator!=="undefined"&&(navigator.languages?.[0]||navigator.language))||"ar";return String(device).toLowerCase().startsWith("ar")?"ar":"en"};
 let transferReview=null,transferError=false,transferLoading=false;
-let lang=readLocale(), preview=internalDemo&&!pendingTransfer&&params.get("preview")==="1", profile=null, apiReady=false, loading=!preview, modal=null, lastFocus=null, cards=[{id:"visa",brand:"Visa",last4:"4242"}], savedCards=null, cardLoading=false, cardLoadError=false, demoName="", demoEmail="", avatarId="", challenge=null, maskedOtpPhone=null, maskedOtpEmail=null, approvalDecision=null;
+let lang=readLocale(), preview=internalDemo&&!pendingTransfer&&params.get("preview")==="1", profile=null, apiReady=false, loading=!preview, modal=null, lastFocus=null, cards=[{id:"visa",brand:"Visa",last4:"4242"}], savedCards=null, cardLoading=false, cardLoadError=false, demoName="", demoEmail="", avatarId="", challenge=null, maskedOtpPhone=null, maskedOtpEmail=null, emailChange=null, approvalDecision=null;
 // The exact version must match the approved PDF pair and the server.
 const legalVersion = null;
 const legalFiles={privacy:"/legal/privacy.pdf",terms:"/legal/terms.pdf"};
@@ -32,7 +32,7 @@ function note(label){return el("p","notice",label)}
 function toast(label){document.querySelector(".toast")?.remove();const n=el("div","toast",label);n.setAttribute("role","status");document.body.append(n);setTimeout(()=>n.remove(),3500)}
 function applyLanguage(){document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr"}
 function persistLanguage(){try{localStorage.setItem("repay-wallet-language",lang)}catch{}}
-function go(p,replace=false){closeSheet(false);if(p==="login"||p==="register"){challenge=null;maskedOtpPhone=null;maskedOtpEmail=null;signupData=null;previewChallenge=false;authOrigin=p;}const path=p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/";const query=preview&&internalDemo?"?preview=1":pendingTransfer&&["login","register","otp","approval"].includes(p)?"?id="+pendingTransfer:"";history[replace?"replaceState":"pushState"]({}, "",path+query);render();window.scrollTo(0,0)}
+function go(p,replace=false){closeSheet(false);if(p==="profile"&&emailChange){emailChange=null;challenge=null;maskedOtpEmail=null}if(p==="login"||p==="register"){challenge=null;maskedOtpPhone=null;maskedOtpEmail=null;emailChange=null;signupData=null;previewChallenge=false;authOrigin=p;}const path=p==="profile"?"/":p==="add-card"?"/cards/add/":"/"+p+"/";const query=preview&&internalDemo?"?preview=1":pendingTransfer&&["login","register","otp","approval"].includes(p)?"?id="+pendingTransfer:"";history[replace?"replaceState":"pushState"]({}, "",path+query);render();window.scrollTo(0,0)}
 function group(...rows){return append(el("section","group"),...rows)}
 function row(label,value,action){const content=action?btn("",action,"row"):el("div","row");const val=el("div","value");if(value)append(val,el("span","",value));return append(content,el("strong","",label),val)}
 function avatar(id="",small=false){return /^remoji-(0[1-9]|10)$/.test(id)?image("/assets/avatars/"+id+".png","avatar",t("الصورة الشخصية","Avatar")):el("span","avatar avatar-default")}
@@ -77,7 +77,31 @@ function chooseAvatar(){
   sheet(t("اختر صورتك الشخصية","Choose your avatar"),"",[previewAvatar,grid,save],{avatarPicker:true});
 }
 function editName(){if(!available()){go("login");return}const f=field(t("الاسم","Name"),t("اسم تجريبي","Example name"),"text",preview?demoName:profile.fullName||"");f.i.maxLength=80;sheet(t("تعديل الاسم","Edit name"),t("حدّث اسم العرض","Update your display name"),[f.l,primary(t("حفظ","Save"),async()=>{const value=f.i.value.trim();if(value.length<2){toast(t("أدخل اسمًا صالحًا","Enter a valid name"));return}if(preview){demoName=value;closeSheet();render();return}try{profile=await RePay.api("/api/profile",{method:"PATCH",data:{fullName:value}});closeSheet();render()}catch{toast(t("تعذر حفظ الاسم","Could not save name"))}}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])}
-function editEmail(){if(!available()){go("login");return}const f=field(t("البريد الإلكتروني","Email"),"name@example.com","email",preview?demoEmail:profile.email||"");if(!preview)f.i.readOnly=true;sheet(t("تعديل البريد الإلكتروني","Edit email"),t("تحقق من بريدك الجديد قبل الحفظ","Verify your new email before saving"),[f.l,primary(t("متابعة","Continue"),()=>{if(!preview){noService();return}if(!f.i.value.endsWith("@example.com")){toast(t("استخدم بريدًا تجريبيًا ينتهي بـ example.com","Use an example.com test email"));return}demoEmail=f.i.value;closeSheet();render()}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])}
+function editEmail(){
+  if(!available()){go("login");return}
+  const current=preview?demoEmail:profile.email||"";
+  const f=field(t("البريد الإلكتروني","Email"),"name@example.com","email",current);
+  f.i.dir="ltr";f.i.autocomplete="email";f.i.maxLength=254;
+  const send=primary(t("متابعة","Continue"),async()=>{
+    const email=normalizedEmail(f.i.value);
+    if(!email){toast(t("أدخل بريدًا إلكترونيًا صالحًا.","Enter a valid email address."));return}
+    if(email.toLowerCase()===current.toLowerCase()){toast(t("هذا هو بريدك الحالي.","This is already your email."));return}
+    if(preview){
+      if(!email.endsWith("@example.com")){toast(t("استخدم بريدًا تجريبيًا ينتهي بـ example.com","Use an example.com test email"));return}
+      emailChange={email};maskedOtpEmail=maskedEmail(email);authOrigin="profile";closeSheet();go("otp");return;
+    }
+    send.disabled=true;
+    try{
+      const result=await RePay.api("/api/profile/email/request",{method:"POST",data:{email}});
+      if(result.status==="already_registered"){toast(t("هذا البريد مستخدم في حساب آخر.","This email is used by another account."));return}
+      if(result.status!=="sent")throw Error();
+      challenge=RePay.safeId(result.challengeId);emailChange={email};maskedOtpEmail=maskedEmail(email);maskedOtpPhone=null;previewChallenge=false;authOrigin="profile";
+      closeSheet();go("otp");
+    }catch(e){toast(e.status===429?t("انتظر قليلًا قبل طلب رمز جديد.","Wait before requesting a new code."):t("تعذر إرسال رمز التحقق. حاول مرة أخرى.","Unable to send the verification code. Try again."))}
+    finally{send.disabled=false}
+  });
+  sheet(current?t("تعديل البريد الإلكتروني","Edit email"):t("إضافة البريد الإلكتروني","Add email"),t("بنرسل رمز تحقق لبريدك الجديد، وما ينحفظ إلا بعد التحقق","We will send a code to your new email; it is saved only after verification"),[f.l,send,secondary(t("إلغاء","Cancel"),()=>closeSheet())]);
+}
 function legalLink(type){
   const a=el("a","legal-link",type==="privacy"?t("سياسة الخصوصية","Privacy policy"):t("الشروط والأحكام","Terms and conditions"));
   if(legalVersion){a.href=legalFiles[type];a.target="_blank";a.rel="noopener noreferrer";}
@@ -479,14 +503,14 @@ function otp(){
   root.append(nav(authOrigin),authHeading(t("رمز التحقق","Verification code"),otpDescription()));
   const f=field(t("رمز التحقق","Verification code"),"000000","text");f.i.classList.add("otp");numericField(f,6);f.i.autocomplete="one-time-code";f.i.readOnly=!preview&&!challenge;f.i.value="";root.append(f.l);
   const resend=btn(t("إعادة إرسال الرمز","Resend code"),async()=>{
-    if(preview||previewChallenge){toast(t("هذا رمز تجريبي فقط، لم تُرسل رسالة نصية.","Sample code only; no SMS was sent."));return}
+    if(preview||previewChallenge){toast(t("هذا رمز تجريبي فقط، لم تُرسل رسالة.","Sample code only; nothing was sent."));return}
     if(!challenge||authBusy)return;const done=beginAuthBusy();if(!done)return;resend.disabled=true;
-    try{const r=await RePay.api("/api/auth/otp/resend",{method:"POST",data:{challengeId:challenge}});if(r.status!=="sent")throw Error();challenge=RePay.safeId(r.challengeId);toast(t("تم طلب إرسال الرمز","Code requested"))}
+    try{const r=emailChange?await RePay.api("/api/profile/email/request",{method:"POST",data:{email:emailChange.email}}):await RePay.api("/api/auth/otp/resend",{method:"POST",data:{challengeId:challenge}});if(r.status!=="sent")throw Error();challenge=RePay.safeId(r.challengeId);toast(t("تم طلب إرسال الرمز","Code requested"))}
     catch(e){toast(e.status===429?t("انتظر قليلًا قبل طلب رمز جديد.","Wait before requesting a new code."):t("تعذر إرسال الرمز.","Unable to send the code."))}finally{resend.disabled=false;done()}
   },"link-button");root.append(resend);
   const verify=primary(t("تحقق","Verify"),async()=>{
     const code=RePay.digits(f.i.value);
-    if(preview){if(internalDemo&&demoOtp&&code===demoOtp){go("profile");return}toast(t("أدخل الرمز التجريبي الصحيح","Enter the correct sample code"));return}
+    if(preview){if(internalDemo&&demoOtp&&code===demoOtp){if(emailChange){demoEmail=emailChange.email;emailChange=null;maskedOtpEmail=null;toast(t("تم حفظ بريدك الإلكتروني","Your email has been saved"))}go("profile");return}toast(t("أدخل الرمز التجريبي الصحيح","Enter the correct sample code"));return}
     if(!challenge||!/^\d{6}$/.test(code)){toast(t("أدخل الرمز الصحيح","Enter the correct code"));return}
     const done=beginAuthBusy();if(!done)return;verify.disabled=true;
     try{
@@ -495,6 +519,13 @@ function otp(){
         if(r.status!=="preview_verified"||r.sessionToken)throw Error();
         // Preview has only synthetic client-side fixtures, never a real profile/session.
         previewChallenge=false;challenge=null;maskedOtpPhone=null;profile=null;signupData=null;savedCards=null;resetPreviewCards();preview=true;go("profile",true);return;
+      }
+      if(emailChange){
+        const r=await RePay.api("/api/profile/email/verify",{method:"POST",data:{challengeId:challenge,code}});
+        if(r.status==="already_registered"){toast(t("هذا البريد مستخدم في حساب آخر.","This email is used by another account."));return}
+        if(r.status!=="verified")throw Error();
+        profile=r.profile||await RePay.api("/api/profile");challenge=null;emailChange=null;maskedOtpEmail=null;
+        toast(t("تم حفظ بريدك الإلكتروني","Your email has been saved"));go("profile",true);return;
       }
       const r=await RePay.api("/api/auth/otp/verify",{method:"POST",data:{challengeId:challenge,code}});if(r.status!=="verified")throw Error();
       profile=await RePay.api("/api/profile");challenge=null;maskedOtpPhone=null;savedCards=null;cardLoadError=false;
@@ -505,7 +536,7 @@ function otp(){
       }else{signupData=null;go(pendingTransfer?"approval":"profile",true)}
     }catch{toast(t("تعذر التحقق من الرمز","Unable to verify code"))}
     finally{verify.disabled=false;done()}
-  });verify.disabled=!preview&&!challenge;root.append(verify,authFooter());
+  });verify.disabled=!preview&&!challenge;root.append(verify);
 }
 function completeRegistration(){
   root.classList.remove("fig-shell");root.classList.add("registration-form");authForm(true,true);

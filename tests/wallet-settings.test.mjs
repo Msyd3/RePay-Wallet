@@ -447,3 +447,33 @@ test('language follows device until user changes it, then stays saved',async()=>
   const saved=runtime(null,'/login/',{preview:false,api,deviceLanguage:'en-US',storedLanguage:'ar'});await settled();
   assert.match(saved.root.textContent,/تسجيل الدخول/);
 });
+
+test('adding email from profile verifies on OTP page without footer, then saves',async()=>{
+  const calls=[];let email='old@example.com';
+  const api=async(path,options)=>{calls.push([path,options?.data]);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Test User',email,phone:'05••••••78',registrationRequired:false};
+    if(path==='/api/profile/email/request')return {status:'sent',challengeId:'email-change'};
+    if(path==='/api/profile/email/verify'){email='new@example.com';return {status:'verified',profile:{fullName:'Test User',email,phone:'05••••••78',registrationRequired:false}}}
+    throw Error('Unexpected API '+path)};
+  const {root,overlay,location}=runtime('en','/',{preview:false,api});
+  await settled();
+  root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('Email')).click();
+  const input=overlay.querySelector('input');assert.ok(!input.readOnly);
+  input.value='new@example.com';overlay.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/otp/');
+  assert.equal(root.querySelector('.auth-footer'),null);
+  assert.match(root.querySelector('.auth-heading .muted').textContent,/n•••@example\.com/);
+  root.querySelector('input').value='123456';root.querySelector('input').handlers.input?.forEach(f=>f());
+  root.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/');
+  assert.ok(root.textContent.includes('new@example.com'));
+  assert.deepEqual(calls.filter(c=>c[0].includes('/profile/email/')).map(c=>c[0]),['/api/profile/email/request','/api/profile/email/verify']);
+});
+test('login and signup keep footer while OTP has none',async()=>{
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};throw Error('no')};
+  const login=runtime('en','/login/',{preview:false,api});await settled();
+  assert.ok(login.root.querySelector('.auth-footer .auth-language'));
+  const signup=runtime('en','/register/',{preview:false,api});await settled();
+  assert.ok(signup.root.querySelector('.auth-footer .auth-contact-pill'));
+});
