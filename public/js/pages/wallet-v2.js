@@ -18,7 +18,7 @@ const legalVersion = "1.0";
 const legalFiles={privacy:"/legal/privacy.pdf",terms:"/legal/terms.pdf"};
 let signupData=null,signupPrefill=null,authOrigin="login",authBusy=false,phoneLink=null;
 let cardBackend="legacy", cardSaving=false;
-let walletRequestCount=0,walletRequestIndicator=null,profileMutation=null;
+let walletRequestCount=0,walletRequestIndicator=null,profileMutation=null,startupFailure=false;
 // One-minute resend countdown, matching the server cooldown. The
 // deadline (and minimal OTP context) persist in sessionStorage so a
 // page reload keeps counting instead of allowing an instant resend.
@@ -958,10 +958,49 @@ function deletionScreen(){
 function completeRegistration(){
   root.classList.remove("fig-shell");root.classList.add("registration-form");authForm(true,true);
 }
-function render(){syncWalletBusy();if(resendTimer){clearInterval(resendTimer);resendTimer=null}applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(deletionPending&&page()!=="deletion"){go("deletion",true);return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,agents:agentsScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,login,register,otp,deletion:deletionScreen};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,false,approvalDecision)}
+function render(){syncWalletBusy();if(resendTimer){clearInterval(resendTimer);resendTimer=null}applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(startupFailure){sessionUnavailable();return}if(deletionPending&&page()!=="deletion"){go("deletion",true);return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,agents:agentsScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,login,register,otp,deletion:deletionScreen};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,false,approvalDecision)}
 matchMedia("(min-width:600px)").addEventListener("change",()=>{closeSheet(false);render()});window.addEventListener("popstate",()=>{closeSheet(false);render()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modal)closeSheet();if(e.key==="Tab"&&modal){const nodes=[...modal.querySelectorAll("button:not(:disabled),input:not(:disabled),[role=button]:not([aria-disabled=true])")];if(nodes.length&&e.shiftKey&&document.activeElement===nodes[0]){e.preventDefault();nodes.at(-1).focus()}else if(nodes.length&&!e.shiftKey&&document.activeElement===nodes.at(-1)){e.preventDefault();nodes[0].focus()}}});
 window.addEventListener("repay-session-expired",()=>{deletionPending=null;subscriptionController.reset();profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;phoneLink=null;emailChange=null;maskedOtpPhone=null;maskedOtpEmail=null;transferReview=null;transferError=false;approvalDecision=null;go("login",true);toast(t("انتهت جلستك، سجل الدخول من جديد","Session expired, sign in again"));});
-render();
-(async()=>{try{const r=await walletRequest("/api/session");apiReady=typeof r.csrfToken==="string"&&r.csrfToken.length>0;if(apiReady){try{const p=await walletRequest("/api/profile");if(typeof p.fullName==="string")profile=p}catch{}}}catch{}finally{loading=false;if(page()==="otp"&&!challenge){go("login",true);return}render()}})()
+// A transport outage is not an authentication verdict. Never enter login
+// or clear stored credentials just because either startup GET temporarily
+// fails. Only a real 401 is anonymous/expired; split core still invalidates
+// a verified token on 401 or its real 30-day expiry.
+function sessionUnavailable(){
+  root.append(authHeading(t("تعذر الاتصال مؤقتًا","Temporarily unable to connect"),t("تحقق من اتصالك ثم حاول من جديد","Check your connection and try again")),primary(t("إعادة المحاولة","Retry"),()=>{if(!loading)void initializeSession()}),authFooter());
+}
+async function initializeSession(){
+  loading=true;startupFailure=false;apiReady=false;render();
+  const bootstrap=async()=>{
+    const result=await walletRequest("/api/session");
+    if(typeof result?.csrfToken!=="string"||!result.csrfToken)throw Error("Invalid session response");
+  };
+  try{
+    try{await bootstrap()}
+    catch(e){
+      if(e?.status!==401)throw e;
+      RePay.clearSession?.();await bootstrap();
+    }
+    try{
+      const p=await walletRequest("/api/profile");
+      if(typeof p?.fullName!=="string")throw Error("Invalid profile response");
+      profile=p;
+    }catch(e){
+      if(e?.status!==401)throw e;
+      profile=null;
+      // Verified 401 in split core may have reset access/CSRF. Bootstrap a
+      // fresh anonymous session before enabling the sign-in form. Existing
+      // anonymous bootstrap is reused by core without another HTTP call.
+      await bootstrap();
+    }
+    apiReady=true;
+  }catch{
+    startupFailure=true;
+  }finally{
+    loading=false;
+    if(!startupFailure&&page()==="otp"&&!challenge){go("login",true);return}
+    render();
+  }
+}
+void initializeSession();
 })();
 

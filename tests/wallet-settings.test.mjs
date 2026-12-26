@@ -91,7 +91,7 @@ for(const lang of ['ar','en']){
     const sent=[];
     const api=async(path,options)=>{
       if(path==='/api/session')return {csrfToken:'test'};
-      if(path==='/api/profile')throw Error('Not signed in');
+      if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});
       if(path==='/api/auth/otp/request'){sent.push(options.data.phone);return {status:'sent',challengeId:'test-challenge'};}
       if(path==='/api/auth/otp/resend')return {status:'sent',challengeId:'resent-challenge'};
       throw Error('Unexpected API');
@@ -117,7 +117,7 @@ for(const lang of ['ar','en']){
   });
 }
 test('an unconfirmed OTP response cannot claim it was requested',async()=>{
-  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');return {status:'failed',challengeId:'not-confirmed'};};
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});return {status:'failed',challengeId:'not-confirmed'};};
   const {root,location}=runtime('en','/login/',{preview:false,api});await settled();
   root.querySelector('input').value='0512345678';root.querySelector('input').handlers.input?.forEach(f=>f());
   root.querySelector('.primary').click();await settled();
@@ -205,8 +205,41 @@ for(const lang of ["ar","en"])test(lang+" production query cannot activate previ
   }
   assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/test-cards"||p==="/api/subscriptions"));
 });
+for(const lang of ['ar','en'])for(const failure of ['bootstrap-503','profile-network','profile-503','invalid-profile'])
+test(lang+' startup '+failure+' preserves route and retries without new login',async()=>{
+  let blocked=true;const calls=[];
+  const api=async(path)=>{
+    calls.push(path);
+    if(path==='/api/session'){
+      if(blocked&&failure==='bootstrap-503')throw Object.assign(Error('Temporarily unavailable'),{status:503});
+      return {csrfToken:'test'};
+    }
+    if(path==='/api/profile'){
+      if(blocked&&failure==='profile-network')throw Error('Network offline');
+      if(blocked&&failure==='profile-503')throw Object.assign(Error('Temporarily unavailable'),{status:503});
+      if(blocked&&failure==='invalid-profile')return {};
+      return {fullName:'Fixture User',registrationRequired:false};
+    }
+    throw Error('unexpected '+path);
+  };
+  const {root,location}=runtime(lang,'/',{api});await settled();await settled();
+  assert.equal(location.pathname,'/','transient failure does not redirect');
+  assert.match(root.textContent,lang==='ar'?/تعذر الاتصال مؤقتًا/:/Temporarily unable to connect/);
+  assert.equal(root.querySelector('input'),null,'never show sign-in or an invented cached profile');
+  blocked=false;root.querySelector('.primary').click();await settled();await settled();
+  assert.equal(location.pathname,'/');
+  assert.ok(root.querySelector('.settings-row'),'actual profile loads after retry');
+  assert.ok(calls.every(p=>p==='/api/session'||p==='/api/profile'),'only safe GETs are retried');
+});
+test('true 401 is still anonymous and prepares fresh sign-in bootstrap',async()=>{
+  const calls=[];const api=async path=>{calls.push(path);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error('Unauthorized'),{status:401});throw Error('unexpected')};
+  const {root,location}=runtime('en','/',{api});await settled();await settled();
+  assert.equal(location.pathname,'/login/');
+  assert.ok(root.querySelector('input'));assert.equal(root.querySelector('input').readOnly,false);
+  assert.deepEqual(calls,['/api/session','/api/profile','/api/session']);
+});
 test("production requires a real session instead of a dummy profile",async()=>{
-  const {root,location}=runtime("en","/",{preview:true,api:async path=>{if(path==="/api/session")return {csrfToken:"test"};throw Error("not signed in")}});
+  const {root,location}=runtime("en","/",{preview:true,api:async path=>{if(path==="/api/session")return {csrfToken:"test"};throw Object.assign(Error("Not signed in"),{status:401})}});
   await settled();await settled();
   assert.equal(location.pathname,"/login/");
   assert.equal(location.search,"");
@@ -221,7 +254,7 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
     calls.push([path,options?.data]);
     if(path==="/api/session")return {csrfToken:"test"};
     if(path==="/api/profile"){
-      if(!verified)throw Error("Not signed in");
+      if(!verified)throw Object.assign(Error("Not signed in"),{status:401});
       return {fullName:registered?"سالم أحمد":"",email:"person@example.com",registrationRequired:!registered,phone:null};
     }
     if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"test"};
@@ -289,7 +322,7 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
 });
 test("consent checkbox is tappable, unchecked by default, and blocks Continue with a toast",async()=>{
   const calls=[];
-  const {root,document,overlay,location}=runtime("en","/register/",{preview:false,api:async path=>{calls.push(path);if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"test"};throw Error("Not signed in")}});
+  const {root,document,overlay,location}=runtime("en","/register/",{preview:false,api:async path=>{calls.push(path);if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"test"};throw Object.assign(Error("Not signed in"),{status:401})}});
   await settled();
   const [name,email,phone,consent]=root.querySelectorAll("input");
   assert.equal(consent.disabled,false);
@@ -312,7 +345,7 @@ test("consent checkbox is tappable, unchecked by default, and blocks Continue wi
   assert.equal(location.pathname,"/otp/");
 });
 for(const lang of ["ar","en"])test(lang+" backend phone_required shows the exact toast",async()=>{
-  const {root,document,location}=runtime(lang,"/register/",{preview:false,api:async path=>{if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/auth/otp/request"){const e=Error("rejected");e.code="phone_required";e.field="phone";e.status=400;throw e}throw Error("Not signed in")}});
+  const {root,document,location}=runtime(lang,"/register/",{preview:false,api:async path=>{if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/auth/otp/request"){const e=Error("rejected");e.code="phone_required";e.field="phone";e.status=400;throw e}throw Object.assign(Error("Not signed in"),{status:401})}});
   await settled();
   const [name,email,phone,consent]=root.querySelectorAll("input");
   name.value="Sami Ahmed";email.value="person@example.com";phone.value="0512345678";consent.checked=true;
@@ -324,7 +357,7 @@ for(const lang of ["ar","en"])test(lang+" backend phone_required shows the exact
 test("provider failure does not display a fake code screen; loading logo and full-width top toast",async()=>{
   let resolve;
   const calls=[];
-  const api=async(path)=>{calls.push(path);if(path==="/api/session")return{csrfToken:"test"};if(path==="/api/profile")throw Error("not signed in");return new Promise(r=>resolve=r)};
+  const api=async(path)=>{calls.push(path);if(path==="/api/session")return{csrfToken:"test"};if(path==="/api/profile")throw Object.assign(Error("Not signed in"),{status:401});return new Promise(r=>resolve=r)};
   const {root,document,location}=runtime("en","/login/",{preview:false,api});await settled();
   root.querySelector("input").value="0512345678";root.querySelector("input").handlers.input?.forEach(f=>f());root.querySelector(".primary").click();
   assert.ok(document.querySelector(".auth-loading-overlay").querySelector(".loading-logo"));
@@ -358,7 +391,7 @@ test("the sample code cannot verify a production account without server confirma
   const calls=[];
   const api=async(path,options)=>{
     if(path==="/api/session")return {csrfToken:"test"};
-    if(path==="/api/profile")throw Error("Not signed in");
+    if(path==="/api/profile")throw Object.assign(Error("Not signed in"),{status:401});
     if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"test"};
     if(path==="/api/auth/otp/verify"){calls.push(options.data.code);return {status:"rejected"}}
     throw Error("Unexpected API");
@@ -375,7 +408,7 @@ test("preview challenge response is not accepted and no allowPreview is sent",as
   const api=async(path,options)=>{
     calls.push([path,options?.data]);
     if(path==="/api/session")return {csrfToken:"test"};
-    if(path==="/api/profile")throw Error("Not signed in");
+    if(path==="/api/profile")throw Object.assign(Error("Not signed in"),{status:401});
     if(path==="/api/auth/otp/request")return {status:"preview_challenge",challengeId:"sample"};
     throw Error("Unexpected API "+path);
   };
@@ -386,7 +419,7 @@ test("preview challenge response is not accepted and no allowPreview is sent",as
   assert.doesNotMatch(root.textContent,/تجريبي|معاينة/);
 });
 test("arabic login phone field is LTR so + sits left of the number, aligned right",async()=>{
-  const api=async(path)=>{if(path==="/api/session")return {csrfToken:"test"};throw Error("Not signed in")};
+  const api=async(path)=>{if(path==="/api/session")return {csrfToken:"test"};throw Object.assign(Error("Not signed in"),{status:401})};
   const {root}=runtime("ar","/login/",{preview:false,api});await settled();
   const input=root.querySelector("input");
   input.value="+966541009449";input.handlers.input?.forEach(f=>f());
@@ -401,7 +434,7 @@ test('login accepts email, sends code by email, and disables continue for non-Sa
   const calls=[];
   const api=async(path,options)=>{calls.push([path,options?.data]);
     if(path==='/api/session')return {csrfToken:'test'};
-    if(path==='/api/profile')throw Error('Not signed in');
+    if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});
     if(path==='/api/auth/otp/request')return {status:'sent',challengeId:'email-challenge'};
     throw Error('Unexpected API')};
   const {root,location}=runtime('ar','/login/',{preview:false,api});await settled();
@@ -420,7 +453,7 @@ test('signup checks while filling whether the account is already registered',asy
   const calls=[];
   const api=async(path,options)=>{calls.push([path,options?.data]);
     if(path==='/api/session')return {csrfToken:'test'};
-    if(path==='/api/profile')throw Error('Not signed in');
+    if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});
     if(path==='/api/auth/check')return {registered:true};
     throw Error('Unexpected API')};
   const {root,timers,location,document}=runtime('ar','/register/',{preview:false,api,legalVersion:'test-document-version'});await settled();
@@ -441,7 +474,7 @@ test('signup checks while filling whether the account is already registered',asy
 });
 
 test('language follows device until user changes it, then stays saved',async()=>{
-  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');throw Error('Unexpected API')};
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});throw Error('Unexpected API')};
   const device=runtime(null,'/login/',{preview:false,api,deviceLanguage:'en-US',storedLanguage:null});await settled();
   assert.match(device.root.textContent,/Sign in/);
   assert.equal(device.storage.has('repay-wallet-language'),false);
@@ -479,7 +512,7 @@ test('adding email from profile verifies on OTP page without footer, then saves'
   assert.deepEqual(calls.filter(c=>c[0].includes('/profile/email/')).map(c=>c[0]),['/api/profile/email/request','/api/profile/email/verify']);
 });
 test('login and signup keep footer while OTP has none',async()=>{
-  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};throw Error('no')};
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error('Not signed in'),{status:401});throw Error('no')};
   const login=runtime('en','/login/',{preview:false,api});await settled();
   assert.ok(login.root.querySelector('.auth-footer .auth-language'));
   const signup=runtime('en','/register/',{preview:false,api});await settled();
@@ -487,7 +520,7 @@ test('login and signup keep footer while OTP has none',async()=>{
 });
 for(const lang of ['ar','en'])test(lang+' login with unregistered email or phone goes straight to signup prefilled, no notification',async()=>{
   for(const [value,field,prefill] of [['nobody@example.com','email','nobody@example.com'],['0512345678','phone','0512345678']]){
-    const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
+    const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});
       if(path==='/api/auth/otp/request')return {status:'not_registered',field};throw Error('Unexpected API')};
     const {root,location,document}=runtime(lang,'/login/',{preview:false,api});await settled();
     const input=root.querySelector('input');input.value=value;input.handlers.input.forEach(f=>f());
@@ -500,7 +533,7 @@ for(const lang of ['ar','en'])test(lang+' login with unregistered email or phone
   }
 });
 test('signup submit already registered goes straight to login prefilled, no notification',async()=>{
-  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});
     if(path==='/api/auth/check')return {registered:false,available:true};
     if(path==='/api/auth/otp/request')return {status:'already_registered',field:'email'};throw Error('Unexpected API')};
   const {root,location,document}=runtime('ar','/register/',{preview:false,api,legalVersion:'test-document-version'});await settled();
@@ -517,7 +550,7 @@ test('signup submit already registered goes straight to login prefilled, no noti
 test('otp errors explain exact cause in arabic and english',async()=>{
   const cases=[['invalid_code',/رمز التحقق غير صحيح/],['expired',/انتهت صلاحية الرمز، اطلب رمزًا جديدًا/],['too_many_attempts',/محاولات كثيرة، اطلب رمزًا جديدًا/]];
   for(const [code,pattern] of cases){
-    const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
+    const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});
       if(path==='/api/auth/otp/request')return {status:'sent',challengeId:'c1'};
       if(path==='/api/auth/otp/verify'){const e=Error('x');e.status=401;e.code=code;throw e}throw Error('Unexpected')};
     const {root,document}=runtime('ar','/login/',{preview:false,api});await settled();
@@ -529,7 +562,7 @@ test('otp errors explain exact cause in arabic and english',async()=>{
     assert.doesNotMatch(document.querySelector('.toast').textContent,/\.$/,'no period at end of toast');
   }
   // Network failure (no HTTP status) is named as a connection problem.
-  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('Not signed in');
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});
     if(path==='/api/auth/otp/request')throw TypeError('Failed to fetch');throw Error('Unexpected')};
   const {root,document,location}=runtime('en','/login/',{preview:false,api});await settled();
   const input=root.querySelector('input');input.value='person@example.com';input.handlers.input.forEach(f=>f());
@@ -545,7 +578,7 @@ function signupApi(calls,overrides={}){
     calls.push([path,options?.data]);
     if(path==='/api/session')return {csrfToken:'test'};
     if(path==='/api/profile'){
-      if(!verified)throw Error('Not signed in');
+      if(!verified)throw Object.assign(Error("Not signed in"),{status:401});
       return {fullName:registered?'Sami Ahmed':'',email:'person@example.com',phone:null,registrationRequired:!registered};
     }
     if(path==='/api/auth/otp/request')return {status:'sent',challengeId:'test'};
@@ -676,7 +709,7 @@ test('stale duplicate-check response is ignored in favour of the latest input',a
   const resolvers=[];
   const api=async(path,options)=>{
     if(path==='/api/session')return {csrfToken:'test'};
-    if(path==='/api/profile')throw Error('Not signed in');
+    if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});
     if(path==='/api/auth/check')return new Promise(resolve=>resolvers.push({data:options.data,resolve}));
     throw Error('unexpected '+path);
   };
@@ -849,7 +882,7 @@ test('phone row description is smaller than the row value',async()=>{
 
 for(const lang of ["ar","en"])test(lang+" OTP resend shows one-minute countdown, persists deadline, enables at zero and restarts",async()=>{
   const calls=[];
-  const api=async(path,options)=>{calls.push(path);if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/profile")throw Error("Not signed in");if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"first"};if(path==="/api/auth/otp/resend")return {status:"sent",challengeId:"second"};throw Error("unexpected")};
+  const api=async(path,options)=>{calls.push(path);if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/profile")throw Object.assign(Error("Not signed in"),{status:401});if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"first"};if(path==="/api/auth/otp/resend")return {status:"sent",challengeId:"second"};throw Error("unexpected")};
   const {root,location,session,intervals,advance,now}=runtime(lang,"/login/",{api});
   await settled();
   root.querySelector("input").value="person@example.com";root.querySelector("input").handlers.input?.forEach(f=>f());
@@ -881,7 +914,7 @@ for(const lang of ["ar","en"])test(lang+" OTP resend shows one-minute countdown,
 // (the interval updated the detached button, then killed itself).
 for(const lang of ["ar","en"])test(lang+" projected OTP countdown ticks immediately, enables and restarts after resend",async()=>{
   const calls=[];
-  const api=async(path)=>{calls.push(path);if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/profile")throw Error("Not signed in");if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"first"};if(path==="/api/auth/otp/resend")return {status:"sent",challengeId:"second"};throw Error("unexpected")};
+  const api=async(path)=>{calls.push(path);if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/profile")throw Object.assign(Error("Not signed in"),{status:401});if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"first"};if(path==="/api/auth/otp/resend")return {status:"sent",challengeId:"second"};throw Error("unexpected")};
   const {root,location,intervals,advance}=runtime(lang,"/login/",{api,projectOtp:true});
   await settled();
   root.querySelector("input").value="person@example.com";root.querySelector("input").handlers.input?.forEach(f=>f());
@@ -1181,7 +1214,7 @@ for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local
   root.querySelector('.back').click();assert.equal(location.pathname,'/');
 });
 test('unauthenticated direct agent route redirects to login',async()=>{
-  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};throw Error('Not signed in')};
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};throw Object.assign(Error("Not signed in"),{status:401})};
   const {location}=runtime('en','/agents/',{api});await settled();await settled();assert.equal(location.pathname,'/login/');
 });
 
@@ -1213,7 +1246,7 @@ test('subscription directory search uses local aliases then safe external lookup
 test('deletion confirmation is explicit; accepted server request signs out and no restoration is automatic',async()=>{
  const expires=new Date(Date.now()+30*86400000).toISOString(),calls=[];
  let signedIn=true,pending=false;
- const api=async(path,opts)=>{calls.push([path,opts]);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile'){if(signedIn)return {fullName:'Fixture'};throw Error('signed out')}if(path==='/api/profile/deletion'){signedIn=false;pending=true;return {status:'deletion_pending',deadline:expires}}if(path==='/api/auth/otp/request')return {status:'sent',challengeId:'fixture'};if(path==='/api/auth/otp/verify')return {status:'deletion_pending',deletionDeadline:expires};if(path==='/api/auth/deletion/restore'){pending=false;signedIn=true;return {status:'verified'}}throw Error(path)};
+ const api=async(path,opts)=>{calls.push([path,opts]);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile'){if(signedIn)return {fullName:'Fixture'};throw Object.assign(Error("Not signed in"),{status:401})}if(path==='/api/profile/deletion'){signedIn=false;pending=true;return {status:'deletion_pending',deadline:expires}}if(path==='/api/auth/otp/request')return {status:'sent',challengeId:'fixture'};if(path==='/api/auth/otp/verify')return {status:'deletion_pending',deletionDeadline:expires};if(path==='/api/auth/deletion/restore'){pending=false;signedIn=true;return {status:'verified'}}throw Error(path)};
  const {root,overlay,location}=runtime('en','/',{api});await settled();await settled();
  root.querySelector('.account-delete').click();assert.match(overlay.textContent,/30 days/);assert.equal(pending,false);overlay.querySelector('.danger').click();await settled();assert.equal(pending,true);assert.equal(location.pathname,'/login/');
  const input=root.querySelector('input');input.value='0512345678';input.handlers.input?.forEach(fn=>fn());root.querySelector('.primary').click();await settled();assert.equal(location.pathname,'/otp/');
@@ -1303,7 +1336,7 @@ test('shared request logo refcounts overlapping page fetches, survives navigatio
 });
 test('authentication keeps its single existing loader and quiet typeahead never triggers wallet loader',async()=>{
  let rejectOtp;
- const api=async path=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('not signed in');if(path==='/api/auth/otp/request')return new Promise((_,reject)=>{rejectOtp=reject});throw Error(path)};
+ const api=async path=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});if(path==='/api/auth/otp/request')return new Promise((_,reject)=>{rejectOtp=reject});throw Error(path)};
  const {root,document}=runtime('en','/login/',{api});await settled();await settled();
  const input=root.querySelector('input');input.value='0512345678';input.handlers.input?.forEach(fn=>fn());root.querySelector('.primary').click();await settled();
  assert.ok(document.querySelector('.auth-loading-overlay'));assert.equal(document.querySelector('.wallet-action-loading'),null);assert.equal(root.getAttribute('aria-busy'),'true');
