@@ -20,3 +20,9 @@ test('Saudi date follows Riyadh midnight and directory alias search supports Ara
  assert.equal(s.safeSearch('person@example.com'),false);assert.equal(s.safeSearch('0500000000'),false);assert.equal(s.safeSearch('unknown service'),true);
  assert.equal(s.services.length,37);for(const service of s.services.filter(x=>x.logo)){assert.ok(service.logo.startsWith('/assets/'));assert.ok((await readFile('public'+service.logo)).length>20)}
 });
+
+test('exact Arabic/English utilities and safe grapheme initials',()=>{
+ const identity=ctx.window.RePaySubscriptions.genericIdentity;
+ const cases=[['الماء','💧'],['مويه','💧'],['كهرباء','⚡'],['Water','💧'],['Electricity','⚡'],['Gas','🔥'],['Internet','📶'],['شركة المياه','ش'],['Water Works Ltd','W'],['… مَتجر','مَ'],['! E\u0301cole','É']];
+ for(const [name,expected] of cases)assert.equal(identity(name).text,expected);
+});

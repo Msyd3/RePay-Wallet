@@ -54,7 +54,7 @@
     if(!p||!source)return;
     const i=document.createElement("input");i.className="fig-input";i.type=source.type;i.inputMode=source.inputMode;if(source.maxLength>=0)i.maxLength=source.maxLength;i.readOnly=source.readOnly;i.autocomplete=source.autocomplete;i.dir=opts.dir||source.dir||"auto";i.setAttribute("aria-label",opts.label||source.getAttribute("aria-label")||source.closest("label")?.textContent||"");
     i.placeholder=opts.placeholder??p.textContent.trim();i.value=source.value;if(opts.align)i.classList.add(opts.align==="right"?"fig-input-right":"fig-input-left");
-    i.addEventListener("input",()=>{i.value=RePay.digits(i.value);source.value=i.value;source.dispatchEvent(new Event("input",{bubbles:true}))});
+    i.addEventListener("input",e=>{if(e?.isComposing)return;if(i.type==="tel"||["numeric","decimal","tel"].includes(i.inputMode)||source.autocomplete==="username"&&/^[+\p{Nd}\s()-]*$/u.test(i.value)){if(RePay.normalizeField)RePay.normalizeField(i);else i.value=RePay.digits(i.value)}source.value=i.value;source.dispatchEvent(new Event("input",{bubbles:true}))});
     const parent=p.parentElement;parent.classList.add("fig-control-slot");p.classList.add("fig-text");p.replaceChildren(i);p.classList.add("w-full");return i;
   }
   function bindOtpFields(group,src,lang){
@@ -69,8 +69,8 @@
       inp.readOnly=src.readOnly;inp.placeholder=p.textContent.trim();inp.value=src.readOnly?"":src.value[i]||"";
       p.replaceChildren(inp);if(p!==b)p.classList.add("w-full","h-full");inputs.push(inp);
       inp.addEventListener("focus",()=>{if(inp.value)inp.select()});
-      inp.addEventListener("input",()=>{
-        if(inp.readOnly)return;
+      inp.addEventListener("input",e=>{
+        if(inp.readOnly||e?.isComposing)return;
         const value=digits(inp.value);
         // Mobile OTP suggestions insert all six digits in the first field.
         // Keep its maxlength large enough and distribute the complete value.
