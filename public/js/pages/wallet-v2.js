@@ -55,11 +55,13 @@ function apiErrorMessage(e){
     case "cooldown":return wait?t(`انتظر ${wait} ثانية قبل طلب رمز جديد`,`Wait ${wait} seconds before requesting a new code`):t("انتظر دقيقة قبل طلب رمز جديد","Wait a minute before requesting a new code");
     case "rate_limited":return t("طلبات رموز كثيرة، انتظر قليلًا","Too many code requests, wait a while");
     case "phone_required":return t("أدخل رقم الجوال","Enter your mobile number");
+    case "phone_verification_required":return t("سجّل الدخول ببريدك الموثّق، ثم فعّل رقم جوالك من الملف الشخصي","Sign in with your verified email, then activate your mobile number in Profile");
     case "email_verified":return t("البريد موثّق ولا يمكن تغييره","Verified email cannot be changed");
     case "phone_verified":return t("رقم الجوال موثّق ولا يمكن تغييره","Verified mobile number cannot be changed");
     case "invalid_format":return e.field==="email"?t("صيغة البريد غير صحيحة","Invalid email format"):e.field==="code"?t("الرمز يجب أن يكون ٦ أرقام","Code must be 6 digits"):t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format");
     case "email_mismatch":return t("البريد لا يطابق البريد المتحقق منه","Email does not match the verified email");
     case "email_verification_required":return t("تحقق من بريدك الإلكتروني أولًا","Verify your email first");
+    case "email_reverification_required":return t("سجّل الدخول برقم جوالك الأصلي، ثم وثّق بريدك من الملف الشخصي. إذا ما تقدر تدخل، تواصل معنا","Sign in with your original mobile number, then verify your email in Profile. Contact support if you cannot access it.");
     case "phone_verification_unavailable":return t("ربط الرقم غير متاح حاليا","Mobile linking is not available for this number yet");
     case "deletion_expired":return t("انتهت مهلة استعادة الحساب","The account recovery period has ended");
     case "reauthentication_required":return t("يلزم تسجيل الدخول من جديد للتحقق","Sign in again to verify your identity");
@@ -149,7 +151,9 @@ function editEmail(){
     if(send.disabled)return;
     const email=normalizedEmail(f.i.value);
     if(!email){toast(t("صيغة البريد غير صحيحة","Invalid email format"));return}
-    if(email.toLowerCase()===current.toLowerCase()){toast(t("هذا بريدك الحالي، أدخل بريدًا مختلفًا","This is your current email, enter a different one"));return}
+    // An existing contact is not necessarily an authenticated credential.
+    // The verified-email guard above still prevents changes; an unverified
+    // historical contact may prove the exact same address.
     const account=profile,done=beginProfileMutation();if(!done)return;send.disabled=true;
     try{
       const result=await walletRequest("/api/profile/email/request",{method:"POST",data:{email,language:lang}});if(profile!==account)return;
@@ -460,7 +464,7 @@ function otpDescription(){
   const phone=maskedOtpPhone;
   if(phoneLink&&phone)return t("تم إرسال رمز التحقق إلى جوالك ","Verification code sent to your mobile ")+"\u2066"+phone+"\u2069";
   if(maskedOtpEmail)return t("تم إرسال رمز التحقق إلى بريدك الإلكتروني ","Verification code sent to your email ")+"\u2066"+maskedOtpEmail+"\u2069";
-  if(phone)return t("سيصلك رمز التحقق على بريدك الإلكتروني المرتبط بالرقم ","Verification code will be sent to the email linked to ")+"\u2066"+phone+"\u2069";
+  if(phone)return t("تم إرسال رمز التحقق إلى جوالك ","Verification code sent to your mobile ")+"\u2066"+phone+"\u2069";
   return t("أدخل رمز التحقق المرسل إلى بريدك الإلكتروني","Enter the verification code sent to your email");
 }
 function normalizedName(value){
@@ -900,7 +904,7 @@ function otp(){
       }else{signupData=null;go(pendingTransfer?"approval":"profile",true)}
     }catch(e){
       toast(apiErrorMessage(e));
-      if(e.code==="session_expired"||e.code==="deletion_expired"){clearAccountState();go("login",true)}
+      if(e.code==="session_expired"||e.code==="deletion_expired"||e.code==="email_reverification_required"||e.code==="phone_verification_required"){clearAccountState();go("login",true)}
       else if(phoneLink&&(e.code==="already_registered"||e.code==="phone_verification_unavailable")){phoneLink=null;challenge=null;maskedOtpPhone=null;go(pendingTransfer?"approval":"profile",true)}
     }
     finally{verify.disabled=false;done()}

@@ -511,6 +511,68 @@ test('adding email from profile verifies on OTP page without footer, then saves'
   assert.ok(root.textContent.includes('new@example.com'));
   assert.deepEqual(calls.filter(c=>c[0].includes('/profile/email/')).map(c=>c[0]),['/api/profile/email/request','/api/profile/email/verify']);
 });
+for(const lang of ['ar','en'])test(lang+' historical email recovery uses original mobile OTP then re-verifies the unchanged email',async()=>{
+  const calls=[];let signedIn=false,emailVerified=false;
+  const email='legacy@example.com',profile=()=>({fullName:'Test User',email,emailVerified,phone:'05••••••78',phoneVerified:true,registrationRequired:false});
+  const api=async(path,options)=>{
+    calls.push([path,options?.data]);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile'){if(!signedIn)throw Object.assign(Error('Not signed in'),{status:401});return profile()}
+    if(path==='/api/auth/otp/request'){
+      if(options.data.email)throw Object.assign(Error('Recovery needed'),{status:403,code:'email_reverification_required',field:'email'});
+      assert.equal(options.data.phone,'+966512345678');return {status:'sent',challengeId:'phone-recovery'};
+    }
+    if(path==='/api/auth/otp/verify'){assert.equal(options.data.challengeId,'phone-recovery');signedIn=true;return {status:'verified'}}
+    if(path==='/api/profile/email/request'){assert.equal(options.data.email,email);return {status:'sent',challengeId:'email-recovery'}}
+    if(path==='/api/profile/email/verify'){assert.equal(options.data.challengeId,'email-recovery');emailVerified=true;return {status:'verified',profile:profile()}}
+    throw Error('Unexpected API '+path);
+  };
+  const {root,overlay,location,document}=runtime(lang,'/login/',{preview:false,api});await settled();
+  const input=root.querySelector('input');
+  input.value=email;input.handlers.input?.forEach(f=>f());root.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/login/','no signup or email challenge after recovery rejection');
+  assert.match(document.querySelector('.toast').textContent,lang==='ar'?/رقم جوالك الأصلي/:/original mobile number/);
+  input.value='0512345678';input.handlers.input?.forEach(f=>f());root.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/otp/');assert.match(root.querySelector('.auth-heading .muted').textContent,lang==='ar'?/جوالك/:/mobile/);
+  root.querySelector('input').value='123456';root.querySelector('input').handlers.input?.forEach(f=>f());root.querySelector('.primary').click();await settled();await settled();
+  assert.equal(location.pathname,'/');
+  const emailRow=()=>root.querySelectorAll('.settings-row').find(r=>r.textContent.includes(email));
+  assert.equal(emailRow().querySelector('.verified-check'),null);
+  emailRow().click();assert.equal(overlay.querySelector('input').value,email);
+  overlay.querySelector('.primary').click();await settled();assert.equal(location.pathname,'/otp/','unchanged unverified email can be submitted');
+  root.querySelector('input').value='654321';root.querySelector('input').handlers.input?.forEach(f=>f());root.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/');assert.equal(emailRow().querySelector('.verified-check')?.textContent,'✓');
+  assert.equal(calls.filter(([path])=>path==='/api/profile/email/request').length,1);
+});
+for(const lang of ['ar','en'])test(lang+' pending mobile requires independent email login before authenticated activation',async()=>{
+  const calls=[];let signedIn=false,linked=false;
+  const email='owner@example.com',phone='+966512345678',profile=()=>({fullName:'Fixture Owner',email,emailVerified:true,phone:'05••••••78',phoneVerified:linked,pendingPhone:linked?null:phone,registrationRequired:false});
+  const api=async(path,options)=>{
+    calls.push([path,options?.data]);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile'){if(!signedIn)throw Object.assign(Error('Not signed in'),{status:401});return profile()}
+    if(path==='/api/auth/otp/request'){
+      if(options.data.phone)throw Object.assign(Error('Activation needed'),{status:403,code:'phone_verification_required',field:'phone'});
+      assert.equal(options.data.email,email);return {status:'sent',challengeId:'email-login'};
+    }
+    if(path==='/api/auth/otp/verify'){assert.equal(options.data.challengeId,'email-login');signedIn=true;return {status:'verified'}}
+    if(path==='/api/profile/phone/request'){assert.equal(options.data.phone,phone);return {status:'sent',challengeId:'phone-activation'}}
+    if(path==='/api/profile/phone/verify'){assert.equal(options.data.challengeId,'phone-activation');linked=true;return {status:'verified',profile:profile()}}
+    throw Error('Unexpected API '+path);
+  };
+  const {root,location,document}=runtime(lang,'/login/',{preview:false,api});await settled();
+  const input=root.querySelector('input');input.value='0512345678';input.handlers.input?.forEach(f=>f());root.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/login/');assert.match(document.querySelector('.toast').textContent,lang==='ar'?/ببريدك الموثّق/:/verified email/);
+  input.value=email;input.handlers.input?.forEach(f=>f());root.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/otp/');
+  root.querySelector('input').value='123456';root.querySelector('input').handlers.input?.forEach(f=>f());root.querySelector('.primary').click();await settled();await settled();
+  assert.equal(location.pathname,'/');assert.ok(root.querySelector('.phone-activate'));
+  root.querySelector('.phone-activate').click();await settled();assert.equal(location.pathname,'/otp/');
+  root.querySelector('input').value='654321';root.querySelector('input').handlers.input?.forEach(f=>f());root.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/');assert.equal(root.querySelector('.phone-activate'),null);
+  assert.equal(calls.filter(([path])=>path==='/api/profile/phone/request').length,1);
+  assert.equal(calls.filter(([path])=>path==='/api/profile/phone/verify').length,1);
+});
 test('login and signup keep footer while OTP has none',async()=>{
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error('Not signed in'),{status:401});throw Error('no')};
   const login=runtime('en','/login/',{preview:false,api});await settled();
