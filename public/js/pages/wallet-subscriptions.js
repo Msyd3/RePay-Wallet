@@ -8,6 +8,7 @@ const services=[
 const byId=new Map(services.map(s=>[s.id,s]));
 const categories={video:["ترفيه","Entertainment"],music:["موسيقى","Music"],delivery:["توصيل","Delivery"],storage:["تخزين سحابي","Cloud storage"],ai:["ذكاء اصطناعي","AI"],shopping:["تسوق","Shopping"],software:["برامج","Software"],games:["ألعاب","Gaming"],productivity:["إنتاجية","Productivity"],utility:["أدوات","Utilities"],education:["تعليم","Education"],social:["تواصل اجتماعي","Social"],health:["صحة","Health"],other:["أخرى","Other"]};
 const currencies=["SAR","USD","EUR","GBP","AED","KWD","BHD","OMR","QAR","JPY","CAD","AUD","CHF","INR","CNY","EGP","JOD"],intervals=["daily","weekly","monthly","yearly"];
+const currencySymbols={SAR:"",USD:"$",EUR:"€",GBP:"£",AED:"د.إ",KWD:"د.ك",BHD:"د.ب",OMR:"ر.ع.",QAR:"ر.ق",JPY:"¥",CAD:"C$",AUD:"A$",CHF:"Fr",INR:"₹",CNY:"CN¥",EGP:"ج.م",JOD:"د.أ"};
 const digitsFor=c=>["KWD","BHD","OMR","JOD"].includes(c)?3:c==="JPY"?0:2;
 const plainDigits=s=>String(s??"").replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)-(d>="۰"?0x6f0:0x660)));
 function parseAmount(input,currency){
@@ -41,19 +42,33 @@ function normalizeRecord(r){
 const normalizeSearch=s=>String(s??"").normalize("NFKD").replace(/[\u064b-\u065f\u0670]/g,"").replace(/[أإآ]/g,"ا").replace(/[^\p{L}\p{N}]+/gu," ").toLowerCase().trim();
 const findServices=q=>{const words=normalizeSearch(q).split(" ").filter(Boolean);return services.filter(s=>words.every(w=>normalizeSearch(s.name+" "+s.aliases+" "+s.id).includes(w)))};
 const safeSearch=q=>q.length>=2&&q.length<=80&&!/@|https?:|www\.|\d{7}|[\u0000-\u001f\u007f]/i.test(q);
+// Exact generic names only: avoid treating e.g. "Water Works Ltd" as a utility bill.
+const utilityAliases=[
+ ["💧",["water","water bill","water utility","water utilities","ماء","الماء","مياه","المياه","مويه","المويه","فاتورة الماء","فاتوره الماء","فاتورة المياه","فاتوره المياه","فاتورة مويه"]],
+ ["⚡",["electricity","electricity bill","electric bill","power bill","كهرباء","الكهرباء","فاتورة الكهرباء","فاتوره الكهرباء","فاتورة كهرباء"]],
+ ["🔥",["gas","gas bill","natural gas","غاز","الغاز","فاتورة الغاز","فاتوره الغاز"]],
+ ["📶",["internet","internet bill","wifi","wi fi","broadband","انترنت","الانترنت","نت","النت","فاتورة الانترنت","فاتورة النت"]]
+].flatMap(([emoji,aliases])=>aliases.map(alias=>[normalizeSearch(alias),emoji]));
+const utilityMap=new Map(utilityAliases);
+function genericIdentity(name){
+ const value=String(name??"").trim().normalize("NFC"),utility=utilityMap.get(normalizeSearch(value));
+ if(utility)return {text:utility,utility:true};
+ // Segment a user's name as graphemes so Arabic combining marks and accent marks stay together.
+ const segments=typeof Intl.Segmenter==="function"?Array.from(new Intl.Segmenter(undefined,{granularity:"grapheme"}).segment(value),x=>x.segment):Array.from(value);
+ const first=segments.find(x=>/[\p{L}\p{N}]/u.test(x));
+ return {text:first||"·",utility:false};
+}
 function createController(D){
  const {root,overlay,el,append,btn,image,title,muted,money,nav,primary,secondary,sheet,closeSheet,toast,t,go,renderWallet,getProfile,getLang,currentPage,api}=D;
  let account=null,records=null,loading=false,failed=false,monthOffset=0,flip=0,expanded=new Set(),seq=0,mutation=false;
  const active=p=>getProfile()===p&&currentPage()==="subscriptions";
  function reset(){account=null;records=null;loading=false;failed=false;monthOffset=0;flip=0;expanded=new Set();seq++;mutation=false}
  function ensureAccount(){const p=getProfile();if(account!==p){reset();account=p}return p}
- function genericMark(){
-  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
-  svg.setAttribute("class","subs-generic-mark");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.7");svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");
-  const rect=document.createElementNS(ns,"rect");rect.setAttribute("x","4");rect.setAttribute("y","5");rect.setAttribute("width","16");rect.setAttribute("height","14");rect.setAttribute("rx","3");
-  const path=document.createElementNS(ns,"path");path.setAttribute("d","M4 10h16M8 15h4");svg.append(rect,path);return svg;
+ function icon(s,cls="subs-icon"){
+  const mark=genericIdentity(s.name),logo=mark.utility?null:byId.get(s.serviceId||s.id)?.logo||s.logo||null;
+  const wrap=el("span",cls+(logo?" subs-brand-icon":" subs-generic-icon"));wrap.setAttribute("aria-hidden","true");
+  wrap.append(logo?image(logo,"",""):el("span","subs-generic-mark"+(mark.utility?" subs-utility-mark":""),mark.text));return wrap;
  }
- function icon(s,cls="subs-icon"){const logo=byId.get(s.serviceId||s.id)?.logo||s.logo||null,wrap=el("span",cls+(logo?" subs-brand-icon":" subs-generic-icon"));wrap.setAttribute("aria-hidden","true");wrap.append(logo?image(logo,"",""):genericMark());return wrap}
  function stacked(items,cls="subs-stack-icon"){const wrap=el("span",cls+(items.length>1?" stacked":""));wrap.setAttribute("aria-hidden","true");for(const item of items.slice(0,3).reverse())wrap.append(icon(item,"subs-stack-item"));return wrap}
  function amount(n,c){return c==="SAR"?money(formatMinor(n,c),true):append(el("span","amount subs-currency-amount"),el("small","subs-currency-code",c),el("span","",formatMinor(n,c)))}
  function amounts(items,zero=false){const wrap=el("span","subs-totals"),sums=totals(items);if(!sums.length&&zero)sums.push(["SAR",0]);for(const [c,n] of sums)wrap.append(amount(n,c));if(!sums.length)wrap.append(el("span","amount","—"));return wrap}
@@ -79,20 +94,23 @@ function createController(D){
  function openForm(service=null,record=null){
   const p=ensureAccount();if(!p)return go("login");if(mutation){toast(t("انتظر اكتمال التحديث الحالي","Wait for the current update"));return}
   const now=todayISO(),next=dateInput(t("الدفعة التالية","Next payment"),record?.nextPaymentDate||now);
-  const currency=select(currencies.map(c=>[c,c]),record?.currency||"SAR","subs-currency-select",t("العملة","Currency"));currency.dir="ltr";
+  const currency=select(currencies.map(c=>[c,c+(currencySymbols[c]?" · "+currencySymbols[c]:"")]),record?.currency||"SAR","subs-currency-select",t("العملة","Currency"));currency.dir="ltr";
+  const symbol=el("span","subs-currency-symbol");symbol.setAttribute("aria-hidden","true");
+  const currencyControl=append(el("span","subs-currency-control"),symbol,currency);
+  const syncCurrency=()=>symbol.replaceChildren(currency.value==="SAR"?image("/assets/sar-ink.svg","subs-sar-symbol",""):el("span","",currencySymbols[currency.value]||currency.value));syncCurrency();
   const value=el("input","subs-amount-input");value.type="text";value.dir="ltr";value.inputMode="decimal";value.autocomplete="off";value.placeholder="0";value.maxLength=14;value.setAttribute("aria-label",t("قيمة الاشتراك","Subscription amount"));value.value=record?(record.amountMinor/10**digitsFor(record.currency)).toFixed(digitsFor(record.currency)):"";
   const recurrence=select(intervals.map(i=>[i,t(...intervalLabels[i])]),record?.interval||"monthly","subs-interval-select",t("التكرار","Recurrence"));
   const name=el("input","subs-name-input subs-search");name.type="text";name.dir="auto";name.autocomplete="off";name.maxLength=100;name.placeholder=t("اكتب اسم الاشتراك","Enter subscription name");name.setAttribute("aria-label",name.placeholder);name.value=record?.name||service?.name||"";
   const originalName=name.value.trim(),originalServiceId=record?.serviceId||service?.id||null;
   let selected=originalServiceId?{...(byId.get(originalServiceId)||service||{}),id:originalServiceId}:null;
-  const brand=el("span","subs-name-brand");const refreshBrand=()=>brand.replaceChildren(icon(selected||{},"subs-name-icon"));refreshBrand();
+  const brand=el("span","subs-name-brand");const refreshBrand=()=>brand.replaceChildren(icon({...selected,name:name.value},"subs-name-icon"));refreshBrand();
   const suggestions=el("div","subs-suggestions subs-directory-list");
   suggestions.setAttribute("aria-live","polite");
   const nameControl=append(el("div","subs-name-control"),brand,name);
   const nameRow=formRow(t("الاسم","Name"),nameControl);
-  const amountControl=append(el("div","subs-amount-entry"),currency,value);amountControl.dir="ltr";
+  const amountControl=append(el("div","subs-amount-entry"),currencyControl,value);amountControl.dir="ltr";
   const fields=append(el("section","subs-form-fields subs-compact-fields"),nameRow,suggestions,formRow(t("المبلغ","Amount"),amountControl),formRow(t("التكرار","Recurrence"),recurrence),formRow(t("الدفعة التالية","Next payment"),next));
-  const status=muted(t("سجل للمتابعة فقط. لا يفعّل هذا اشتراكًا أو خصمًا أو صلاحية دفع.","Tracking only. This does not activate a subscription, charge you, or authorize payment."));
+  const status=muted(t("سجل للمتابعة فقط. لا يفعّل هذا اشتراكًا أو خصمًا أو صلاحية دفع","Tracking only. This does not activate a subscription, charge you, or authorize payment"));
   let querySeq=0,timer=null,removeButton=null;
   const values=()=>{
    const displayName=name.value.trim(),amt=parseAmount(value.value,currency.value),nextDate=next.value,startDate=record?.startedDate||(nextDate<now?nextDate:now);
@@ -118,7 +136,7 @@ function createController(D){
    selected=q===originalName&&originalServiceId?{...(byId.get(originalServiceId)||service||{}),id:originalServiceId}:matches.find(s=>normalizeSearch(s.name)===normalizeSearch(q))||null;
    refreshBrand();suggestions.replaceChildren();syncSave();if(!q)return;
    for(const s of matches.slice(0,5))suggestions.append(listItem(s));
-   suggestions.append(btn(t("استخدام اسم مخصص: "+q,"Use custom name: "+q),()=>pick({id:null,name:q}),"subs-custom-btn"));
+   suggestions.append(append(btn("",()=>pick({id:null,name:q}),"subs-custom-btn"),icon({name:q},"subs-list-logo"),el("span","",t("استخدام اسم مخصص: "+q,"Use custom name: "+q))));
    if(matches.length===0){
     const hint=el("p","muted subs-search-status",safeSearch(q)?t("جارٍ البحث عن الخدمة…","Searching for the service…"):t("أدخل اسم الخدمة فقط، أو أضفها يدويًا","Enter just the service name, or add it manually"));suggestions.append(hint);
     if(safeSearch(q))timer=setTimeout(async()=>{if(stamp!==querySeq||!name.isConnected||!active(p))return;try{
@@ -130,7 +148,7 @@ function createController(D){
    }
   }
   name.addEventListener("input",updateName);
-  value.addEventListener("input",syncSave);currency.addEventListener("change",syncSave);recurrence.addEventListener("change",syncSave);next.addEventListener("input",syncSave);next.addEventListener("change",syncSave);
+  value.addEventListener("input",syncSave);currency.addEventListener("change",()=>{syncCurrency();syncSave()});recurrence.addEventListener("change",syncSave);next.addEventListener("input",syncSave);next.addEventListener("change",syncSave);
   if(record)removeButton=btn(t("حذف","Delete"),()=>{if(!mutation)confirmRemoval(record,service)},"pill subs-remove");
   const actions=record?append(el("div","subs-edit-actions"),save,removeButton):save;
   subscriptionSheet(record?t("تعديل الاشتراك","Edit subscription"):t("اشتراك جديد","New subscription"),[fields,status,actions]);
@@ -143,7 +161,7 @@ function createController(D){
     if(active(p)){closeSheet(false);renderWallet();toast(t("تم حذف الاشتراك من القائمة","Subscription removed from list"))}await load(true);
    }catch{if(active(p))toast(t("تعذر حذف الاشتراك","Could not remove subscription"))}
    finally{if(getProfile()===p){mutation=false;remove.disabled=false}}
-  });remove.classList.add("danger");subscriptionSheet(t("حذف الاشتراك","Remove subscription"),[muted(t("سيُحذف من متابعتك في ري باي فقط. لن يلغي اشتراكك لدى مقدم الخدمة.","This only removes it from RePay tracking. It does not cancel your subscription with the provider.")),remove,secondary(t("إلغاء","Cancel"),()=>openForm(service,record))]);
+  });remove.classList.add("danger");subscriptionSheet(t("حذف الاشتراك","Remove subscription"),[muted(t("سيُحذف من متابعتك في ري باي فقط. لن يلغي اشتراكك لدى مقدم الخدمة","This only removes it from RePay tracking. It does not cancel your subscription with the provider")),remove,secondary(t("إلغاء","Cancel"),()=>openForm(service,record))]);
  }
  const detail=r=>openForm(byId.get(r.serviceId)||{id:null,name:r.name,category:"other"},r);
  function render(){
@@ -181,5 +199,5 @@ function createController(D){
  }
  return {render,reset};
 }
-window.RePaySubscriptions={createController,services,currencies,normalizeRecord,parseAmount,formatMinor,advanceDate,occurrences,totals,findServices,safeSearch,todayISO};
+window.RePaySubscriptions={createController,services,currencies,normalizeRecord,parseAmount,formatMinor,advanceDate,occurrences,totals,findServices,safeSearch,todayISO,genericIdentity};
 })();

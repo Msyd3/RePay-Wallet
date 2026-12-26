@@ -35,9 +35,23 @@ for (let i = 1; i <= 10; i++) {
   for (const suffix of ['.svg', '-still.svg'])
     await writeFile(`${output}/assets/avatars/${id}${suffix}`, alias);
 }
+// Deterministic release fingerprint includes all source assets/scripts and build logic.
+// No account or session data is involved. Demo builds have no release checker.
+const releaseHasher=createHash('sha256');
+async function hashTree(dir,prefix=''){
+  for(const entry of (await readdir(dir,{withFileTypes:true})).sort((a,b)=>a.name.localeCompare(b.name,'en'))){
+    const path=prefix+entry.name;
+    if(entry.isDirectory())await hashTree(`${dir}/${entry.name}`,path+'/');
+    else if(entry.isFile())releaseHasher.update(path+'\0').update(await readFile(`${dir}/${entry.name}`)).update('\0');
+  }
+}
+await hashTree('public');releaseHasher.update(await readFile(new URL(import.meta.url)));
+const releaseVersion=releaseHasher.digest('hex').slice(0,24);
+if(!demo)await writeFile(`${output}/release.json`,JSON.stringify({version:releaseVersion})+'\n');
 for (const name of await readdir(output)) {
   if (!name.endsWith('.html')) continue;
   let html = await readFile(`${output}/${name}`, 'utf8');
+  if(!demo)html=html.replace('name="repay-release" content="development"',`name="repay-release" content="${releaseVersion}"`);
   // Local demo pages must never contact production, even if loaded without preview=1.
   if (demo) html = html.replace(/<head(?:\s[^>]*)?>/i, match => match + `<meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'">`);
   for (const match of html.matchAll(/(?:src|href)="((?:js|css)\/[^"?]+)"/g)) {

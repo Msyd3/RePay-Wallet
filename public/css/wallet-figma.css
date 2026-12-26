@@ -80,4 +80,4 @@ button,input,select,textarea,a,label{touch-action:manipulation}
 html,body{touch-action:manipulation}
 
 /* Neutral focus indicators for projected controls (keyboard and assistive use). */
-.fig-page .fig-otp:focus-visible,.fig-page .fig-input:focus-visible,.fig-page [role=button]:focus-visible{outline:2px solid #606060;outline-offset:2px}
+.fig-page .fig-otp:focus-visible,.fig-page .fig-input:focus-visible{outline:none;background-color:#e6e6e9}.fig-page [role=button]:focus-visible{outline:2px solid #606060;outline-offset:2px}

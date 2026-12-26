@@ -1,6 +1,27 @@
 "use strict";
 window.RePay = (() => {
   const digits = value => String(value ?? "").replace(/[٠-٩۰-۹]/g, d => String(d.charCodeAt(0) - (d >= "۰" ? 0x06F0 : 0x0660)));
+  // Capture numeric input before local validators. Preserve selection, skip IME
+  // composition and never normalize email/password/date/opaque text fields.
+  const normalizeField = (input, transform=digits) => {
+    const before=String(input.value??""),after=transform(before);if(before===after)return;
+    const start=input.selectionStart,end=input.selectionEnd,direction=input.selectionDirection;
+    input.value=after;
+    if(typeof start==="number"&&typeof end==="number"&&typeof input.setSelectionRange==="function"){
+      try{input.setSelectionRange(transform(before.slice(0,start)).length,transform(before.slice(0,end)).length,direction||"none")}catch{}
+    }
+  };
+  const normalizeNumericInput = event => {
+    const input=event.target;if(event.isComposing||String(input?.tagName||"").toLowerCase()!=="input"||input.readOnly)return;
+    if(!["text","tel","number","search"].includes(input.type||"text"))return;
+    const mode=input.inputMode;
+    if(!["numeric","decimal","tel"].includes(mode)&&!["tel","number"].includes(input.type))return;
+    normalizeField(input,mode==="decimal"?v=>digits(v).replace(/٫/g,"."):digits);
+  };
+  if(typeof document!=="undefined"){
+    document.addEventListener?.("input",normalizeNumericInput,true);
+    document.addEventListener?.("compositionend",normalizeNumericInput,true);
+  }
   const phone = value => digits(value).replace(/\D/g, "").slice(0, 10);
   const validPhone = value => /^05\d{8}$/.test(value);
   const money = (minor, decimals = 2) => {
@@ -152,5 +173,5 @@ window.RePay = (() => {
     if (toastTimer !== null) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => node.remove(), Math.max(4000, Math.min(9000, text.length * 70)));
   }
-  return { digits, phone, validPhone, money, safeId, validateReceipt, api, clearChallenge, clearSession:reset, toast };
+  return { digits, normalizeField, normalizeNumericInput, phone, validPhone, money, safeId, validateReceipt, api, clearChallenge, clearSession:reset, toast };
 })();

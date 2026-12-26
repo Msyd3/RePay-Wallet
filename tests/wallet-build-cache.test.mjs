@@ -11,7 +11,7 @@ test('published wallet uses fresh stable paths and version hashes and exact new 
   try {
     const publicDir = join(root, 'public');
     for (const dir of ['js/pages', 'css', 'assets/avatars', 'legal']) await mkdir(join(publicDir, dir), { recursive: true });
-    const html = '<link rel="stylesheet" href="css/wallet-v2.css"><script defer src="js/pages/wallet-v2.js"></script>';
+    const html = '<meta name="repay-release" content="development"><link rel="stylesheet" href="css/wallet-v2.css"><script defer src="js/pages/wallet-v2.js"></script>';
     const script = '// current wallet';
     const css = 'body{color:#1d1d1f}';
     await writeFile(join(publicDir, 'js/pages/wallet-v2.js'), script);
@@ -34,6 +34,10 @@ test('published wallet uses fresh stable paths and version hashes and exact new 
       assert.ok(built.includes('href="' + cssPath + '?v=' + hash(css) + '"'), page);
       assert.ok(!built.includes('src="js/pages/wallet-v2.js?v='));
     }
+    const release=JSON.parse(await readFile(join(dist,'release.json'),'utf8'));
+    assert.match(release.version,/^[0-9a-f]{24}$/);
+    assert.ok((await readFile(join(dist,'index.html'),'utf8')).includes('name="repay-release" content="'+release.version+'"'));
+    assert.equal(await readFile(join(dist,'js/pages/wallet-v2.current.js'),'utf8'),script);
     assert.equal(await readFile(join(dist, scriptPath),'utf8'),script);
     assert.equal(await readFile(join(dist, cssPath),'utf8'),css);
     assert.equal(await readFile(join(dist, 'js/pages/wallet-v2.js'),'utf8'),script);

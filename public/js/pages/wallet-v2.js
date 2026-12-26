@@ -60,7 +60,7 @@ function apiErrorMessage(e){
     case "invalid_format":return e.field==="email"?t("صيغة البريد غير صحيحة","Invalid email format"):e.field==="code"?t("الرمز يجب أن يكون ٦ أرقام","Code must be 6 digits"):t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format");
     case "email_mismatch":return t("البريد لا يطابق البريد المتحقق منه","Email does not match the verified email");
     case "email_verification_required":return t("تحقق من بريدك الإلكتروني أولًا","Verify your email first");
-    case "phone_verification_unavailable":return t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet");
+    case "phone_verification_unavailable":return t("ربط الرقم غير متاح حاليا","Mobile linking is not available for this number yet");
     case "deletion_expired":return t("انتهت مهلة استعادة الحساب","The account recovery period has ended");
     case "reauthentication_required":return t("يلزم تسجيل الدخول من جديد للتحقق","Sign in again to verify your identity");
     case "session_expired":return t("انتهت جلستك، سجل الدخول من جديد","Session expired, sign in again");
@@ -174,7 +174,7 @@ function legalLink(type){
 }
 function legal(type){
   const heading=type==="privacy"?t("سياسة الخصوصية","Privacy policy"):t("الشروط والأحكام","Terms & conditions");
-  sheet(heading,legalVersion?"":t("سيتم إتاحة النص المعتمد قبل التسجيل.","The approved document will be available before registration."),[legalVersion?legalLink(type):null,secondary(t("إغلاق","Close"),()=>closeSheet())],{native:true})
+  sheet(heading,legalVersion?"":t("سيتم إتاحة النص المعتمد قبل التسجيل","The approved document will be available before registration"),[legalVersion?legalLink(type):null,secondary(t("إغلاق","Close"),()=>closeSheet())],{native:true})
 }
 // Row icons recreated from the uploaded icon set (thick rounded stroke),
 // one consistent 22px size. Built as real SVG DOM nodes: CSS mask
@@ -223,7 +223,7 @@ function profileScreen(){
   const phoneRow=settingsRow(t("رقم الجوال","Phone"),"\u2066"+phoneDisplay+"\u2069",phoneVerified?()=>toast(t("رقم الجوال موثّق ولا يمكن تغييره","Verified mobile number cannot be changed")):!pendingPhone?addPhone:null,"phone",phoneVerified&&!pendingPhone);
   phoneRow.classList.add("phone-row");
   const phoneValue=phoneRow.querySelector(".value");
-  const phoneDescription=el("small","phone-description",pendingPhone?(pendingPhone.startsWith("+966")?t("بانتظار التفعيل","Awaiting activation"):t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet")):phoneVerified?t("مفعّل","Active"):"");
+  const phoneDescription=el("small","phone-description",pendingPhone?(pendingPhone.startsWith("+966")?t("بانتظار التفعيل","Awaiting activation"):t("ربط الرقم غير متاح حاليا","Mobile linking is not available for this number yet")):phoneVerified?t("مفعّل","Active"):"");
   if(phoneDescription.textContent)phoneValue.append(phoneDescription);
   if(pendingPhone&&pendingPhone.startsWith("+966")){
     const activate=btn(t("تفعيل","Activate"),()=>startPhoneLink(pendingPhone),"phone-activate");
@@ -312,7 +312,7 @@ function cardName(card){return card.brand==="mada"?t("مدى","mada"):card.brand
 function cardDisplayName(card){return card.nickname||cardName(card)}
 function editCardNickname(card){
   if(!profile||cardMutating())return;
-  const account=profile,f=field(t("اسم البطاقة","Card name"),t("اختياري","Optional"),"text",card.nickname||"");
+  const account=profile,f=field(t("اسم البطاقة","Card name"),"","text",card.nickname||"");
   f.i.maxLength=40;f.i.autocomplete="off";f.i.setAttribute("aria-label",t("اسم البطاقة","Card name"));
   const save=primary(t("حفظ","Save"),async()=>{
     if(cardSaving||profile!==account)return;
@@ -330,7 +330,7 @@ function editCardNickname(card){
     }catch(e){if(profile===account)toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر تحديث اسم البطاقة","Could not update card name"))}
     finally{cardSaving=false;save.disabled=false}
   });
-  sheet(t("تعديل اسم البطاقة","Edit card name"),t("اسم تعريفي فقط، لا تدخل بيانات بطاقتك أو رقم هاتفك.","A label only. Do not enter card details or your phone number."),[f.l,append(el("div","sheet-actions"),save,secondary(t("إلغاء","Cancel"),()=>closeSheet()))],{native:true});
+  sheet(t("تعديل اسم البطاقة","Edit card name"),t("اسم تعريفي فقط، لا تدخل بيانات بطاقتك أو رقم هاتفك","A label only. Do not enter card details or your phone number"),[f.l,append(el("div","sheet-actions"),save,secondary(t("إلغاء","Cancel"),()=>closeSheet()))],{native:true});
 }
 function cardListStatus(){
   if(!available()){root.append(note(t("سجل الدخول لعرض بطاقاتك","Sign in to see your cards")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return false}
@@ -397,11 +397,11 @@ function cardDetailScreen(){
   const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{if(value)updateCard(c,"primary")},isPrimary||cardMutating());
   const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("تفضيل تجريبي فقط، لا يصرّح بالدفع","Test preference only, not payment authorization"),c.agentEnabled===true,value=>updateCard(c,"agent",value),cardMutating());
   const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));remove.disabled=cardMutating();
-  const nameSetting=settingsRow(t("اسم البطاقة","Card name"),c.nickname||t("اختياري","Optional"),()=>editCardNickname(c),"card");
+  const nameSetting=settingsRow(t("اسم البطاقة","Card name"),c.nickname||"",()=>editCardNickname(c),"card");
   nameSetting.classList.add("card-name-setting");nameSetting.disabled=cardMutating();
   root.append(summary,group(nameSetting,primarySetting,agentSetting,remove));
 }
-function transactionScreen(){root.append(nav(),title(t("العمليات","Transactions")),note(t("سجل عمليات الدفع غير متاح حاليًا.","Payment history is not available yet.")))}
+function transactionScreen(){root.append(nav(),title(t("العمليات","Transactions")),note(t("سجل عمليات الدفع غير متاح حاليًا","Payment history is not available yet")))}
 const subscriptionController=window.RePaySubscriptions.createController({root,overlay,el,append,btn,image,title,muted,money,nav,primary,secondary,sheet,closeSheet,toast,t,go,renderWallet:render,getProfile:()=>profile,getLang:()=>lang,currentPage:page,api:(...args)=>walletRequest(...args)});
 function subscriptionScreen(){subscriptionController.render()}
 function addCard(){
@@ -450,14 +450,14 @@ function addCard(){
   warning.dir=lang==="ar"?"rtl":"ltr";
   root.append(append(el("div","add-card-form"),warning,options,save));
 }
-function legacyApproval(){root.append(nav("profile"),title(t("الموافقة على التحويل","Transfer approval")));if(loading){root.append(note(t("جارٍ التحقق من الجلسة…","Checking session…")));return}if(!profile){root.append(note(t("سجّل الدخول للاستعراض الآمن لطلب التحويل.","Sign in to securely view your transfer request.")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}if(!transferReview&&!transferError&&!transferLoading){transferLoading=true;walletRequest("/api/wallet/transfer-reviews/"+pendingTransfer).then(r=>{if(r.id!==pendingTransfer||r.currency!=="SAR"||r.demo!==true||!Number.isSafeInteger(r.amountMinor)||r.amountMinor<=0)throw Error();transferReview=r}).catch(()=>transferError=true).finally(()=>{transferLoading=false;render()})}if(!transferReview){root.append(note(transferError?t("انتهت صلاحية الطلب أو لم يعد متاحًا. اطلب تحويلًا جديدًا من المحادثة.","This request expired or is unavailable. Request a new transfer in chat."):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}root.append(append(el("div","hero"),append(el("div","card-icon"),image(assets+"fc1017414bca29e4.svg")),money(RePay.money(transferReview.amountMinor)),muted(t("إلى ","To ")+String(transferReview.recipient||""))),note(t("عملية تجريبية فقط — لا يتم تحويل أو خصم الأموال.","Pilot preview only — no funds are sent or charged.")),group(append(el("div","detail"),el("strong","",t("تفاصيل العملية","Transaction details")),muted(transferReview.note||t("تحويل من ري باي","RePay transfer")))),spacer());if(approvalDecision)root.append(note(approvalDecision==="approve"?t("تم تسجيل إشعار التجربة فقط، لم يتم تحويل الأموال.","Demo acknowledged only; no money was transferred."):t("تم رفض الطلب التجريبي.","Demo request denied.")),primary(t("العودة للبروفايل","Back to profile"),()=>go("profile")));else {const confirmButton=primary(t("تأكيد تجريبي","Demo confirm"),async()=>{confirmButton.disabled=true;try{await walletRequest("/api/wallet/transfer-reviews/"+pendingTransfer+"/acknowledge",{method:"POST"});approvalDecision="approve";render()}catch{confirmButton.disabled=false;toast(t("تعذر تسجيل التجربة","Unable to acknowledge demo"))}});root.append(append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>{approvalDecision="deny";render()}),confirmButton))}}
-function approval(){root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")),note(t("لا يوجد طلب دفع موثّق من الخادم. لا يمكن تنفيذ أي عملية.","No verified payment request from the server. No transaction can be executed.")))}
+function legacyApproval(){root.append(nav("profile"),title(t("الموافقة على التحويل","Transfer approval")));if(loading){root.append(note(t("جارٍ التحقق من الجلسة…","Checking session…")));return}if(!profile){root.append(note(t("سجّل الدخول للاستعراض الآمن لطلب التحويل","Sign in to securely view your transfer request")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}if(!transferReview&&!transferError&&!transferLoading){transferLoading=true;walletRequest("/api/wallet/transfer-reviews/"+pendingTransfer).then(r=>{if(r.id!==pendingTransfer||r.currency!=="SAR"||r.demo!==true||!Number.isSafeInteger(r.amountMinor)||r.amountMinor<=0)throw Error();transferReview=r}).catch(()=>transferError=true).finally(()=>{transferLoading=false;render()})}if(!transferReview){root.append(note(transferError?t("انتهت صلاحية الطلب أو لم يعد متاحًا. اطلب تحويلًا جديدًا من المحادثة","This request expired or is unavailable. Request a new transfer in chat"):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}root.append(append(el("div","hero"),append(el("div","card-icon"),image(assets+"fc1017414bca29e4.svg")),money(RePay.money(transferReview.amountMinor)),muted(t("إلى ","To ")+String(transferReview.recipient||""))),note(t("عملية تجريبية فقط — لا يتم تحويل أو خصم الأموال","Pilot preview only — no funds are sent or charged")),group(append(el("div","detail"),el("strong","",t("تفاصيل العملية","Transaction details")),muted(transferReview.note||t("تحويل من ري باي","RePay transfer")))),spacer());if(approvalDecision)root.append(note(approvalDecision==="approve"?t("تم تسجيل إشعار التجربة فقط، لم يتم تحويل الأموال","Demo acknowledged only; no money was transferred"):t("تم رفض الطلب التجريبي","Demo request denied")),primary(t("العودة للبروفايل","Back to profile"),()=>go("profile")));else {const confirmButton=primary(t("تأكيد تجريبي","Demo confirm"),async()=>{confirmButton.disabled=true;try{await walletRequest("/api/wallet/transfer-reviews/"+pendingTransfer+"/acknowledge",{method:"POST"});approvalDecision="approve";render()}catch{confirmButton.disabled=false;toast(t("تعذر تسجيل التجربة","Unable to acknowledge demo"))}});root.append(append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>{approvalDecision="deny";render()}),confirmButton))}}
+function approval(){root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")),note(t("لا يوجد طلب دفع موثّق من الخادم. لا يمكن تنفيذ أي عملية","No verified payment request from the server. No transaction can be executed")))}
 function otpDescription(){
   const phone=maskedOtpPhone;
   if(phoneLink&&phone)return t("تم إرسال رمز التحقق إلى جوالك ","Verification code sent to your mobile ")+"\u2066"+phone+"\u2069";
   if(maskedOtpEmail)return t("تم إرسال رمز التحقق إلى بريدك الإلكتروني ","Verification code sent to your email ")+"\u2066"+maskedOtpEmail+"\u2069";
   if(phone)return t("سيصلك رمز التحقق على بريدك الإلكتروني المرتبط بالرقم ","Verification code will be sent to the email linked to ")+"\u2066"+phone+"\u2069";
-  return t("أدخل رمز التحقق المرسل إلى بريدك الإلكتروني.","Enter the verification code sent to your email.");
+  return t("أدخل رمز التحقق المرسل إلى بريدك الإلكتروني","Enter the verification code sent to your email");
 }
 function normalizedName(value){
   const name=String(value??"").trim().replace(/\s+/gu," ");
@@ -538,7 +538,7 @@ function createDuplicateChecker({request,onResult,delay=600}){
   };
 }
 function numericField(f,max){
-  const normalize=()=>{f.i.value=RePay.digits(f.i.value).replace(/[^0-9]/g,"").slice(0,f.i.maxLength>0?f.i.maxLength:max)};
+  const normalize=e=>{if(e?.isComposing)return;RePay.normalizeField(f.i,v=>RePay.digits(v).replace(/[^0-9]/g,"").slice(0,f.i.maxLength>0?f.i.maxLength:max))};
   f.i.inputMode="numeric";f.i.maxLength=max;f.i.dir="ltr";f.i.addEventListener("input",normalize);return normalize;
 }
 function authHeading(heading,description,withLogo=true){
@@ -669,7 +669,7 @@ function addPhone(){
       try{localStorage.setItem("repay-country",countrySelect.value)}catch{}
       if(result.status==="pending_saved"){
         const updated=await walletRequest("/api/profile");if(profile!==account)return;profile=updated;closeSheet();render();
-        toast(t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet"));return;
+        toast(t("ربط الرقم غير متاح حاليا","Mobile linking is not available for this number yet"));return;
       }
       if(result.status==="already_linked"){const updated=await walletRequest("/api/profile");if(profile!==account)return;profile=updated;closeSheet();render();return}
       if(result.status!=="sent")throw reasonError(result);
@@ -697,7 +697,7 @@ function authForm(signup=false,verified=false){
   const phone=authField(phoneLabel,"",signup||verified?"tel":"text",verified?(signupData?.pendingPhone?maskedPhone(signupData.pendingPhone):profile?.phone||maskedOtpPhone||""):signup?(signupPrefill?.phone||""):rememberedLogin());
   phone.i.setAttribute("aria-label",phoneLabel);phone.i.autocomplete=signup||verified?"tel-national":"username";phone.i.required=!verified;
   phone.i.readOnly=verified||!apiReady;
-  phone.i.addEventListener("input",()=>{phone.i.value=RePay.digits(phone.i.value)});
+  phone.i.addEventListener("input",e=>{if(!e?.isComposing&&/^[+\p{Nd}\s()-]*$/u.test(phone.i.value))RePay.normalizeField(phone.i)});
   if(signup&&!verified)numericField(phone,15);else{phone.i.dir="ltr";phone.i.classList.add("phone-bidi")}
   // Login shows no country code: the number is remembered and its context
   // (Saudi local or international prefix) is accepted as typed. Signup gets
@@ -799,7 +799,7 @@ async function finishRegistration(){
   if(!pendingPhone){go(destination,true);return}
   if(!pendingPhone.startsWith("+966")){
     go(destination,true);
-    toast(t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet"));
+    toast(t("ربط الرقم غير متاح حاليا","Mobile linking is not available for this number yet"));
     return;
   }
   // Saudi number given at signup: link it now by SMS code. The account
@@ -810,7 +810,7 @@ async function startPhoneLink(phone,destination="profile"){
   try{
     const link=await walletRequest("/api/profile/phone/request",{method:"POST",data:{phone}});
     if(link.status==="already_linked"){profile=await walletRequest("/api/profile");go(destination,true);return}
-    if(link.status==="pending_saved"){profile=await walletRequest("/api/profile");go(destination,true);toast(t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet"));return}
+    if(link.status==="pending_saved"){profile=await walletRequest("/api/profile");go(destination,true);toast(t("ربط الرقم غير متاح حاليا","Mobile linking is not available for this number yet"));return}
     if(link.status!=="sent")throw reasonError(link);
     setChallenge(link.challengeId);
     phoneLink={phone};emailChange=null;maskedOtpEmail=null;maskedOtpPhone=maskedPhone(phone);authOrigin="phone-link";
@@ -928,7 +928,7 @@ function requestAccountDeletion(){
     }catch(e){
       if(e.code==="reauthentication_required"){
         closeSheet(false);sheet(t("تحقق من هويتك","Verify your identity"),t("سجّل دخولك من جديد ثم افتح حذف الحساب وأكّد الطلب بنفسك. لم يُطلب الحذف بعد.","Sign in again, then open Delete account and confirm yourself. No deletion has been requested."),[primary(t("تسجيل الدخول من جديد","Sign in again"),signOutForDeletion),secondary(t("إلغاء","Cancel"),()=>closeSheet())],{native:true});
-      }else toast(e.status===503||e.code==="service_unavailable"?t("حذف الحساب غير متاح مؤقتًا. لم يتم طلب الحذف.","Account deletion is temporarily unavailable. No deletion was requested."):apiErrorMessage(e));
+      }else toast(e.status===503||e.code==="service_unavailable"?t("حذف الحساب غير متاح مؤقتًا. لم يتم طلب الحذف","Account deletion is temporarily unavailable. No deletion was requested"):apiErrorMessage(e));
     }finally{deletionBusy=false;confirmBtn.disabled=false}
   },"pill danger");
   sheet(t("حذف الحساب","Delete account"),t("سيتم تسجيل خروجك فور تأكيد الطلب. لديك 30 يومًا لإلغاء طلب الحذف بعد تسجيل الدخول والتحقق من هويتك. بعد انتهاء المهلة لن تتمكن من استعادة حسابك عبر ري باي. لا يُلغي هذا اشتراكاتك لدى مزوديها، وقد نحتفظ ببعض البيانات عندما يقتضي النظام ذلك.","You will be signed out when you confirm. You have 30 days to cancel the deletion request after signing in and verifying your identity. After that period, you cannot restore the account through RePay. This does not cancel subscriptions with their providers. Some data may be retained where legally required."),[confirmBtn,secondary(t("إلغاء","Cancel"),()=>closeSheet())],{native:true});

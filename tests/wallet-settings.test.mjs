@@ -603,7 +603,7 @@ test('non-Saudi phone at signup defers linking with a toast, account stays email
   assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/auth/otp/request')[1])),{email:'person@example.com',phone:'+971501234567',signup:true,language:'ar'});
   assert.equal(calls.some(c=>c[0]==='/api/profile/phone/request'),false,'no SMS attempt for non-Saudi');
   assert.equal(location.pathname,'/');
-  assert.equal(document.querySelector('.toast').textContent,'ربط الجوال غير متاح لهذا الرقم حاليًا');
+  assert.equal(document.querySelector('.toast').textContent,'ربط الرقم غير متاح حاليا');
   assert.ok(root.textContent.includes('+971501234567'),'pending non-Saudi number is saved and shown');
   assert.equal(root.querySelector('.phone-activate'),null,'no activation for non-Saudi');
   assert.ok(root.querySelector('.phone-description').textContent.includes('غير متاح'));
@@ -1208,7 +1208,7 @@ test('subscription directory search uses local aliases then safe external lookup
  root.querySelectorAll('.nav .icon-btn')[1].click();const input=overlay.querySelector('.subs-search');assert.equal(input.placeholder,'اكتب اسم الاشتراك');assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-custom-btn'),null);
  input.value='نتفلكس';input.handlers.input.forEach(fn=>fn());assert.equal(overlay.querySelectorAll('.subs-service-row').length,1);assert.match(overlay.querySelector('.subs-service-row').textContent,/Netflix/);
  input.value='Unknown Fixture';input.handlers.input.forEach(fn=>fn());timers.at(-1)();await settled();assert.equal(calls.at(-1)[0],'/api/subscriptions/search');assert.match(overlay.querySelector('.subs-search-status').textContent,/البحث الخارجي غير متاح/);
- overlay.querySelector('.subs-custom-btn').click();assert.equal(overlay.querySelector('.subs-name-input').value,'Unknown Fixture');assert.equal(overlay.querySelectorAll('input').length,3,'name, amount and next payment controls');assert.ok(overlay.querySelector('.subs-name-icon').querySelector('svg'),'custom name uses a neutral SVG');
+ overlay.querySelector('.subs-custom-btn').click();assert.equal(overlay.querySelector('.subs-name-input').value,'Unknown Fixture');assert.equal(overlay.querySelectorAll('input').length,3,'name, amount and next payment controls');assert.equal(overlay.querySelector('.subs-name-icon .subs-generic-mark').textContent,'U');
 });
 test('deletion confirmation is explicit; accepted server request signs out and no restoration is automatic',async()=>{
  const expires=new Date(Date.now()+30*86400000).toISOString(),calls=[];
@@ -1260,21 +1260,21 @@ for(const lang of ['ar','en'])test(lang+' compact subscription editor has one fr
  const {root,overlay}=runtime(lang,'/subscriptions/',{api});await settled();await settled();
  root.querySelectorAll('.nav .icon-btn')[1].click();
  const frame=overlay.querySelector('.subs-compact-fields'),name=frame.querySelector('.subs-name-input'),amount=frame.querySelector('.subs-amount-input'),currency=frame.querySelector('.subs-currency-select'),date=frame.querySelector('.subs-date-input'),save=overlay.querySelector('.subs-save');
- assert.equal(frame.querySelectorAll('.subs-form-row').length,4);assert.equal(frame.querySelectorAll('input').length,3);assert.equal(frame.querySelectorAll('select').length,2);assert.equal(date.type,'date');assert.equal(date.dir,'ltr');assert.equal(save.disabled,true);
+ assert.equal(frame.querySelectorAll('.subs-form-row').length,4);assert.equal(frame.querySelectorAll('input').length,3);assert.equal(frame.querySelectorAll('select').length,2);assert.equal(date.type,'date');assert.equal(date.dir,'ltr');assert.equal(save.disabled,true);assert.equal(frame.querySelector('.subs-sar-symbol').src,'/assets/sar-ink.svg');assert.equal(frame.querySelector('.subs-name-control').children[0].className,'subs-name-brand');
  assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-sheet-close').textContent,'×');
  amount.value='5.001';amount.handlers.input.forEach(fn=>fn());name.value=lang==='ar'?'كهرباء':'Electricity';name.handlers.input.forEach(fn=>fn());assert.equal(save.disabled,true);
- currency.value='KWD';currency.handlers.change.forEach(fn=>fn());assert.equal(save.disabled,false);
+ currency.value='KWD';currency.handlers.change.forEach(fn=>fn());assert.equal(frame.querySelector('.subs-currency-symbol').textContent,'د.ك');assert.equal(save.disabled,false);
  date.value='';date.handlers.change.forEach(fn=>fn());assert.equal(save.disabled,true);
- assert.ok(overlay.querySelector('.subs-name-icon').querySelector('svg'));
+ assert.equal(overlay.querySelector('.subs-name-icon .subs-generic-mark').textContent,'⚡');
  assert.equal(requests.filter(c=>c[0]==='/api/subscriptions'&&c[1]?.method==='POST').length,0);
 });
 
-test('exact transparent uploaded R mark and matching pure-white card face remain unaltered',async()=>{
+test('exact transparent uploaded R mark and matching charcoal card face remain unaltered',async()=>{
  const bytes=await readFile('public/assets/repay-card-mark.png');
- assert.equal(createHash('sha256').update(bytes).digest('hex'),'f974c70452b714728124d8033136078d6137e5807437a8b73867b46781e8de27');
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),'3694c8d9e33ebecf5a5ed32120e3295bc97f07206bcc37ce2c83da08b13ca02d');
  assert.equal(bytes.readUInt32BE(16),1032);assert.equal(bytes.readUInt32BE(20),1050);assert.equal(bytes[25],6);
  const css=await readFile('public/css/wallet-v2.css','utf8');
- assert.match(css,/\.payment-card-art\{[^}]*background:#ffffff;border:1px solid #e4e4e8/);
+ assert.match(css,/\.payment-card-art\{[^}]*background:#2d323a;border:1px solid #2d323a/);
  assert.match(css,/\.payment-card-logo\{[^}]*background:transparent/);
  assert.match(css,/\.add-card-note\{[^}]*text-align:start!important/);
 });
@@ -1347,6 +1347,24 @@ test('all wallet CSS edge declarations exclude saturated blue rings while keyboa
   }
  }
  const css=await readFile('public/css/wallet-v2.css','utf8');
- assert.match(css,/input:focus-visible[^{}]*\{outline:2px solid #606060/);assert.match(css,/\.pill\.primary\{background:var\(--blue\)/);
+ assert.match(css,/input:focus-visible[^{}]*\{background-color:#e6e6e9/);assert.match(css,/button:focus-visible[^{}]*\{outline:2px solid #606060/);assert.match(css,/\.pill\.primary\{background:var\(--blue\)/);
  assert.match(css,/\.wallet-action-loading\{[^}]*pointer-events:none/);assert.match(css,/prefers-reduced-motion:reduce[^{}]*\{\.loading-logo\{animation:none/);
+});
+
+test('subscription controls use native options without visible arrows and physically aligned brand/date',async()=>{
+ const css=await readFile('public/css/wallet-v2.css','utf8');
+ assert.match(css,/\.subs-name-control\{direction:ltr;display:flex/);
+ assert.match(css,/\.subs-currency-select\{[^}]*height:44px;opacity:0;[^}]*appearance:none/);
+ assert.match(css,/\.subs-interval-select\{appearance:none;-webkit-appearance:none;[^}]*height:44px/);
+ assert.match(css,/\[dir=rtl\] \.subs-date-input\{text-align:left\}/);
+ assert.match(css,/\.subs-date-input::-webkit-calendar-picker-indicator\{opacity:0/);
+});
+test('form focus uses neutral fill with no outline; OTP native caret and button focus are retained',async()=>{
+ const native=await readFile('public/css/wallet-v2.css','utf8'),fig=await readFile('public/css/wallet-figma.css','utf8'),legacy=await readFile('public/css/styles.css','utf8');
+ for(const css of [native,legacy])assert.match(css,/input:focus,select:focus,textarea:focus\{outline:none;box-shadow:none\}/);
+ assert.match(fig,/\.fig-page \.fig-otp,\.fig-page \.fig-input\{caret-color:#1d1d1f;outline:none\}/);
+ assert.match(fig,/\.fig-page \.fig-otp:focus-visible,\.fig-page \.fig-input:focus-visible\{outline:none;background-color:#e6e6e9\}/);
+ assert.match(fig,/\.fig-page \[role=button\]:focus-visible\{outline:2px solid #606060/);
+ assert.match(native,/\.subs-currency-control:focus-within\{background:#e6e6e9\}/);
+ assert.doesNotMatch(native,/\.auth-field:focus-within\{border-color:#/);
 });
