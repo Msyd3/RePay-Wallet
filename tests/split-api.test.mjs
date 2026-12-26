@@ -150,3 +150,28 @@ test("card nickname exact owner-bound route permits PATCH only and rejects unpin
  await assert.rejects(r.api("https://attacker.example/api/wallet/test-cards/"+id+"/name",{method:"PATCH"}));
  assert.deepEqual(calls,[["/api/session","GET",undefined],["/api/wallet/test-cards/"+id+"/name","PATCH",JSON.stringify({nickname:"Daily"})]]);
 });
+
+test("temporary session/bootstrap/profile failures preserve original token and expiry; genuine 401 clears",async()=>{
+  const original=JSON.stringify({token:B,expiresAt:Date.now()+20*86400000});
+  const storage=new Map([["repay-wallet-session",original]]);
+  let phase=0;const calls=[];
+  const r=run(async(url,opts)=>{
+    calls.push([url.pathname,opts.headers.Authorization]);
+    if(url.pathname==="/api/session")return phase===0?json({status:"service_unavailable"},503):json({csrfToken:C});
+    if(url.pathname==="/api/profile"){
+      if(phase===1)throw Error("network unavailable");
+      if(phase===2)return json({status:"service_unavailable"},503);
+      if(phase===4)return json({error:"unauthorized"},401);
+      return json({fullName:"Synthetic User"});
+    }
+    throw Error("unexpected route");
+  },storage);
+  await assert.rejects(r.api("/api/session"));
+  assert.equal(storage.get("repay-wallet-session"),original);
+  phase=1;await assert.rejects(r.api("/api/profile"));assert.equal(storage.get("repay-wallet-session"),original);
+  phase=2;await assert.rejects(r.api("/api/profile"));assert.equal(storage.get("repay-wallet-session"),original);
+  phase=3;assert.equal((await r.api("/api/profile")).fullName,"Synthetic User");assert.equal(storage.get("repay-wallet-session"),original);
+  assert.deepEqual(r.events,[]);assert.ok(calls.every(([path,authorization])=>["/api/session","/api/profile"].includes(path)&&authorization==="Bearer "+B));
+  phase=4;await assert.rejects(r.api("/api/profile"));assert.equal(storage.has("repay-wallet-session"),false);
+  assert.deepEqual(r.events,["repay-session-expired"]);
+});
