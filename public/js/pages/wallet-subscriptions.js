@@ -70,7 +70,8 @@ function createController(D){
   wrap.append(logo?image(logo,"",""):el("span","subs-generic-mark"+(mark.utility?" subs-utility-mark":""),mark.text));return wrap;
  }
  function stacked(items,cls="subs-stack-icon"){const wrap=el("span",cls+(items.length>1?" stacked":""));wrap.setAttribute("aria-hidden","true");for(const item of items.slice(0,3).reverse())wrap.append(icon(item,"subs-stack-item"));return wrap}
- function amount(n,c){return c==="SAR"?money(formatMinor(n,c),true):append(el("span","amount subs-currency-amount"),el("small","subs-currency-code",c),el("span","",formatMinor(n,c)))}
+ function currencyMark(c){return c==="SAR"?image("/assets/sar-ink.svg","subs-sar-symbol",""):el("span","subs-currency-glyph",currencySymbols[c]||c)}
+ function amount(n,c){const formatted=formatMinor(n,c),node=append(el("span","amount subs-currency-amount"),currencyMark(c),el("span","",formatted));node.dir="ltr";node.setAttribute("aria-label",formatted+" "+c);return node}
  function amounts(items,zero=false){const wrap=el("span","subs-totals"),sums=totals(items);if(!sums.length&&zero)sums.push(["SAR",0]);for(const [c,n] of sums)wrap.append(amount(n,c));if(!sums.length)wrap.append(el("span","amount","—"));return wrap}
  async function load(force=false){
   const p=ensureAccount();if(!p||loading||(!force&&(records!==null||failed)))return;
@@ -97,7 +98,7 @@ function createController(D){
   const currency=select(currencies.map(c=>[c,c+(currencySymbols[c]?" · "+currencySymbols[c]:"")]),record?.currency||"SAR","subs-currency-select",t("العملة","Currency"));currency.dir="ltr";
   const symbol=el("span","subs-currency-symbol");symbol.setAttribute("aria-hidden","true");
   const currencyControl=append(el("span","subs-currency-control"),symbol,currency);
-  const syncCurrency=()=>symbol.replaceChildren(currency.value==="SAR"?image("/assets/sar-ink.svg","subs-sar-symbol",""):el("span","",currencySymbols[currency.value]||currency.value));syncCurrency();
+  const syncCurrency=()=>symbol.replaceChildren(currencyMark(currency.value));syncCurrency();
   const value=el("input","subs-amount-input");value.type="text";value.dir="ltr";value.inputMode="decimal";value.autocomplete="off";value.placeholder="0";value.maxLength=14;value.setAttribute("aria-label",t("قيمة الاشتراك","Subscription amount"));value.value=record?(record.amountMinor/10**digitsFor(record.currency)).toFixed(digitsFor(record.currency)):"";
   const recurrence=select(intervals.map(i=>[i,t(...intervalLabels[i])]),record?.interval||"monthly","subs-interval-select",t("التكرار","Recurrence"));
   const name=el("input","subs-name-input subs-search");name.type="text";name.dir="auto";name.autocomplete="off";name.maxLength=100;name.placeholder=t("اكتب اسم الاشتراك","Enter subscription name");name.setAttribute("aria-label",name.placeholder);name.value=record?.name||service?.name||"";
@@ -106,9 +107,18 @@ function createController(D){
   const brand=el("span","subs-name-brand");const refreshBrand=()=>brand.replaceChildren(icon({...selected,name:name.value},"subs-name-icon"));refreshBrand();
   const suggestions=el("div","subs-suggestions subs-directory-list");
   suggestions.setAttribute("aria-live","polite");
-  const nameControl=append(el("div","subs-name-control"),brand,name);
+  // Text mirrors size the editable fields to their actual contents without
+  // inline styles or relying on browser-specific field-sizing support.
+  const fittedInput=input=>{
+   const mirror=el("span","subs-field-mirror");mirror.setAttribute("aria-hidden","true");
+   const sync=()=>{mirror.textContent=input.value||input.placeholder||" "};
+   const wrap=append(el("span","subs-fitted-input"),mirror,input);sync();
+   input.addEventListener("input",sync);return {wrap,sync};
+  };
+  const fittedName=fittedInput(name),fittedAmount=fittedInput(value);
+  const nameControl=append(el("div","subs-name-control"),brand,fittedName.wrap);
   const nameRow=formRow(t("الاسم","Name"),nameControl);
-  const amountControl=append(el("div","subs-amount-entry"),currencyControl,value);amountControl.dir="ltr";
+  const amountControl=append(el("div","subs-amount-entry"),currencyControl,fittedAmount.wrap);amountControl.dir="ltr";
   const fields=append(el("section","subs-form-fields subs-compact-fields"),nameRow,suggestions,formRow(t("المبلغ","Amount"),amountControl),formRow(t("التكرار","Recurrence"),recurrence),formRow(t("الدفعة التالية","Next payment"),next));
   const status=muted(t("سجل للمتابعة فقط. لا يفعّل هذا اشتراكًا أو خصمًا أو صلاحية دفع","Tracking only. This does not activate a subscription, charge you, or authorize payment"));
   let querySeq=0,timer=null,removeButton=null;
@@ -127,7 +137,7 @@ function createController(D){
    finally{if(getProfile()===p){mutation=false;syncSave()}}
   });save.classList.add("subs-save");
   const syncSave=()=>{save.disabled=mutation||!values();for(const field of [name,value,currency,recurrence,next])field.disabled=mutation;if(removeButton)removeButton.disabled=mutation};
-  function pick(s){querySeq++;clearTimeout(timer);selected=s.id?s:null;name.value=s.name;refreshBrand();suggestions.replaceChildren();syncSave()}
+  function pick(s){querySeq++;clearTimeout(timer);selected=s.id?s:null;name.value=s.name;fittedName.sync();refreshBrand();suggestions.replaceChildren();syncSave()}
   const listItem=(s,found=false)=>append(btn("",()=>pick(s),"subs-service-row"),icon(s,"subs-list-logo"),append(el("span","stack"),el("strong","",s.name),el("small","",found?s.domain:t(...(categories[s.category]||categories.other)))),addedCount(s)?el("small","subs-added",added(s)):null,el("span","row-chevron"));
   function updateName(){
    const stamp=++querySeq;clearTimeout(timer);const q=name.value.trim().slice(0,100),matches=findServices(q);
