@@ -1199,7 +1199,7 @@ test('subscription list adds a second same-service reminder and groups currencie
  const price=overlay.querySelector('.subs-amount-input');price.value='10.99';price.handlers.input.forEach(fn=>fn());const currency=overlay.querySelector('.subs-currency-select');currency.value='USD';currency.handlers.change.forEach(fn=>fn());assert.equal(overlay.querySelector('.subs-save').disabled,false);
  overlay.querySelector('.subs-save').click();await settled();await settled();
  assert.equal(subscriptions.length,2);assert.equal(subscriptions[1].amountMinor,1099);assert.equal(subscriptions[1].currency,'USD');assert.equal(subscriptions[1].trialEndDate,null);assert.equal(subscriptions[1].startedDate,now);
- assert.equal(root.querySelector('.subs-hero').querySelectorAll('.amount').length,2);assert.match(root.querySelector('.subs-hero').textContent,/USD10\.99/);assert.equal(root.querySelector('.subs-count').textContent,'2');
+ assert.equal(root.querySelector('.subs-hero').querySelectorAll('.amount').length,2);assert.match(root.querySelector('.subs-hero').textContent,/\$10\.99/);assert.equal(root.querySelector('.subs-count').textContent,'2');
  const group=root.querySelector('.subs-group-row');assert.match(group.textContent,/2 subscriptions/);group.click();assert.equal(root.querySelectorAll('.subs-expanded-row').length,2);
 });
 test('subscription directory search uses local aliases then safe external lookup or manual fallback',async()=>{
@@ -1260,9 +1260,9 @@ for(const lang of ['ar','en'])test(lang+' compact subscription editor has one fr
  const {root,overlay}=runtime(lang,'/subscriptions/',{api});await settled();await settled();
  root.querySelectorAll('.nav .icon-btn')[1].click();
  const frame=overlay.querySelector('.subs-compact-fields'),name=frame.querySelector('.subs-name-input'),amount=frame.querySelector('.subs-amount-input'),currency=frame.querySelector('.subs-currency-select'),date=frame.querySelector('.subs-date-input'),save=overlay.querySelector('.subs-save');
- assert.equal(frame.querySelectorAll('.subs-form-row').length,4);assert.equal(frame.querySelectorAll('input').length,3);assert.equal(frame.querySelectorAll('select').length,2);assert.equal(date.type,'date');assert.equal(date.dir,'ltr');assert.equal(save.disabled,true);assert.equal(frame.querySelector('.subs-sar-symbol').src,'/assets/sar-ink.svg');assert.equal(frame.querySelector('.subs-name-control').children[0].className,'subs-name-brand');
+ assert.equal(frame.querySelectorAll('.subs-form-row').length,4);assert.equal(frame.querySelectorAll('input').length,3);assert.equal(frame.querySelectorAll('select').length,2);assert.equal(date.type,'date');assert.equal(date.dir,'ltr');assert.equal(save.disabled,true);assert.equal(frame.querySelector('.subs-sar-symbol').src,'/assets/sar-ink.svg');assert.equal(frame.querySelector('.subs-name-control').children[0].className,'subs-name-brand');assert.equal(frame.querySelector('.subs-name-control').children[1].className,'subs-fitted-input');assert.equal(frame.querySelector('.subs-amount-entry').children[0].className,'subs-currency-control');assert.equal(frame.querySelector('.subs-amount-entry').children[1].className,'subs-fitted-input');
  assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-sheet-close').textContent,'×');
- amount.value='5.001';amount.handlers.input.forEach(fn=>fn());name.value=lang==='ar'?'كهرباء':'Electricity';name.handlers.input.forEach(fn=>fn());assert.equal(save.disabled,true);
+ amount.value='5.001';amount.handlers.input.forEach(fn=>fn());name.value=lang==='ar'?'كهرباء':'Electricity';name.handlers.input.forEach(fn=>fn());assert.equal(frame.querySelector('.subs-name-control .subs-field-mirror').textContent,name.value);assert.equal(frame.querySelector('.subs-amount-entry .subs-field-mirror').textContent,amount.value);assert.equal(save.disabled,true);
  currency.value='KWD';currency.handlers.change.forEach(fn=>fn());assert.equal(frame.querySelector('.subs-currency-symbol').textContent,'د.ك');assert.equal(save.disabled,false);
  date.value='';date.handlers.change.forEach(fn=>fn());assert.equal(save.disabled,true);
  assert.equal(overlay.querySelector('.subs-name-icon .subs-generic-mark').textContent,'⚡');
@@ -1367,4 +1367,22 @@ test('form focus uses neutral fill with no outline; OTP native caret and button 
  assert.match(fig,/\.fig-page \[role=button\]:focus-visible\{outline:2px solid #606060/);
  assert.match(native,/\.subs-currency-control:focus-within\{background:#e6e6e9\}/);
  assert.doesNotMatch(native,/\.auth-field:focus-within\{border-color:#/);
+});
+
+test('all supported currency totals use correct physical left symbol rather than ISO text, while staying separate',async()=>{
+ const currencyMarks={SAR:'',USD:'$',EUR:'€',GBP:'£',AED:'د.إ',KWD:'د.ك',BHD:'د.ب',OMR:'ر.ع.',QAR:'ر.ق',JPY:'¥',CAD:'C$',AUD:'A$',CHF:'Fr',INR:'₹',CNY:'CN¥',EGP:'ج.م',JOD:'د.أ'};
+ const now=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ const subscriptions=Object.keys(currencyMarks).map((currency,i)=>({id:(i+1).toString(16).padStart(32,'0'),name:'Fixture '+i,amountMinor:100,currency,interval:'monthly',startedDate:now,nextPaymentDate:now,trialEndDate:null}));
+ const api=async path=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions')return {subscriptions};throw Error(path)};
+ for(const lang of ['en','ar']){
+  const {root}=runtime(lang,'/subscriptions/',{api});await settled();await settled();
+  const totals=root.querySelector('.subs-hero').querySelectorAll('.subs-currency-amount');assert.equal(totals.length,17);
+  for(const node of totals){const currency=node.getAttribute('aria-label').split(' ').at(-1);assert.equal(node.dir,'ltr');if(currency==='SAR')assert.equal(node.children[0].src,'/assets/sar-ink.svg');else assert.equal(node.children[0].textContent,currencyMarks[currency]);assert.match(node.children[1].textContent,/^\d/)}
+ }
+ const css=await readFile('public/css/wallet-v2.css','utf8');
+ assert.match(css,/\.subs-name-control\{[^}]*gap:5px;flex:0 1 auto/);
+ assert.match(css,/\.subs-amount-entry\{[^}]*gap:3px;[^}]*flex:0 1 auto/);
+ assert.match(css,/\.subs-currency-control\{[^}]*min-width:44px;height:44px/);
+ assert.match(css,/\.subs-fitted-input>input\{[^}]*width:0;min-width:100%/);
+ assert.doesNotMatch(css,/\[dir=rtl\] \.subs-name-input\[dir=auto\]\{text-align:right\}/);
 });
