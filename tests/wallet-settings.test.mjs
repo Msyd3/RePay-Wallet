@@ -1192,7 +1192,7 @@ test('subscription list adds a second same-service reminder and groups currencie
  const {root,overlay}=runtime('en','/subscriptions/',{api});await settled();await settled();
  assert.equal(root.querySelector('.subs-hero').querySelector('.amount').textContent,'35.00');
  const plus=root.querySelectorAll('.nav .icon-btn')[1];assert.equal(plus.getAttribute('aria-label'),'Add subscription');plus.click();
- assert.equal(overlay.querySelectorAll('.subs-service-tile').length,0);assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-custom-btn'),null);assert.equal(overlay.querySelectorAll('.subs-compact-fields .subs-form-row').length,4);assert.equal(overlay.querySelector('.subs-save').disabled,true);
+ assert.equal(overlay.querySelectorAll('.subs-service-tile').length,0);assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-custom-btn'),null);assert.equal(overlay.querySelectorAll('.subs-compact-fields .subs-form-row').length,3);assert.equal(overlay.querySelector('.subs-save').disabled,true);
  const search=overlay.querySelector('.subs-search');assert.equal(search.placeholder,'Enter subscription name');search.value='Netflix';search.handlers.input.forEach(fn=>fn());
  const tile=overlay.querySelectorAll('.subs-service-row').find(x=>x.textContent.includes('Netflix'));assert.ok(tile.textContent.includes('Added'));tile.click();assert.equal(overlay.querySelector('.subs-name-input').value,'Netflix');assert.equal(overlay.querySelector('.subs-name-icon').querySelector('img').src,'/assets/subscriptions/netflix.png');
  assert.equal(overlay.querySelector('.subs-trial-toggle'),null);assert.equal(overlay.querySelectorAll('.subs-date-input').length,1);
@@ -1238,7 +1238,7 @@ for(const brand of ['mada','Visa','Mastercard'])test(brand+' test card art displ
  let cards=[{id,brand,last4,isPrimary:true,agentEnabled:false,isTest:true,nickname:null}];
  const api=cardsApi(calls,(path,opts)=>{if(path==='/api/wallet/test-cards'&&!opts?.method)return {backend:'vault',cards};if(path==='/api/wallet/test-cards/'+id+'/name'&&opts?.method==='PATCH'){cards=[{...cards[0],nickname:opts.data.nickname}];return {nickname:opts.data.nickname}}throw Error('unexpected '+path)});
  const {root,overlay,history,document}=runtime('en','/cards/',{api});await settled();await settled();root.querySelector('.card-list-row').click();
- const art=root.querySelector('.payment-card-art');assert.equal(art.querySelector('.payment-card-logo').src,'/assets/repay-card-mark.png');assert.equal(art.querySelector('.payment-card-header').textContent,'');assert.equal(art.querySelector('.payment-card-test'),null);assert.equal(art.querySelector('.payment-card-network').src,'/assets/networks/'+brand.toLowerCase()+'.svg');assert.equal(art.querySelector('.payment-card-number').textContent,'•••• '+last4);assert.equal(art.querySelector('.card-art-accent'),null);assert.equal(root.querySelector('.test-tag').textContent,'Test');
+ const art=root.querySelector('.payment-card-art');assert.equal(art.querySelector('.payment-card-logo').src,'/assets/card-art/'+brand.toLowerCase()+'-mark.svg');assert.equal(art.querySelector('.payment-card-header').textContent,'');assert.equal(art.querySelector('.payment-card-test'),null);assert.equal(art.querySelector('.payment-card-network').src,'/assets/card-art/'+brand.toLowerCase()+'-network.svg');assert.equal(art.querySelector('.payment-card-number').textContent,'•••• '+last4);assert.equal(art.querySelector('.card-art-accent'),null);assert.equal(root.querySelector('.test-tag').textContent,'Test');
  root.querySelector('.card-name-setting').click();
  const field=overlay.querySelector('input');field.value='Sensitive 1234 5678 9012 3456';overlay.querySelector('.primary').click();await settled();assert.ok(!calls.some(c=>c[0].includes('/name')));assert.match(toastText(document),/short name/);
  field.value='My daily card 12';overlay.querySelector('.primary').click();await settled();assert.equal(cards[0].nickname,'My daily card 12');assert.equal(root.querySelector('.card-detail-hero').querySelector('h2').textContent,'My daily card 12');
@@ -1259,23 +1259,31 @@ for(const lang of ['ar','en'])test(lang+' compact subscription editor has one fr
  const api=async(path,opts)=>{requests.push([path,opts]);if(path==='/api/session')return {csrfToken:'fixture'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions')return {subscriptions:[]};throw Error(path)};
  const {root,overlay}=runtime(lang,'/subscriptions/',{api});await settled();await settled();
  root.querySelectorAll('.nav .icon-btn')[1].click();
- const frame=overlay.querySelector('.subs-compact-fields'),name=frame.querySelector('.subs-name-input'),amount=frame.querySelector('.subs-amount-input'),currency=frame.querySelector('.subs-currency-select'),date=frame.querySelector('.subs-date-input'),save=overlay.querySelector('.subs-save');
- assert.equal(frame.querySelectorAll('.subs-form-row').length,4);assert.equal(frame.querySelectorAll('input').length,3);assert.equal(frame.querySelectorAll('select').length,2);assert.equal(date.type,'date');assert.equal(date.dir,'ltr');assert.equal(save.disabled,true);assert.equal(frame.querySelector('.subs-sar-symbol').src,'/assets/sar-ink.svg');assert.equal(frame.querySelector('.subs-name-control').children[0].className,'subs-name-brand');assert.equal(frame.querySelector('.subs-name-control').children[1].className,'subs-fitted-input');assert.equal(frame.querySelector('.subs-amount-entry').children[0].className,'subs-currency-control');assert.equal(frame.querySelector('.subs-amount-entry').children[1].className,'subs-fitted-input');
+ const frame=overlay.querySelector('.subs-compact-fields'),name=frame.querySelector('.subs-name-input'),amount=overlay.querySelector('.subs-amount-input'),currency=overlay.querySelector('.subs-currency-select'),date=frame.querySelector('.subs-date-input'),save=overlay.querySelector('.subs-save');
+ assert.equal(frame.querySelectorAll('.subs-form-row').length,3);assert.equal(frame.querySelector('.subs-amount-entry'),null);assert.ok(frame.parentElement.children.indexOf(overlay.querySelector('.subs-amount-entry'))<frame.parentElement.children.indexOf(frame));assert.equal(frame.querySelectorAll('input').length,2);assert.equal(frame.querySelectorAll('select').length,1);assert.equal(date.type,'date');assert.equal(date.dir,'ltr');assert.equal(save.disabled,true);assert.equal(overlay.querySelector('.subs-sar-symbol').src,'/assets/sar-ink.svg');assert.equal(frame.querySelector('.subs-name-control').children[0].className,'subs-name-brand');assert.equal(frame.querySelector('.subs-name-control').children[1].className,'subs-fitted-input');assert.equal(overlay.querySelector('.subs-amount-entry').children[0].className,'subs-currency-control');assert.equal(overlay.querySelector('.subs-amount-entry').children[1].className,'subs-fitted-input');
  assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-sheet-close').textContent,'×');
- amount.value='5.001';amount.handlers.input.forEach(fn=>fn());name.value=lang==='ar'?'كهرباء':'Electricity';name.handlers.input.forEach(fn=>fn());assert.equal(frame.querySelector('.subs-name-control .subs-field-mirror').textContent,name.value);assert.equal(frame.querySelector('.subs-amount-entry .subs-field-mirror').textContent,amount.value);assert.equal(save.disabled,true);
- currency.value='KWD';currency.handlers.change.forEach(fn=>fn());assert.equal(frame.querySelector('.subs-currency-symbol').textContent,'د.ك');assert.equal(save.disabled,false);
+ amount.value='5.001';amount.handlers.input.forEach(fn=>fn());name.value=lang==='ar'?'كهرباء':'Electricity';name.handlers.input.forEach(fn=>fn());assert.equal(frame.querySelector('.subs-name-control .subs-field-mirror').textContent,name.value);assert.equal(overlay.querySelector('.subs-amount-entry .subs-field-mirror').textContent,amount.value);assert.equal(save.disabled,true);
+ currency.value='KWD';currency.handlers.change.forEach(fn=>fn());assert.equal(overlay.querySelector('.subs-currency-symbol').textContent,'د.ك');assert.equal(save.disabled,false);
  date.value='';date.handlers.change.forEach(fn=>fn());assert.equal(save.disabled,true);
  assert.equal(overlay.querySelector('.subs-name-icon .subs-generic-mark').textContent,'⚡');
  assert.equal(requests.filter(c=>c[0]==='/api/subscriptions'&&c[1]?.method==='POST').length,0);
 });
 
-test('exact transparent uploaded R mark and matching charcoal card face remain unaltered',async()=>{
- const bytes=await readFile('public/assets/repay-card-mark.png');
- assert.equal(createHash('sha256').update(bytes).digest('hex'),'3694c8d9e33ebecf5a5ed32120e3295bc97f07206bcc37ce2c83da08b13ca02d');
- assert.equal(bytes.readUInt32BE(16),1032);assert.equal(bytes.readUInt32BE(20),1050);assert.equal(bytes[25],6);
+test('exact Figma pastel card assets and geometry match approved source',async()=>{
+ const assets=[
+  ['mada-mark','145ffd700ea97fc0161fcf934b6327c8ff76c4301febdd79c293cd5c904f0fbf','44','42.32','#E9F4EE'],
+  ['mastercard-mark','a5c10bd246ea8706bcb69b1bb7b772e9ee1d25087592d6957ef24a00cc713f78','44','42.32','#F8EEE9'],
+  ['visa-mark','15836163e27e07f35b9b446ed57c3f29ca98127906f119c5a1cb7494b1eacdbb','44','42.32','#E6F2FF'],
+  ['mada-network','e52bbfc97a8d29efe9a20dcc879a44a233a3ed956fddaf5bda2d59e0e159f9e8','81.9891','27.34','#259BD6'],
+  ['visa-network','8bfbe1091e9bf6778243595b39ce458b73600fa4ddbf3a369766680df0575278','82','44.57','#1434CB'],
+  ['mastercard-network','d72d59f904f337a5be71db30b441ca836d7ff4d3e2c4c70fbd4480c149d40fc0','64','44.65','#EB001B']
+ ];
+ for(const [name,sha,width,height,color] of assets){const bytes=await readFile('public/assets/card-art/'+name+'.svg');assert.equal(createHash('sha256').update(bytes).digest('hex'),sha);const svg=bytes.toString();const root=svg.match(/<svg[^>]+>/)[0];assert.ok(root.includes('width="'+width+'"'));assert.ok(root.includes('height="'+height+'"'));assert.ok(svg.includes(color))}
  const css=await readFile('public/css/wallet-v2.css','utf8');
- assert.match(css,/\.payment-card-art\{[^}]*background:#2d323a;border:1px solid #2d323a/);
- assert.match(css,/\.payment-card-logo\{[^}]*background:transparent/);
+ assert.match(css,/\.payment-card-art\{width:min\(354px,100%\);aspect-ratio:354\/222;border:0;border-radius:24px;[^}]*padding:24px/);
+ for(const [network,color] of [['mada','#e9f4ee'],['visa','#e6f2ff'],['mastercard','#f8eee9']])assert.ok(css.includes('.payment-card-art[data-brand='+network+']{background:'+color+'}'));
+ assert.match(css,/\.payment-card-footer\{height:46px\}/);assert.match(css,/\.payment-card-number\{color:#1d1d1f;font-size:21px;font-weight:500;letter-spacing:1.1px/);
+ assert.match(css,/\.payment-card-logo,\.payment-card-network\{display:block;flex:none;background:transparent\}/);
  assert.match(css,/\.add-card-note\{[^}]*text-align:start!important/);
 });
 
@@ -1381,7 +1389,7 @@ test('all supported currency totals use correct physical left symbol rather than
  }
  const css=await readFile('public/css/wallet-v2.css','utf8');
  assert.match(css,/\.subs-name-control\{[^}]*gap:5px;flex:0 1 auto/);
- assert.match(css,/\.subs-amount-entry\{[^}]*gap:3px;[^}]*flex:0 1 auto/);
+ assert.match(css,/\.subs-amount-entry\{[^}]*gap:3px;[^}]*justify-content:center;align-self:center/);
  assert.match(css,/\.subs-currency-control\{[^}]*min-width:44px;height:44px/);
  assert.match(css,/\.subs-fitted-input>input\{[^}]*width:0;min-width:100%/);
  assert.doesNotMatch(css,/\[dir=rtl\] \.subs-name-input\[dir=auto\]\{text-align:right\}/);

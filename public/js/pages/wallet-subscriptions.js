@@ -119,7 +119,7 @@ function createController(D){
   const nameControl=append(el("div","subs-name-control"),brand,fittedName.wrap);
   const nameRow=formRow(t("الاسم","Name"),nameControl);
   const amountControl=append(el("div","subs-amount-entry"),currencyControl,fittedAmount.wrap);amountControl.dir="ltr";
-  const fields=append(el("section","subs-form-fields subs-compact-fields"),nameRow,suggestions,formRow(t("المبلغ","Amount"),amountControl),formRow(t("التكرار","Recurrence"),recurrence),formRow(t("الدفعة التالية","Next payment"),next));
+  const fields=append(el("section","subs-form-fields subs-compact-fields"),nameRow,suggestions,formRow(t("التكرار","Recurrence"),recurrence),formRow(t("الدفعة التالية","Next payment"),next));
   const status=muted(t("سجل للمتابعة فقط. لا يفعّل هذا اشتراكًا أو خصمًا أو صلاحية دفع","Tracking only. This does not activate a subscription, charge you, or authorize payment"));
   let querySeq=0,timer=null,removeButton=null;
   const values=()=>{
@@ -161,7 +161,7 @@ function createController(D){
   value.addEventListener("input",syncSave);currency.addEventListener("change",()=>{syncCurrency();syncSave()});recurrence.addEventListener("change",syncSave);next.addEventListener("input",syncSave);next.addEventListener("change",syncSave);
   if(record)removeButton=btn(t("حذف","Delete"),()=>{if(!mutation)confirmRemoval(record,service)},"pill subs-remove");
   const actions=record?append(el("div","subs-edit-actions"),save,removeButton):save;
-  subscriptionSheet(record?t("تعديل الاشتراك","Edit subscription"):t("اشتراك جديد","New subscription"),[fields,status,actions]);
+  subscriptionSheet(record?t("تعديل الاشتراك","Edit subscription"):t("اشتراك جديد","New subscription"),[amountControl,fields,status,actions]);
   syncSave();
  }
  function confirmRemoval(record,service){
