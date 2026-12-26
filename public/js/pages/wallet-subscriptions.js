@@ -47,7 +47,13 @@ function createController(D){
  const active=p=>getProfile()===p&&currentPage()==="subscriptions";
  function reset(){account=null;records=null;loading=false;failed=false;monthOffset=0;flip=0;expanded=new Set();seq++;mutation=false}
  function ensureAccount(){const p=getProfile();if(account!==p){reset();account=p}return p}
- function icon(s,cls="subs-icon"){const logo=byId.get(s.serviceId||s.id)?.logo||s.logo||null,wrap=el("span",cls+(logo?" subs-brand-icon":" subs-generic-icon"));wrap.setAttribute("aria-hidden","true");wrap.append(logo?image(logo,"",""):el("span","subs-generic-mark","◫"));return wrap}
+ function genericMark(){
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("class","subs-generic-mark");svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");svg.setAttribute("fill","none");svg.setAttribute("stroke","currentColor");svg.setAttribute("stroke-width","1.7");svg.setAttribute("stroke-linecap","round");svg.setAttribute("stroke-linejoin","round");
+  const rect=document.createElementNS(ns,"rect");rect.setAttribute("x","4");rect.setAttribute("y","5");rect.setAttribute("width","16");rect.setAttribute("height","14");rect.setAttribute("rx","3");
+  const path=document.createElementNS(ns,"path");path.setAttribute("d","M4 10h16M8 15h4");svg.append(rect,path);return svg;
+ }
+ function icon(s,cls="subs-icon"){const logo=byId.get(s.serviceId||s.id)?.logo||s.logo||null,wrap=el("span",cls+(logo?" subs-brand-icon":" subs-generic-icon"));wrap.setAttribute("aria-hidden","true");wrap.append(logo?image(logo,"",""):genericMark());return wrap}
  function stacked(items,cls="subs-stack-icon"){const wrap=el("span",cls+(items.length>1?" stacked":""));wrap.setAttribute("aria-hidden","true");for(const item of items.slice(0,3).reverse())wrap.append(icon(item,"subs-stack-item"));return wrap}
  function amount(n,c){return c==="SAR"?money(formatMinor(n,c),true):append(el("span","amount subs-currency-amount"),el("small","subs-currency-code",c),el("span","",formatMinor(n,c)))}
  function amounts(items,zero=false){const wrap=el("span","subs-totals"),sums=totals(items);if(!sums.length&&zero)sums.push(["SAR",0]);for(const [c,n] of sums)wrap.append(amount(n,c));if(!sums.length)wrap.append(el("span","amount","—"));return wrap}
@@ -59,66 +65,76 @@ function createController(D){
   }catch{if(stamp===seq&&getProfile()===p){failed=true;records=null}}
   finally{if(stamp===seq&&getProfile()===p){loading=false;if(active(p))renderWallet()}}
  }
- function subscriptionSheet(heading,content,back=null){const dismiss=btn(back?"‹":"×",back||(()=>closeSheet()),"icon-btn subs-sheet-close");dismiss.dir="ltr";dismiss.setAttribute("aria-label",back?t("رجوع","Back"):t("إغلاق","Close"));sheet(heading,"",[dismiss,...content],{native:true});overlay.querySelector(".sheet")?.classList.add("subscription-sheet")}
+ function subscriptionSheet(heading,content){
+  const dismiss=btn("×",()=>closeSheet(),"icon-btn subs-sheet-close");dismiss.dir="ltr";dismiss.setAttribute("aria-label",t("إغلاق","Close"));
+  sheet(heading,"",[dismiss,...content],{native:true});
+  overlay.querySelector(".sheet")?.classList.add("subscription-sheet");
+ }
  const addedCount=s=>records?.filter(r=>s.id&&r.serviceId===s.id).length||0;
  const added=s=>{const n=addedCount(s);return n===1?t("مضاف","Added"):n>1?t("مضاف ("+n+")","Added ("+n+")"):""};
- function openDirectory(initial=""){
-  const p=ensureAccount();if(!p)return go("login");
-  const search=el("input","input subs-search");search.type="search";search.placeholder=t("اكتب اسم الاشتراك","Enter subscription name");search.setAttribute("aria-label",search.placeholder);search.autocomplete="off";search.maxLength=100;search.value=typeof initial==="string"?initial:"";
-  const body=el("div","subs-directory-list"),custom=el("div","subs-custom-actions");
-  const pick=s=>openForm(s,null,search.value);
-  const listItem=(s,found=false)=>append(btn("",()=>pick(s),"subs-service-row"),icon(s,"subs-list-logo"),append(el("span","stack"),el("strong","",s.name),el("small","",found?s.domain:t(...(categories[s.category]||categories.other)))),addedCount(s)?el("small","subs-added",added(s)):null,el("span","row-chevron"));
-  let querySeq=0,timer=null;
-  const update=()=>{
-   const stamp=++querySeq;clearTimeout(timer);const q=search.value.trim().slice(0,100),matches=findServices(q);
-   body.replaceChildren();custom.replaceChildren();
-   if(!q)return;
-   for(const s of matches.slice(0,12))body.append(listItem(s));
-   custom.append(btn(t("إضافة اشتراك مخصص: "+q,"Add custom subscription: "+q),()=>openForm({id:null,name:q,category:"other"},null,q),"subs-custom-btn"));
-   if(q&&matches.length===0){
-    const status=el("p","muted subs-search-status",safeSearch(q)?t("جارٍ البحث عن الخدمة…","Searching for the service…"):t("أدخل اسم الخدمة فقط، أو أضفها يدويًا","Enter just the service name, or add it manually"));body.append(status);
-    if(safeSearch(q))timer=setTimeout(async()=>{if(stamp!==querySeq||!search.isConnected||!active(p))return;try{
-     const r=await api("/api/subscriptions/search",{method:"POST",data:{query:q}});if(stamp!==querySeq||!search.isConnected||!active(p))return;
-     const found=Array.isArray(r?.results)?r.results.filter(x=>typeof x?.name==="string"&&x.name.trim()&&x.name.length<=100&&typeof x.domain==="string"&&x.domain.length<=253).slice(0,8):[];
-     if(!found.length){status.textContent=t("لم نجد خدمة مطابقة، أضفها يدويًا","No matching service, add it manually");return}
-     status.textContent=t("نتائج البحث، تحقق من اسم الخدمة قبل إضافتها","Search results, check the service name before adding");for(const s of found)body.append(listItem({id:null,name:s.name.trim(),domain:s.domain,category:"other"},true));
-    }catch{if(stamp===querySeq&&search.isConnected)status.textContent=t("البحث الخارجي غير متاح، أضفها يدويًا","External search unavailable, add it manually")}},350);
-   }
-  };
-  search.addEventListener("input",update);subscriptionSheet(t("اشتراك جديد","New subscription"),[search,body,custom]);update();
- }
  const intervalLabels={daily:["يوميًا","per day"],weekly:["أسبوعيًا","per week"],monthly:["شهريًا","per month"],yearly:["سنويًا","per year"]};
  function select(options,value,cls,label){const s=el("select",cls);s.setAttribute("aria-label",label);for(const [v,l] of options){const o=el("option","",l);o.value=v;s.append(o)}s.value=value;return s}
- function dateInput(label,value){const i=el("input","subs-date-input");i.type="date";i.value=value;i.setAttribute("aria-label",label);return i}
- const formRow=(label,control)=>append(el("label","subs-form-row"),el("span","",label),control);
- function openForm(service,record=null,searchQuery=""){
-  const p=ensureAccount();if(!p)return go("login");
+ function dateInput(label,value){const i=el("input","subs-date-input");i.type="date";i.dir="ltr";i.value=value;i.setAttribute("aria-label",label);return i}
+ const formRow=(label,control)=>append(el("div","subs-form-row"),el("span","subs-row-label",label),control);
+ function openForm(service=null,record=null){
+  const p=ensureAccount();if(!p)return go("login");if(mutation){toast(t("انتظر اكتمال التحديث الحالي","Wait for the current update"));return}
   const now=todayISO(),next=dateInput(t("الدفعة التالية","Next payment"),record?.nextPaymentDate||now);
-  const currency=select(currencies.map(c=>[c,c]),record?.currency||"SAR","subs-currency-select",t("العملة","Currency"));
-  const value=el("input","subs-amount-input");value.type="text";value.inputMode="decimal";value.autocomplete="off";value.placeholder="0";value.maxLength=14;value.setAttribute("aria-label",t("قيمة الاشتراك","Subscription amount"));value.value=record?(record.amountMinor/10**digitsFor(record.currency)).toFixed(digitsFor(record.currency)):"";
+  const currency=select(currencies.map(c=>[c,c]),record?.currency||"SAR","subs-currency-select",t("العملة","Currency"));currency.dir="ltr";
+  const value=el("input","subs-amount-input");value.type="text";value.dir="ltr";value.inputMode="decimal";value.autocomplete="off";value.placeholder="0";value.maxLength=14;value.setAttribute("aria-label",t("قيمة الاشتراك","Subscription amount"));value.value=record?(record.amountMinor/10**digitsFor(record.currency)).toFixed(digitsFor(record.currency)):"";
   const recurrence=select(intervals.map(i=>[i,t(...intervalLabels[i])]),record?.interval||"monthly","subs-interval-select",t("التكرار","Recurrence"));
-  const displayName=(record?.name||service.name||"").trim();
-  const heading=append(el("div","subs-form-hero"),icon(service,"subs-form-logo"),el("h2","subs-selected-name",displayName),append(el("div","subs-amount-entry"),currency,value),recurrence);
-  const fields=append(el("section","subs-form-fields"),formRow(t("الدفعة التالية","Next payment"),next));
+  const name=el("input","subs-name-input subs-search");name.type="text";name.dir="auto";name.autocomplete="off";name.maxLength=100;name.placeholder=t("اكتب اسم الاشتراك","Enter subscription name");name.setAttribute("aria-label",name.placeholder);name.value=record?.name||service?.name||"";
+  const originalName=name.value.trim(),originalServiceId=record?.serviceId||service?.id||null;
+  let selected=originalServiceId?{...(byId.get(originalServiceId)||service||{}),id:originalServiceId}:null;
+  const brand=el("span","subs-name-brand");const refreshBrand=()=>brand.replaceChildren(icon(selected||{},"subs-name-icon"));refreshBrand();
+  const suggestions=el("div","subs-suggestions subs-directory-list");
+  suggestions.setAttribute("aria-live","polite");
+  const nameControl=append(el("div","subs-name-control"),brand,name);
+  const nameRow=formRow(t("الاسم","Name"),nameControl);
+  const amountControl=append(el("div","subs-amount-entry"),currency,value);amountControl.dir="ltr";
+  const fields=append(el("section","subs-form-fields subs-compact-fields"),nameRow,suggestions,formRow(t("المبلغ","Amount"),amountControl),formRow(t("التكرار","Recurrence"),recurrence),formRow(t("الدفعة التالية","Next payment"),next));
   const status=muted(t("سجل للمتابعة فقط. لا يفعّل هذا اشتراكًا أو خصمًا أو صلاحية دفع.","Tracking only. This does not activate a subscription, charge you, or authorize payment."));
+  let querySeq=0,timer=null,removeButton=null;
+  const values=()=>{
+   const displayName=name.value.trim(),amt=parseAmount(value.value,currency.value),nextDate=next.value,startDate=record?.startedDate||(nextDate<now?nextDate:now);
+   if(!displayName||displayName.length>100||/[\u0000-\u001f\u007f]/.test(displayName)||amt===null||!dateOnly(startDate)||!dateOnly(nextDate)||startDate>nextDate||!intervals.includes(recurrence.value))return null;
+   return {serviceId:selected?.id||null,name:displayName,amountMinor:amt,currency:currency.value,interval:recurrence.value,startedDate:startDate,nextPaymentDate:nextDate,trialEndDate:record?.trialEndDate?(nextDate===record.nextPaymentDate?record.trialEndDate:nextDate):null};
+  };
   const save=primary(record?t("حفظ التعديلات","Save changes"):t("إضافة الاشتراك","Add subscription"),async()=>{
-   if(mutation||!active(p))return;const amt=parseAmount(value.value,currency.value),nextDate=next.value,startDate=record?.startedDate||(nextDate<now?nextDate:now);
-   // Trial and started dates are no longer editable controls. Preserve prior
-   // metadata; an existing trial's end remains tied to the next payment date
-   // when the user chooses to reschedule it.
-   if(!displayName||amt===null||!dateOnly(startDate)||!dateOnly(nextDate)||!intervals.includes(recurrence.value)){toast(t("أكمل الاسم والمبلغ والتاريخ بشكل صحيح","Enter a valid name, amount and date"));return}
-   if(startDate>nextDate){toast(t("الدفعة التالية لا يمكن أن تكون قبل تاريخ بدء الاشتراك","Next payment cannot be before the subscription start date"));return}
-   const data={serviceId:record?.serviceId||service.id||null,name:displayName,amountMinor:amt,currency:currency.value,interval:recurrence.value,startedDate:startDate,nextPaymentDate:nextDate,trialEndDate:record?.trialEndDate?(nextDate===record.nextPaymentDate?record.trialEndDate:nextDate):null};
-   mutation=true;seq++;loading=false;save.disabled=true;
+   if(mutation||!active(p))return;const data=values();if(!data){toast(t("أكمل الاسم والمبلغ والتاريخ بشكل صحيح","Enter a valid name, amount and date"));return}
+   mutation=true;seq++;loading=false;syncSave();
    try{const r=await api(record?"/api/subscriptions/"+record.id:"/api/subscriptions",{method:record?"PATCH":"POST",data});if(getProfile()!==p)return;const saved=normalizeRecord(r?.subscription);if(!saved)throw Error();
     records=record?(records||[]).map(x=>x.id===record.id?saved:x):[...(records||[]),saved];failed=false;
     if(active(p)){closeSheet(false);renderWallet();toast(record?t("تم تحديث الاشتراك","Subscription updated"):t("تمت إضافة الاشتراك","Subscription added"))}await load(true);
    }catch{if(active(p))toast(t("تعذر حفظ الاشتراك، حاول من جديد","Could not save the subscription, try again"))}
-   finally{if(getProfile()===p){mutation=false;save.disabled=false}}
+   finally{if(getProfile()===p){mutation=false;syncSave()}}
   });save.classList.add("subs-save");
-  const actions=record?append(el("div","subs-edit-actions"),save,btn(t("حذف","Delete"),()=>confirmRemoval(record,service),"pill subs-remove")):save;
-  const body=[heading,fields,status,actions];
-  subscriptionSheet(record?t("تعديل الاشتراك","Edit subscription"):t("اشتراك جديد","New subscription"),body,record?null:()=>openDirectory(searchQuery));
+  const syncSave=()=>{save.disabled=mutation||!values();for(const field of [name,value,currency,recurrence,next])field.disabled=mutation;if(removeButton)removeButton.disabled=mutation};
+  function pick(s){querySeq++;clearTimeout(timer);selected=s.id?s:null;name.value=s.name;refreshBrand();suggestions.replaceChildren();syncSave()}
+  const listItem=(s,found=false)=>append(btn("",()=>pick(s),"subs-service-row"),icon(s,"subs-list-logo"),append(el("span","stack"),el("strong","",s.name),el("small","",found?s.domain:t(...(categories[s.category]||categories.other)))),addedCount(s)?el("small","subs-added",added(s)):null,el("span","row-chevron"));
+  function updateName(){
+   const stamp=++querySeq;clearTimeout(timer);const q=name.value.trim().slice(0,100),matches=findServices(q);
+   // Keep the saved service on unchanged name; otherwise an exact brand name
+   // or an explicit choice is required before displaying a brand mark.
+   selected=q===originalName&&originalServiceId?{...(byId.get(originalServiceId)||service||{}),id:originalServiceId}:matches.find(s=>normalizeSearch(s.name)===normalizeSearch(q))||null;
+   refreshBrand();suggestions.replaceChildren();syncSave();if(!q)return;
+   for(const s of matches.slice(0,5))suggestions.append(listItem(s));
+   suggestions.append(btn(t("استخدام اسم مخصص: "+q,"Use custom name: "+q),()=>pick({id:null,name:q}),"subs-custom-btn"));
+   if(matches.length===0){
+    const hint=el("p","muted subs-search-status",safeSearch(q)?t("جارٍ البحث عن الخدمة…","Searching for the service…"):t("أدخل اسم الخدمة فقط، أو أضفها يدويًا","Enter just the service name, or add it manually"));suggestions.append(hint);
+    if(safeSearch(q))timer=setTimeout(async()=>{if(stamp!==querySeq||!name.isConnected||!active(p))return;try{
+     const r=await api("/api/subscriptions/search",{method:"POST",data:{query:q}});if(stamp!==querySeq||!name.isConnected||!active(p))return;
+     const found=Array.isArray(r?.results)?r.results.filter(x=>typeof x?.name==="string"&&x.name.trim()&&x.name.length<=100&&typeof x.domain==="string"&&x.domain.length<=253).slice(0,5):[];
+     if(!found.length){hint.textContent=t("لم نجد خدمة مطابقة، أضفها يدويًا","No matching service, add it manually");return}
+     hint.textContent=t("نتائج البحث، تحقق من اسم الخدمة قبل إضافتها","Search results, check the service name before adding");for(const s of found)suggestions.append(listItem({id:null,name:s.name.trim(),domain:s.domain,category:"other"},true));
+    }catch{if(stamp===querySeq&&name.isConnected)hint.textContent=t("البحث الخارجي غير متاح، أضفها يدويًا","External search unavailable, add it manually")}},350);
+   }
+  }
+  name.addEventListener("input",updateName);
+  value.addEventListener("input",syncSave);currency.addEventListener("change",syncSave);recurrence.addEventListener("change",syncSave);next.addEventListener("input",syncSave);next.addEventListener("change",syncSave);
+  if(record)removeButton=btn(t("حذف","Delete"),()=>{if(!mutation)confirmRemoval(record,service)},"pill subs-remove");
+  const actions=record?append(el("div","subs-edit-actions"),save,removeButton):save;
+  subscriptionSheet(record?t("تعديل الاشتراك","Edit subscription"):t("اشتراك جديد","New subscription"),[fields,status,actions]);
+  syncSave();
  }
  function confirmRemoval(record,service){
   const p=getProfile();const remove=primary(t("حذف من القائمة","Remove from list"),async()=>{
@@ -131,7 +147,7 @@ function createController(D){
  }
  const detail=r=>openForm(byId.get(r.serviceId)||{id:null,name:r.name,category:"other"},r);
  function render(){
-  const p=ensureAccount();if(!p){go("login",true);return}const bar=nav("profile",()=>openDirectory());bar.children[bar.children.length-1]?.setAttribute("aria-label",t("إضافة اشتراك","Add subscription"));root.append(bar,title(t("الاشتراكات","Subscriptions")));
+  const p=ensureAccount();if(!p){go("login",true);return}const bar=nav("profile",()=>openForm());bar.children[bar.children.length-1]?.setAttribute("aria-label",t("إضافة اشتراك","Add subscription"));root.append(bar,title(t("الاشتراكات","Subscriptions")));
   if(records===null&&!loading&&!failed)load();
   const today=dateOnly(todayISO()),shown=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()+monthOffset,1)),y=shown.getUTCFullYear(),m=shown.getUTCMonth(),end=new Date(Date.UTC(y,m+1,0));
   const dated=(records||[]).flatMap(item=>occurrences(item,shown,end)).sort((a,b)=>a.day-b.day||a.name.localeCompare(b.name)),groups=new Map();for(const item of dated){const k=iso(item.date);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(item)}
