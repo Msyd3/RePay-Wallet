@@ -141,3 +141,12 @@ test("accepted deletion clears normal stored credential but 503 never clears or 
  await assert.rejects(r.api("/api/profile/deletion",{method:"POST",data:{confirmed:true}}));assert.equal(JSON.parse(storage.get("repay-wallet-session")).token,B);
  available=true;assert.equal((await r.api("/api/profile/deletion",{method:"POST",data:{confirmed:true}})).status,"deletion_pending");assert.equal(storage.has("repay-wallet-session"),false);
 });
+
+test("card nickname exact owner-bound route permits PATCH only and rejects unpinned paths",async()=>{
+ const calls=[],id="a".repeat(32),r=run(async(url,opts)=>{calls.push([url.pathname,opts.method,opts.body]);if(url.pathname==="/api/session")return json({csrfToken:C,sessionToken:A});return json({nickname:"Daily"})});
+ await r.api("/api/wallet/test-cards/"+id+"/name",{method:"PATCH",data:{nickname:"Daily"}});
+ await assert.rejects(r.api("/api/wallet/test-cards/"+id+"/name",{method:"POST",data:{nickname:"Wrong"}}));
+ await assert.rejects(r.api("/api/wallet/test-cards/name",{method:"POST",data:{id,nickname:"Wrong"}}));
+ await assert.rejects(r.api("https://attacker.example/api/wallet/test-cards/"+id+"/name",{method:"PATCH"}));
+ assert.deepEqual(calls,[["/api/session","GET",undefined],["/api/wallet/test-cards/"+id+"/name","PATCH",JSON.stringify({nickname:"Daily"})]]);
+});

@@ -74,6 +74,7 @@ for(const lang of ['ar','en']){
     assert.ok(calls.includes('/api/wallet/test-cards'),'cards are fetched from the backend');
     assert.equal(root.querySelectorAll('.card-list-row').length,0);
     assert.equal(root.querySelector('.empty').textContent,lang==='ar'?'لا توجد بطاقات بعد':'No cards yet');
+    assert.equal(root.querySelector('.primary'),null,'top plus is the only add-card CTA');
     const add=root.querySelectorAll('.nav .icon-btn')[1];
     assert.equal(add.getAttribute('aria-label'),lang==='ar'?'إضافة بطاقة':'Add card');
     add.click();
@@ -1168,7 +1169,7 @@ for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local
   assert.equal(rows[4].querySelector('strong').textContent,lang==='ar'?'البطاقات':'Cards');
   rows[3].click();assert.equal(location.pathname,'/agents/');
   const tiles=root.querySelectorAll('.agent-tile');
-  assert.deepEqual(tiles.map(t=>t.querySelector('.agent-name').textContent),['ChatGPT','Claude','Muse','Gemini','Grok','Perplexity','Manus','Cursor','New Agent']);
+  assert.deepEqual(tiles.map(t=>t.querySelector('.agent-name').textContent),['ChatGPT','Claude','Muse','Gemini','Grok','Other']);
   for(const tile of tiles){
     const logo=tile.querySelector('img');
     if(logo){assert.match(logo.src,/^\/assets\/agents\/[a-z-]+\.svg$/);assert.match(await readFile('public'+logo.src,'utf8'),/<svg/)}
@@ -1190,20 +1191,23 @@ test('subscription list adds a second same-service reminder and groups currencie
  const {root,overlay}=runtime('en','/subscriptions/',{api});await settled();await settled();
  assert.equal(root.querySelector('.subs-hero').querySelector('.amount').textContent,'35.00');
  const plus=root.querySelectorAll('.nav .icon-btn')[1];assert.equal(plus.getAttribute('aria-label'),'Add subscription');plus.click();
- const tile=overlay.querySelectorAll('.subs-service-tile').find(x=>x.getAttribute('aria-label')==='Netflix');assert.ok(tile.textContent.includes('Added'));tile.click();
- overlay.querySelector('.subs-amount-input').value='10.99';overlay.querySelector('.subs-currency-select').value='USD';overlay.querySelector('.subs-trial-toggle').checked=true;
+ assert.equal(overlay.querySelectorAll('.subs-service-tile').length,0);assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-custom-btn'),null);
+ const search=overlay.querySelector('.subs-search');assert.equal(search.placeholder,'Enter subscription name');search.value='Netflix';search.handlers.input.forEach(fn=>fn());
+ const tile=overlay.querySelectorAll('.subs-service-row').find(x=>x.textContent.includes('Netflix'));assert.ok(tile.textContent.includes('Added'));tile.click();
+ assert.equal(overlay.querySelector('.subs-trial-toggle'),null);assert.equal(overlay.querySelectorAll('.subs-date-input').length,1);
+ overlay.querySelector('.subs-amount-input').value='10.99';overlay.querySelector('.subs-currency-select').value='USD';
  overlay.querySelector('.subs-save').click();await settled();await settled();
- assert.equal(subscriptions.length,2);assert.equal(subscriptions[1].amountMinor,1099);assert.equal(subscriptions[1].currency,'USD');assert.equal(subscriptions[1].trialEndDate,now);
+ assert.equal(subscriptions.length,2);assert.equal(subscriptions[1].amountMinor,1099);assert.equal(subscriptions[1].currency,'USD');assert.equal(subscriptions[1].trialEndDate,null);assert.equal(subscriptions[1].startedDate,now);
  assert.equal(root.querySelector('.subs-hero').querySelectorAll('.amount').length,2);assert.match(root.querySelector('.subs-hero').textContent,/USD10\.99/);assert.equal(root.querySelector('.subs-count').textContent,'2');
  const group=root.querySelector('.subs-group-row');assert.match(group.textContent,/2 subscriptions/);group.click();assert.equal(root.querySelectorAll('.subs-expanded-row').length,2);
 });
 test('subscription directory search uses local aliases then safe external lookup or manual fallback',async()=>{
  const calls=[];const api=async(path,opts)=>{calls.push([path,opts]);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions')return {subscriptions:[]};if(path==='/api/subscriptions/search')throw Error('disabled');throw Error(path)};
  const {root,overlay,timers}=runtime('ar','/subscriptions/',{api});await settled();await settled();
- root.querySelectorAll('.nav .icon-btn')[1].click();const input=overlay.querySelector('.subs-search');
+ root.querySelectorAll('.nav .icon-btn')[1].click();const input=overlay.querySelector('.subs-search');assert.equal(input.placeholder,'اكتب اسم الاشتراك');assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-custom-btn'),null);
  input.value='نتفلكس';input.handlers.input.forEach(fn=>fn());assert.equal(overlay.querySelectorAll('.subs-service-row').length,1);assert.match(overlay.querySelector('.subs-service-row').textContent,/Netflix/);
  input.value='Unknown Fixture';input.handlers.input.forEach(fn=>fn());timers.at(-1)();await settled();assert.equal(calls.at(-1)[0],'/api/subscriptions/search');assert.match(overlay.querySelector('.subs-search-status').textContent,/البحث الخارجي غير متاح/);
- overlay.querySelector('.subs-custom-btn').click();assert.equal(overlay.querySelector('.subs-name-input').value,'Unknown Fixture');
+ overlay.querySelector('.subs-custom-btn').click();assert.equal(overlay.querySelector('.subs-selected-name').textContent,'Unknown Fixture');assert.equal(overlay.querySelectorAll('input').length,2,'only amount and next payment controls');
 });
 test('deletion confirmation is explicit; accepted server request signs out and no restoration is automatic',async()=>{
  const expires=new Date(Date.now()+30*86400000).toISOString(),calls=[];
@@ -1222,7 +1226,29 @@ test('subscription edit and remove affect tracking only and external service fai
  let subscriptions=[{id,serviceId:'shahid',name:'Shahid',amountMinor:2500,currency:'SAR',interval:'monthly',startedDate:now,nextPaymentDate:now,trialEndDate:null}],available=true;const calls=[];
  const api=async(path,opts)=>{calls.push([path,opts]);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions'){if(!available)throw Error('not available');return {subscriptions}}if(path==='/api/subscriptions/'+id&&opts?.method==='PATCH'){const subscription={...opts.data,id};subscriptions=[subscription];return {subscription}}if(path==='/api/subscriptions/'+id&&opts?.method==='DELETE'){subscriptions=[];return {deleted:true}}throw Error(path)};
  const {root,overlay}=runtime('en','/subscriptions/',{api});await settled();await settled();root.querySelector('.subs-row').click();
+ assert.equal(overlay.querySelector('.subs-trial-toggle'),null);assert.equal(overlay.querySelectorAll('.subs-date-input').length,1);assert.equal(overlay.querySelector('.subs-edit-actions').children.length,2);assert.doesNotMatch(overlay.textContent,/Connect AI agent/);
  overlay.querySelector('.subs-amount-input').value='39.99';overlay.querySelector('.subs-save').click();await settled();await settled();assert.equal(subscriptions[0].amountMinor,3999);
  root.querySelector('.subs-row').click();overlay.querySelector('.subs-remove').click();assert.match(overlay.textContent,/does not cancel your subscription with the provider/);overlay.querySelector('.danger').click();await settled();await settled();assert.equal(subscriptions.length,0);
  available=false;const retry=runtime('en','/subscriptions/',{api});await settled();await settled();assert.match(retry.root.textContent,/Could not load subscriptions/);assert.doesNotMatch(retry.root.textContent,/No upcoming subscriptions/);assert.match(retry.root.querySelector('.subs-hero').textContent,/—/);
+});
+
+for(const brand of ['mada','Visa','Mastercard'])test(brand+' test card art displays RePay, matching network, masked digits and nickname saved only by owner-scoped API',async()=>{
+ const calls=[],id=cardId(1),last4=brand==='mada'?'0002':brand==='Visa'?'4242':'4444';
+ let cards=[{id,brand,last4,isPrimary:true,agentEnabled:false,isTest:true,nickname:null}];
+ const api=cardsApi(calls,(path,opts)=>{if(path==='/api/wallet/test-cards'&&!opts?.method)return {backend:'vault',cards};if(path==='/api/wallet/test-cards/'+id+'/name'&&opts?.method==='PATCH'){cards=[{...cards[0],nickname:opts.data.nickname}];return {nickname:opts.data.nickname}}throw Error('unexpected '+path)});
+ const {root,overlay,history,document}=runtime('en','/cards/',{api});await settled();await settled();root.querySelector('.card-list-row').click();
+ const art=root.querySelector('.payment-card-art');assert.equal(art.querySelector('.payment-card-logo').src,'/assets/repay-logo.png');assert.equal(art.querySelector('.payment-card-network').src,'/assets/networks/'+brand.toLowerCase()+'.svg');assert.equal(art.querySelector('.payment-card-number').textContent,'•••• '+last4);assert.equal(art.querySelector('.card-art-accent'),null);assert.equal(root.querySelector('.test-tag').textContent,'Test');
+ root.querySelector('.card-name-setting').click();
+ const field=overlay.querySelector('input');field.value='Sensitive 1234 5678 9012 3456';overlay.querySelector('.primary').click();await settled();assert.ok(!calls.some(c=>c[0].includes('/name')));assert.match(toastText(document),/short name/);
+ field.value='My daily card 12';overlay.querySelector('.primary').click();await settled();assert.equal(cards[0].nickname,'My daily card 12');assert.equal(root.querySelector('.card-detail-hero').querySelector('h2').textContent,'My daily card 12');
+ root.querySelector('.card-name-setting').click();overlay.querySelector('input').value='';overlay.querySelector('.primary').click();await settled();assert.equal(cards[0].nickname,null);
+});
+test('hidden subscription start/trial metadata is preserved on edit and trial end follows explicitly changed next payment',async()=>{
+ const now=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),id='d'.repeat(32);
+ const nextDate=new Date(now+'T00:00Z');nextDate.setUTCDate(nextDate.getUTCDate()+2);const future=nextDate.toISOString().slice(0,10);
+ let record={id,serviceId:'shahid',name:'Shahid',amountMinor:2500,currency:'SAR',interval:'monthly',startedDate:now,nextPaymentDate:now,trialEndDate:now};
+ const api=async(path,opts)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions')return {subscriptions:[record]};if(path==='/api/subscriptions/'+id&&opts?.method==='PATCH'){record={...opts.data,id};return {subscription:record}}throw Error(path)};
+ const {root,overlay}=runtime('en','/subscriptions/',{api});await settled();await settled();root.querySelector('.subs-row').click();
+ assert.equal(overlay.querySelectorAll('.subs-date-input').length,1);assert.equal(overlay.querySelector('.subs-trial-toggle'),null);overlay.querySelector('.subs-amount-input').value='39';overlay.querySelector('.subs-save').click();await settled();await settled();assert.equal(record.startedDate,now);assert.equal(record.trialEndDate,now);
+ root.querySelector('.subs-row').click();overlay.querySelector('.subs-date-input').value=future;overlay.querySelector('.subs-save').click();await settled();await settled();assert.equal(record.startedDate,now);assert.equal(record.nextPaymentDate,future);assert.equal(record.trialEndDate,future);
 });

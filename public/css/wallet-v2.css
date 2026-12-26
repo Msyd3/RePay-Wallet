@@ -88,11 +88,16 @@
 .card-list-copy{gap:2px;text-align:start}.card-list-copy strong{font-weight:500;font-size:16px;line-height:1.3}.card-list-copy small{font-weight:400;font-size:14px}
 .masked-card{direction:ltr;text-align:left;unicode-bidi:isolate;white-space:nowrap}[dir=rtl] .card-list-copy .masked-card{text-align:right}.primary-tag{font-size:12px;font-weight:500;background:#e6f3ff;color:#086cb4;padding:5px 9px;border-radius:7px;line-height:1.3;white-space:nowrap}
 .card-detail-hero{display:flex;flex-direction:column;align-items:center;gap:13px;padding:4px 0 10px}
-.payment-card-art{overflow:hidden;position:relative;isolation:isolate;width:min(286px,100%);aspect-ratio:1.63;background:#e9f4ff;border:1px solid #cfe7ff;border-radius:18px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:20px;direction:ltr}
-.payment-card-art[data-brand=mastercard]{background:#f1f1f2;border-color:#e3e3e7}.payment-card-art[data-brand=mada]{background:#eaf8f3;border-color:#d1ece0}
-.card-art-accent{position:absolute;z-index:-1;right:-36px;bottom:-83px;width:205px;height:205px;border:31px solid #008cff12;border-radius:50%}
-.payment-card-network{width:86px;height:45px;object-fit:contain;object-position:left center}
-.payment-card-number{color:#1d1d1f;font-size:18px;font-weight:500;letter-spacing:2px;font-variant-numeric:tabular-nums;direction:ltr}
+.payment-card-art{width:min(286px,100%);aspect-ratio:1.63;background:var(--blue);border-radius:18px;display:flex;flex-direction:column;justify-content:space-between;padding:17px;color:#fff;direction:ltr}
+.payment-card-header,.payment-card-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;direction:ltr;width:100%}
+.payment-card-brand{display:flex;align-items:center;gap:7px;font-size:20px;font-weight:700}
+.payment-card-logo{width:30px;height:30px;object-fit:contain;border-radius:7px}
+.payment-card-test{font-size:10px;font-weight:500;padding:4px 7px;border:1px solid #ffffff80;border-radius:5px;white-space:nowrap}
+.payment-card-network-plate{display:grid;place-items:center;background:#fff;width:64px;height:34px;border-radius:7px;padding:4px;flex:none}
+.payment-card-network{width:100%;height:100%;object-fit:contain}
+.payment-card-number{color:#fff;font-size:18px;font-weight:500;letter-spacing:1px;font-variant-numeric:tabular-nums;direction:ltr;white-space:nowrap}
+.card-network-label{font-size:13px;color:#7a7a7a}
+.card-name-setting+.card-setting:before{content:"";height:1px;background:#e4e4e8;position:absolute;inset-inline:14px;top:0;pointer-events:none}
 .card-detail-hero h2{font-size:23px;line-height:1.25;font-weight:500}
 .card-setting,.card-remove{padding:15px 16px;min-height:62px;display:flex;align-items:center;gap:14px;justify-content:space-between;width:100%;position:relative}
 .setting-copy{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
@@ -307,3 +312,10 @@ button,input,select,textarea,a,label{touch-action:manipulation}
 .subs-expanded-row{display:flex;align-items:center;gap:8px;padding:8px 0;width:100%;text-align:start}.subs-expanded-row strong{font-size:14px;font-weight:500;flex:1;min-width:0;overflow-wrap:anywhere}.subs-expanded-row+.subs-expanded-row{border-top:1px solid #e4e4e8}
 .subs-other strong{flex:1;min-width:0;overflow-wrap:anywhere}.subs-row .subs-totals{margin-inline-start:auto}
 .add-card-note{display:flex;align-items:flex-start;gap:8px}.add-card-note>.settings-icon{width:18px;height:18px;flex:0 0 18px;margin-top:2px;color:inherit}.add-card-note>.settings-icon svg{width:18px;height:18px}
+
+/* Search-first subscription picker, simplified editor and equal-width actions. */
+.subs-directory-list:empty,.subs-custom-actions:empty{display:none}
+.subs-edit-actions{display:flex;align-items:stretch;gap:12px;width:100%}
+.subs-edit-actions>*{flex:1;min-width:0;width:auto}
+.subs-edit-actions .subs-remove{color:var(--red);background:var(--surface)}
+.subs-selected-name{overflow-wrap:anywhere;max-width:100%}

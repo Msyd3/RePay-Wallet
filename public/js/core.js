@@ -22,7 +22,7 @@ window.RePay = (() => {
   const split = location.origin === "https://wallet.repay.sa";
   const splitOrigin = "https://repay-whatsapp-gateway-xtnyng.tarout.app";
   const tokenPattern = /^[0-9a-f]{64}$/;
-  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent))?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?))$/;
+  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent)|\/[a-f0-9]{32}\/name)?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?))$/;
   const sessionLifetimeMs = 30*24*60*60*1000;
   const storageKey = "repay-wallet-session";
   let access = null, csrf = null, bootstrap = null, verified = false, restricted = false, deadline = 0, sessionTimer = null;
@@ -113,6 +113,7 @@ window.RePay = (() => {
       if(path==="/api/auth/deletion/restore"&&!restricted)throw Error("Fresh deletion proof required");
       if(path==="/api/subscriptions"&&!["GET","POST"].includes(method)||path==="/api/subscriptions/search"&&method!=="POST"||/^\/api\/subscriptions\/[a-f0-9]{32}$/.test(path)&&!["PATCH","DELETE"].includes(method))throw Error("Invalid subscription method");
       if(["/api/profile/deletion","/api/auth/deletion/restore"].includes(path)&&method!=="POST")throw Error("Invalid account deletion method");
+      if(/^\/api\/wallet\/test-cards\/[a-f0-9]{32}\/name$/.test(path)&&method!=="PATCH")throw Error("Invalid card name method");
       if (path === "/api/session") {
         if (method !== "GET") throw Error("Invalid session method");
         return splitSession();
