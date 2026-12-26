@@ -383,15 +383,19 @@ function toggleRow(label,sub,checked,onChange,disabled){
   toggle.append(el("span","switch-knob"));
   return append(el("div","card-setting"),append(el("div","setting-copy"),el("strong","",label),sub?el("small","",sub):null),toggle)
 }
+function paymentCardArt(card){
+  const brand=card.brand.toLowerCase(),asset="/assets/card-art/"+brand;
+  const art=append(el("div","payment-card-art"),
+    append(el("div","payment-card-header"),image(asset+"-mark.svg","payment-card-logo","RePay")),
+    append(el("div","payment-card-footer"),el("span","payment-card-number","•••• "+card.last4),image(asset+"-network.svg","payment-card-network",card.brand)));
+  art.dataset.brand=brand;art.dir="ltr";return art;
+}
 function cardDetailScreen(){
   root.append(nav("cards",null,false,()=>history.back()),title(t("تفاصيل البطاقة","Card details")));
   if(!cardListStatus())return;
   const list=savedCards||[],c=list.find(x=>x.id===history.state?.cardDetailId);
   if(!c){root.append(el("div","empty",t("البطاقة غير متاحة","Card unavailable")),secondary(t("العودة للبطاقات","Back to cards"),()=>go("cards",true)));return}
-  const art=append(el("div","payment-card-art"),
-    append(el("div","payment-card-header"),image("/assets/repay-card-mark.png","payment-card-logo","RePay")),
-    append(el("div","payment-card-footer"),el("span","payment-card-number","•••• "+c.last4),append(el("span","payment-card-network-plate"),image("/assets/networks/"+c.brand.toLowerCase()+".svg","payment-card-network",c.brand))));
-  art.dataset.brand=c.brand.toLowerCase();
+  const art=paymentCardArt(c);
   const isPrimary=c.isPrimary===true;
   const summary=append(el("div","card-detail-hero"),art,el("h2","",cardDisplayName(c)),c.nickname?el("p","muted card-network-label",cardName(c)):null,isPrimary?el("span","primary-tag",t("البطاقة الأساسية","Primary card")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null);
   const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{if(value)updateCard(c,"primary")},isPrimary||cardMutating());
