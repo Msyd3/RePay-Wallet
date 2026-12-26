@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 const source=await readFile('public/js/pages/wallet-v2.js','utf8');
 const coreSource=await readFile('public/js/core.js','utf8');
 const subscriptionSource=await readFile('public/js/pages/wallet-subscriptions.js','utf8');
@@ -1071,7 +1072,7 @@ for(const lang of ['ar','en'])test(lang+' add-card public beta does not accept r
   const api=cardsApi(calls,path=>{throw Error('must not call '+path)});
   const {root}=runtime(lang,'/cards/add/',{api});
   await settled();await settled();
-  assert.match(root.querySelector('.add-card-note').textContent,lang==='ar'?/لا تدخل بيانات بطاقة حقيقية/:/Do not enter real card details/);
+  const warning=root.querySelector('.add-card-note');assert.equal(warning.dir,lang==='ar'?'rtl':'ltr');assert.ok(warning.children[0].querySelector('svg'));assert.equal(warning.textContent,lang==='ar'?'بطاقات تجريبية فقط. لا تدخل بيانات بطاقة حقيقية. هذه تجربة فقط. اختر بطاقة جاهزة للتجربة، لا يتم خصم أي مبلغ. يتم تطوير بيئة إضافة بطاقات الدفع مع مزودي خدمة معتمدين وتقنيات ري باي المالية':'Test cards only. Do not enter real card details. This is only a test. Choose a preset test card; no amount will be charged. We are developing the payment-card enrollment environment with approved service providers and RePay financial technologies');
   assert.equal(root.querySelectorAll('input').length,0,'no editable card data, including CVV');
   assert.equal(root.querySelectorAll('textarea').length,0);
   assert.equal(root.querySelectorAll('.fixture-choice').length,3);
@@ -1191,11 +1192,11 @@ test('subscription list adds a second same-service reminder and groups currencie
  const {root,overlay}=runtime('en','/subscriptions/',{api});await settled();await settled();
  assert.equal(root.querySelector('.subs-hero').querySelector('.amount').textContent,'35.00');
  const plus=root.querySelectorAll('.nav .icon-btn')[1];assert.equal(plus.getAttribute('aria-label'),'Add subscription');plus.click();
- assert.equal(overlay.querySelectorAll('.subs-service-tile').length,0);assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-custom-btn'),null);
+ assert.equal(overlay.querySelectorAll('.subs-service-tile').length,0);assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-custom-btn'),null);assert.equal(overlay.querySelectorAll('.subs-compact-fields .subs-form-row').length,4);assert.equal(overlay.querySelector('.subs-save').disabled,true);
  const search=overlay.querySelector('.subs-search');assert.equal(search.placeholder,'Enter subscription name');search.value='Netflix';search.handlers.input.forEach(fn=>fn());
- const tile=overlay.querySelectorAll('.subs-service-row').find(x=>x.textContent.includes('Netflix'));assert.ok(tile.textContent.includes('Added'));tile.click();
+ const tile=overlay.querySelectorAll('.subs-service-row').find(x=>x.textContent.includes('Netflix'));assert.ok(tile.textContent.includes('Added'));tile.click();assert.equal(overlay.querySelector('.subs-name-input').value,'Netflix');assert.equal(overlay.querySelector('.subs-name-icon').querySelector('img').src,'/assets/subscriptions/netflix.png');
  assert.equal(overlay.querySelector('.subs-trial-toggle'),null);assert.equal(overlay.querySelectorAll('.subs-date-input').length,1);
- overlay.querySelector('.subs-amount-input').value='10.99';overlay.querySelector('.subs-currency-select').value='USD';
+ const price=overlay.querySelector('.subs-amount-input');price.value='10.99';price.handlers.input.forEach(fn=>fn());const currency=overlay.querySelector('.subs-currency-select');currency.value='USD';currency.handlers.change.forEach(fn=>fn());assert.equal(overlay.querySelector('.subs-save').disabled,false);
  overlay.querySelector('.subs-save').click();await settled();await settled();
  assert.equal(subscriptions.length,2);assert.equal(subscriptions[1].amountMinor,1099);assert.equal(subscriptions[1].currency,'USD');assert.equal(subscriptions[1].trialEndDate,null);assert.equal(subscriptions[1].startedDate,now);
  assert.equal(root.querySelector('.subs-hero').querySelectorAll('.amount').length,2);assert.match(root.querySelector('.subs-hero').textContent,/USD10\.99/);assert.equal(root.querySelector('.subs-count').textContent,'2');
@@ -1207,7 +1208,7 @@ test('subscription directory search uses local aliases then safe external lookup
  root.querySelectorAll('.nav .icon-btn')[1].click();const input=overlay.querySelector('.subs-search');assert.equal(input.placeholder,'اكتب اسم الاشتراك');assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-custom-btn'),null);
  input.value='نتفلكس';input.handlers.input.forEach(fn=>fn());assert.equal(overlay.querySelectorAll('.subs-service-row').length,1);assert.match(overlay.querySelector('.subs-service-row').textContent,/Netflix/);
  input.value='Unknown Fixture';input.handlers.input.forEach(fn=>fn());timers.at(-1)();await settled();assert.equal(calls.at(-1)[0],'/api/subscriptions/search');assert.match(overlay.querySelector('.subs-search-status').textContent,/البحث الخارجي غير متاح/);
- overlay.querySelector('.subs-custom-btn').click();assert.equal(overlay.querySelector('.subs-selected-name').textContent,'Unknown Fixture');assert.equal(overlay.querySelectorAll('input').length,2,'only amount and next payment controls');
+ overlay.querySelector('.subs-custom-btn').click();assert.equal(overlay.querySelector('.subs-name-input').value,'Unknown Fixture');assert.equal(overlay.querySelectorAll('input').length,3,'name, amount and next payment controls');assert.ok(overlay.querySelector('.subs-name-icon').querySelector('svg'),'custom name uses a neutral SVG');
 });
 test('deletion confirmation is explicit; accepted server request signs out and no restoration is automatic',async()=>{
  const expires=new Date(Date.now()+30*86400000).toISOString(),calls=[];
@@ -1237,7 +1238,7 @@ for(const brand of ['mada','Visa','Mastercard'])test(brand+' test card art displ
  let cards=[{id,brand,last4,isPrimary:true,agentEnabled:false,isTest:true,nickname:null}];
  const api=cardsApi(calls,(path,opts)=>{if(path==='/api/wallet/test-cards'&&!opts?.method)return {backend:'vault',cards};if(path==='/api/wallet/test-cards/'+id+'/name'&&opts?.method==='PATCH'){cards=[{...cards[0],nickname:opts.data.nickname}];return {nickname:opts.data.nickname}}throw Error('unexpected '+path)});
  const {root,overlay,history,document}=runtime('en','/cards/',{api});await settled();await settled();root.querySelector('.card-list-row').click();
- const art=root.querySelector('.payment-card-art');assert.equal(art.querySelector('.payment-card-logo').src,'/assets/repay-logo.png');assert.equal(art.querySelector('.payment-card-network').src,'/assets/networks/'+brand.toLowerCase()+'.svg');assert.equal(art.querySelector('.payment-card-number').textContent,'•••• '+last4);assert.equal(art.querySelector('.card-art-accent'),null);assert.equal(root.querySelector('.test-tag').textContent,'Test');
+ const art=root.querySelector('.payment-card-art');assert.equal(art.querySelector('.payment-card-logo').src,'/assets/repay-card-mark.png');assert.equal(art.querySelector('.payment-card-header').textContent,'');assert.equal(art.querySelector('.payment-card-test'),null);assert.equal(art.querySelector('.payment-card-network').src,'/assets/networks/'+brand.toLowerCase()+'.svg');assert.equal(art.querySelector('.payment-card-number').textContent,'•••• '+last4);assert.equal(art.querySelector('.card-art-accent'),null);assert.equal(root.querySelector('.test-tag').textContent,'Test');
  root.querySelector('.card-name-setting').click();
  const field=overlay.querySelector('input');field.value='Sensitive 1234 5678 9012 3456';overlay.querySelector('.primary').click();await settled();assert.ok(!calls.some(c=>c[0].includes('/name')));assert.match(toastText(document),/short name/);
  field.value='My daily card 12';overlay.querySelector('.primary').click();await settled();assert.equal(cards[0].nickname,'My daily card 12');assert.equal(root.querySelector('.card-detail-hero').querySelector('h2').textContent,'My daily card 12');
@@ -1251,4 +1252,101 @@ test('hidden subscription start/trial metadata is preserved on edit and trial en
  const {root,overlay}=runtime('en','/subscriptions/',{api});await settled();await settled();root.querySelector('.subs-row').click();
  assert.equal(overlay.querySelectorAll('.subs-date-input').length,1);assert.equal(overlay.querySelector('.subs-trial-toggle'),null);overlay.querySelector('.subs-amount-input').value='39';overlay.querySelector('.subs-save').click();await settled();await settled();assert.equal(record.startedDate,now);assert.equal(record.trialEndDate,now);
  root.querySelector('.subs-row').click();overlay.querySelector('.subs-date-input').value=future;overlay.querySelector('.subs-save').click();await settled();await settled();assert.equal(record.startedDate,now);assert.equal(record.nextPaymentDate,future);assert.equal(record.trialEndDate,future);
+});
+
+for(const lang of ['ar','en'])test(lang+' compact subscription editor has one frame, editable typeahead name, valid-only save, and preserved custom entry',async()=>{
+ const requests=[];
+ const api=async(path,opts)=>{requests.push([path,opts]);if(path==='/api/session')return {csrfToken:'fixture'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions')return {subscriptions:[]};throw Error(path)};
+ const {root,overlay}=runtime(lang,'/subscriptions/',{api});await settled();await settled();
+ root.querySelectorAll('.nav .icon-btn')[1].click();
+ const frame=overlay.querySelector('.subs-compact-fields'),name=frame.querySelector('.subs-name-input'),amount=frame.querySelector('.subs-amount-input'),currency=frame.querySelector('.subs-currency-select'),date=frame.querySelector('.subs-date-input'),save=overlay.querySelector('.subs-save');
+ assert.equal(frame.querySelectorAll('.subs-form-row').length,4);assert.equal(frame.querySelectorAll('input').length,3);assert.equal(frame.querySelectorAll('select').length,2);assert.equal(date.type,'date');assert.equal(date.dir,'ltr');assert.equal(save.disabled,true);
+ assert.equal(overlay.querySelectorAll('.subs-service-row').length,0);assert.equal(overlay.querySelector('.subs-sheet-close').textContent,'×');
+ amount.value='5.001';amount.handlers.input.forEach(fn=>fn());name.value=lang==='ar'?'كهرباء':'Electricity';name.handlers.input.forEach(fn=>fn());assert.equal(save.disabled,true);
+ currency.value='KWD';currency.handlers.change.forEach(fn=>fn());assert.equal(save.disabled,false);
+ date.value='';date.handlers.change.forEach(fn=>fn());assert.equal(save.disabled,true);
+ assert.ok(overlay.querySelector('.subs-name-icon').querySelector('svg'));
+ assert.equal(requests.filter(c=>c[0]==='/api/subscriptions'&&c[1]?.method==='POST').length,0);
+});
+
+test('exact transparent uploaded R mark and matching pure-white card face remain unaltered',async()=>{
+ const bytes=await readFile('public/assets/repay-card-mark.png');
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),'f974c70452b714728124d8033136078d6137e5807437a8b73867b46781e8de27');
+ assert.equal(bytes.readUInt32BE(16),1032);assert.equal(bytes.readUInt32BE(20),1050);assert.equal(bytes[25],6);
+ const css=await readFile('public/css/wallet-v2.css','utf8');
+ assert.match(css,/\.payment-card-art\{[^}]*background:#ffffff;border:1px solid #e4e4e8/);
+ assert.match(css,/\.payment-card-logo\{[^}]*background:transparent/);
+ assert.match(css,/\.add-card-note\{[^}]*text-align:start!important/);
+});
+
+test('shared request logo refcounts overlapping page fetches, survives navigation, and clears on final error',async()=>{
+ let completeCards,failSubscriptions;
+ const api=async path=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/wallet/test-cards')return new Promise(resolve=>{completeCards=resolve});if(path==='/api/subscriptions')return new Promise((_,reject)=>{failSubscriptions=reject});throw Error(path)};
+ const {root,document,location}=runtime('en','/cards/',{api});await settled();await settled();
+ const indicators=()=>document.body.querySelectorAll('.wallet-action-loading');
+ assert.equal(indicators().length,1);assert.ok(indicators()[0].querySelector('.loading-logo'));assert.equal(root.getAttribute('aria-busy'),'true');
+ assert.equal(document.querySelector('.auth-loading-overlay'),null);
+ root.querySelector('.nav .back').click();assert.equal(location.pathname,'/');
+ root.querySelectorAll('.settings-row').find(x=>x.textContent==='Subscriptions').click();assert.equal(location.pathname,'/subscriptions/');
+ assert.equal(indicators().length,1,'one logo despite overlapping requests');
+ completeCards({backend:'vault',cards:[]});await settled();assert.equal(indicators().length,1);assert.equal(root.getAttribute('aria-busy'),'true');
+ failSubscriptions(Error('network failure'));await settled();await settled();
+ assert.equal(indicators().length,0);assert.equal(root.getAttribute('aria-busy'),'false');assert.match(root.textContent,/Could not load subscriptions/);
+});
+test('authentication keeps its single existing loader and quiet typeahead never triggers wallet loader',async()=>{
+ let rejectOtp;
+ const api=async path=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Error('not signed in');if(path==='/api/auth/otp/request')return new Promise((_,reject)=>{rejectOtp=reject});throw Error(path)};
+ const {root,document}=runtime('en','/login/',{api});await settled();await settled();
+ const input=root.querySelector('input');input.value='0512345678';input.handlers.input?.forEach(fn=>fn());root.querySelector('.primary').click();await settled();
+ assert.ok(document.querySelector('.auth-loading-overlay'));assert.equal(document.querySelector('.wallet-action-loading'),null);assert.equal(root.getAttribute('aria-busy'),'true');
+ rejectOtp(Error('network'));await settled();await settled();assert.equal(document.querySelector('.auth-loading-overlay'),null);assert.equal(root.getAttribute('aria-busy'),'false');
+ let rejectSearch;
+ const other=runtime('en','/subscriptions/',{api:async path=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions')return {subscriptions:[]};if(path==='/api/subscriptions/search')return new Promise((_,reject)=>{rejectSearch=reject});throw Error(path)}});
+ await settled();await settled();other.root.querySelectorAll('.nav .icon-btn')[1].click();
+ const name=other.overlay.querySelector('.subs-name-input');name.value='Fixture Unlisted Service';name.handlers.input.forEach(fn=>fn());other.timers.at(-1)();await settled();
+ assert.equal(other.document.querySelector('.wallet-action-loading'),null);assert.equal(other.root.getAttribute('aria-busy'),'false');
+ rejectSearch(Error('offline'));await settled();assert.match(other.overlay.querySelector('.subs-search-status').textContent,/External search unavailable/);
+});
+test('card mutation disables affected preference switches and clears shared logo when server rejects',async()=>{
+ const id=cardId(1);let rejectPreference,mutations=0;
+ const api=async(path,opts)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/wallet/test-cards')return {backend:'vault',cards:[{id,brand:'Visa',last4:'4242',isPrimary:true,agentEnabled:false,isTest:true}]};if(path==='/api/wallet/test-cards/agent'){mutations++;return new Promise((_,reject)=>{rejectPreference=reject})}throw Error(path)};
+ const {root,document}=runtime('en','/cards/',{api});await settled();await settled();root.querySelector('.card-list-row').click();
+ root.querySelectorAll('[role="switch"]')[1].click();await settled();
+ assert.equal(root.querySelectorAll('[role="switch"]')[1].disabled,true);assert.ok(document.querySelector('.wallet-action-loading'));
+ root.querySelectorAll('[role="switch"]')[1].click();assert.equal(mutations,1);
+ rejectPreference(Error('server unavailable'));await settled();await settled();
+ assert.equal(document.querySelector('.wallet-action-loading'),null);assert.equal(root.querySelectorAll('[role="switch"]')[1].disabled,false);assert.equal(root.querySelectorAll('[role="switch"]')[1].getAttribute('aria-checked'),'false');
+});
+test('profile name update cannot double submit and loader clears even on rejected server request',async()=>{
+ let rejectUpdate,patches=0;
+ const api=async(path,opts)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile'&&opts?.method==='PATCH'){patches++;return new Promise((_,reject)=>{rejectUpdate=reject})}if(path==='/api/profile')return {fullName:'Fixture User'};throw Error(path)};
+ const {root,overlay,document}=runtime('en','/',{api});await settled();await settled();
+ root.querySelector('.settings-row').click();overlay.querySelector('input').value='New Fixture';const save=overlay.querySelector('.primary');save.click();await settled();assert.equal(save.disabled,true);save.click();assert.equal(patches,1);assert.ok(document.querySelector('.wallet-action-loading'));
+ rejectUpdate(Error('server unavailable'));await settled();await settled();assert.equal(save.disabled,false);assert.equal(document.querySelector('.wallet-action-loading'),null);assert.match(root.querySelector('.settings-row').textContent,/Fixture User/);
+});
+test('subscription edit disables fields and delete while a real update is pending, then recovers on failure',async()=>{
+ const now=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),id='f'.repeat(32);let rejectEdit;
+ const api=async(path,opts)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Fixture'};if(path==='/api/subscriptions')return {subscriptions:[{id,serviceId:'shahid',name:'Shahid',amountMinor:1000,currency:'SAR',interval:'monthly',startedDate:now,nextPaymentDate:now,trialEndDate:null}]};if(path==='/api/subscriptions/'+id&&opts?.method==='PATCH')return new Promise((_,reject)=>{rejectEdit=reject});throw Error(path)};
+ const {root,overlay,document}=runtime('en','/subscriptions/',{api});await settled();await settled();root.querySelector('.subs-row').click();
+ const save=overlay.querySelector('.subs-save'),remove=overlay.querySelector('.subs-remove');save.click();await settled();
+ assert.equal(save.disabled,true);assert.equal(remove.disabled,true);assert.ok(overlay.querySelectorAll('input,select').every(f=>f.disabled));assert.ok(document.querySelector('.wallet-action-loading'));
+ rejectEdit(Error('server unavailable'));await settled();await settled();
+ assert.equal(save.disabled,false);assert.equal(remove.disabled,false);assert.ok(overlay.querySelectorAll('input,select').every(f=>!f.disabled));assert.equal(document.querySelector('.wallet-action-loading'),null);
+});
+test('all wallet CSS edge declarations exclude saturated blue rings while keyboard focus and brand fills remain',async()=>{
+ for(const file of ['public/css/wallet-v2.css','public/css/wallet-figma.css','public/css/styles.css','public/css/toast.css','public/css/touch.css','public/js/control-consent.css']){
+  const css=await readFile(file,'utf8');
+  for(const m of css.matchAll(/(?:outline(?:-[\w-]+)?|border(?:-[\w-]+)?|box-shadow)\s*:[^;{}]+/gi)){
+   const declaration=m[0];
+   assert.doesNotMatch(declaration,/var\(--(?:brand|blue)\)|\bblue\b/i,file+' blue edge '+declaration);
+   for(const c of declaration.matchAll(/#([0-9a-f]{3,8})(?![0-9a-f])/gi)){
+    let hex=c[1];if(hex.length===3||hex.length===4)hex=[...hex.slice(0,3)].map(x=>x+x).join('');if(hex.length<6)continue;
+    const [r,g,b]=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16));
+    assert.ok(!(b>g+5&&b>r+10&&g>=r&&(b-r>25||b>=220)),file+' blue edge '+declaration);
+   }
+  }
+ }
+ const css=await readFile('public/css/wallet-v2.css','utf8');
+ assert.match(css,/input:focus-visible[^{}]*\{outline:2px solid #606060/);assert.match(css,/\.pill\.primary\{background:var\(--blue\)/);
+ assert.match(css,/\.wallet-action-loading\{[^}]*pointer-events:none/);assert.match(css,/prefers-reduced-motion:reduce[^{}]*\{\.loading-logo\{animation:none/);
 });

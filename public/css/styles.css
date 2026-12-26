@@ -118,7 +118,7 @@ h2 {
   height: 17px;
 }
 button:focus-visible {
-  outline: 3px solid #747b8b;
+  outline: 3px solid #606060;
   outline-offset: 4px;
 }
 button:active {
@@ -287,7 +287,7 @@ html[lang="ar"] h1 {
   text-decoration: underline;
 }
 a:focus-visible {
-  outline: 2px solid #747b8b;
+  outline: 2px solid #606060;
   outline-offset: 4px;
   border-radius: 4px;
 }
@@ -471,7 +471,7 @@ a:focus-visible {
   margin-bottom: 8px;
 }
 #transaction-note:focus {
-  outline: 2px solid #a5b8d2;
+  outline: 2px solid #606060;
   outline-offset: 2px;
 }
 #transaction-note {
@@ -492,7 +492,7 @@ a:focus-visible {
   border: 0;
 }
 button:focus-visible,a:focus-visible,#transaction-note:focus {
-  outline-color: #008CFF;
+  outline-color: #606060;
 }
 #sender-name,#recipient-name,#transaction-note {
   font-family: "Tajarib",sans-serif;
@@ -674,7 +674,7 @@ button:focus-visible,a:focus-visible,#transaction-note:focus {
   font-family: "Tajarib",sans-serif;
   font-size: 16px;
   color: #008CFF;
-  border: 1px dashed #c6dff5;
+  border: 1px dashed #c7c7cc;
 }
 .emoji-picker {
   display: grid;
@@ -793,7 +793,7 @@ button.home-avatar {
   font: 400 14px "Tajarib",sans-serif;
 }
 .profile-field:focus-within {
-  outline: 2px solid #008CFF;
+  outline: 2px solid #606060;
 }
 .profile-field input:not([readonly]) {
   color: var(--ink);
@@ -920,7 +920,7 @@ html[lang="en"] .transaction-card time {
   line-height: 22px;
 }
 #login-phone:focus {
-  outline: 2px solid #008CFF;
+  outline: 2px solid #606060;
   outline-offset: 2px;
 }
 @media(max-height:650px) {
@@ -1022,7 +1022,7 @@ html[lang="en"] .transaction-card time {
   letter-spacing: 5px;
 }
 #otp-code:focus {
-  outline: 2px solid #008CFF;
+  outline: 2px solid #606060;
   outline-offset: 2px;
 }
 .otp-resend {
@@ -1085,7 +1085,7 @@ button.profile-avatar{color:var(--ink);width:104px;height:104px;min-height:104px
 #avatar-close{width:32px;min-height:32px;padding:0;background:var(--card);color:var(--ink);font-size:22px}
 .avatar-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;max-height:350px;overflow:auto;padding:4px}
 .avatar-option{aspect-ratio:1;min-height:0;padding:0;background:none;border-radius:50%}
-.avatar-option[aria-pressed="true"]{outline:3px solid #008CFF;outline-offset:2px}
+.avatar-option[aria-pressed="true"]{outline:3px solid #606060;outline-offset:2px}
 .avatar-album{margin-top:20px;background:#008CFF;border-radius:20px;font-size:14px}
 #avatar-error{font-size:12px;color:#FF005E;line-height:1.7}
 .bank-sheet{margin:auto auto 0;width:100%;max-width:430px;border:0;border-radius:26px 26px 0 0;padding:12px 22px max(24px,env(safe-area-inset-bottom));color:var(--ink)}
@@ -1097,7 +1097,7 @@ button.profile-avatar{color:var(--ink);width:104px;height:104px;min-height:104px
 #bank-form label{display:block;font-size:13px;margin:14px 2px 8px}
 #bank-form input{width:100%;height:48px;border:0;border-radius:14px;background:var(--card);padding:12px;font:400 16px "Tajarib",sans-serif;color:var(--ink)}
 #bank-form input::placeholder{font-size:11px;color:#999}
-#bank-form input:focus{outline:2px solid #008CFF;outline-offset:2px}
+#bank-form input:focus{outline:2px solid #606060;outline-offset:2px}
 #bank-save{margin-top:24px;background:#008CFF;border-radius:24px;font-size:14px}
 .saved-bank-card{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:18px;padding:18px 12px;margin-bottom:10px}
 .saved-bank-card img{object-fit:contain;flex:0 0 44px}
@@ -1149,7 +1149,7 @@ button.profile-avatar{color:var(--ink);width:104px;height:104px;min-height:104px
 .avatar-emoji-option{font-size:23px;min-height:36px;border-radius:10px}
 .avatar-colors{display:flex;justify-content:space-between;gap:8px;padding:4px}
 .avatar-color-choice{width:32px;height:32px;min-height:32px;padding:0;border-radius:50%}
-.avatar-mode[aria-pressed="true"],.avatar-color-choice[aria-pressed="true"]{outline:2px solid #008CFF;outline-offset:3px}
+.avatar-mode[aria-pressed="true"],.avatar-color-choice[aria-pressed="true"]{outline:2px solid #606060;outline-offset:3px}
 .avatar-done{background:#008CFF;margin-top:24px;border-radius:24px;font-size:14px}
 
 [data-avatar-color="blue"]{background:#b8deff!important;color:#006ac2!important}
@@ -1185,7 +1185,7 @@ h2,.transaction-copy h3,.profile-field label,#bank-form label,.saved-holder{font
 .remoji-image{display:block;width:100%;height:100%;object-fit:contain;object-position:center;box-sizing:border-box;padding:18%;border-radius:0}
 .remoji-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;padding:6px;overflow:visible}
 .remoji-grid .remoji-option{width:100%;height:auto;aspect-ratio:1;min-height:44px;padding:4px;border-radius:50%!important;background:#e2e8f0!important;overflow:visible}
-.remoji-option[aria-pressed="true"]{outline:2px solid #008cff;outline-offset:2px}
+.remoji-option[aria-pressed="true"]{outline:2px solid #606060;outline-offset:2px}
 .home-header .home-avatar.remoji-avatar{width:44px;height:44px;min-height:44px;flex-basis:44px}
 .transaction-dot.remoji-avatar{width:42px;height:42px;flex-basis:42px}
 .avatar.remoji-avatar{width:52px;height:52px;flex-basis:52px}
@@ -1216,7 +1216,7 @@ h2,.transaction-copy h3,.profile-field label,#bank-form label,.saved-holder{font
 .waitlist-username button:disabled{background:#cbd1d8;color:#fff;cursor:not-allowed;transform:none}
 .waitlist-username{display:flex;gap:8px;margin-top:14px;direction:ltr}
 .waitlist-username input{min-width:0;flex:1;border:0;border-radius:16px;background:#fff;padding:12px;color:var(--ink);font:500 16px "Tajarib",sans-serif}
-.waitlist-username input:focus{outline:2px solid #008CFF;outline-offset:2px}
+.waitlist-username input:focus{outline:2px solid #606060;outline-offset:2px}
 .waitlist-username button{width:auto;min-height:44px;padding:0 16px;border-radius:16px;background:#008CFF;font-size:13px;white-space:nowrap}
 .waitlist-leaders{display:flex;flex-direction:column;gap:9px;margin-top:14px}
 .waitlist-leader{display:flex;align-items:center;gap:10px;background:#fff;border-radius:16px;padding:11px 12px}
@@ -1248,7 +1248,7 @@ html[lang="en"] .waitlist-leader-head{grid-template-columns:minmax(0,1fr) 96px 5
   --surface-soft:#F6F7F7;
   --text:#2E323A;
   --text-muted:#747B8B;
-  --border-soft:#E8ECF1;
+  --border-soft:#e4e4e8;
   --success:#00E0BA;
   --danger:#FF0060;
   --warning:#FFE372;
@@ -1256,7 +1256,7 @@ html[lang="en"] .waitlist-leader-head{grid-template-columns:minmax(0,1fr) 96px 5
   --radius-action:24px;
 }
 button:focus-visible,a:focus-visible,#transaction-note:focus{
-  outline:3px solid color-mix(in srgb,var(--brand) 38%,transparent);
+  outline:2px solid #606060;
   outline-offset:3px;
 }
 .person,.amount-card,.balance-card,.transaction-card,.waitlist-card,.saved-bank-card{
@@ -1268,7 +1268,7 @@ button:focus-visible,a:focus-visible,#transaction-note:focus{
 }
 #login-next:hover,.home-actions button:not(#withdraw-button):hover,.profile-save:hover,#bank-save:hover,.avatar-done:hover,.waitlist-username button:hover{
   background-color:var(--brand-pressed);
-  box-shadow:0 4px 12px #008CFF2B;
+  box-shadow:0 4px 12px #00000016;
 }
 
 /* iOS Safari focus zoom guard (see wallet-v2.css). */
@@ -1276,3 +1276,6 @@ html{-webkit-text-size-adjust:100%}
 html,body{touch-action:manipulation}
 input,select,textarea{font-size:16px}
 button,input,select,textarea,a,label{touch-action:manipulation}
+
+/* Keyboard focus remains visible without blue borders or rings. */
+input:focus-visible,select:focus-visible,textarea:focus-visible,[role=button]:focus-visible{outline:2px solid #606060;outline-offset:2px}

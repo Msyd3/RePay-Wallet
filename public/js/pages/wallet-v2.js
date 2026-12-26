@@ -18,6 +18,7 @@ const legalVersion = "1.0";
 const legalFiles={privacy:"/legal/privacy.pdf",terms:"/legal/terms.pdf"};
 let signupData=null,signupPrefill=null,authOrigin="login",authBusy=false,phoneLink=null;
 let cardBackend="legacy", cardSaving=false;
+let walletRequestCount=0,walletRequestIndicator=null,profileMutation=null;
 // One-minute resend countdown, matching the server cooldown. The
 // deadline (and minimal OTP context) persist in sessionStorage so a
 // page reload keeps counting instead of allowing an instant resend.
@@ -91,10 +92,16 @@ function sheet(heading,description,content,{avatarPicker=false,native=false}={})
   const close=btn("",()=>closeSheet(),"icon-btn sheet-close");close.setAttribute("aria-label",t("إغلاق","Close"));close.append(el("span","close-mark","×"));
   append(panel,append(el("header","sheet-header"),el("h2","",heading),close),...content);
 }else append(panel,el("div","handle"),el("h2","",heading),description?muted(description):null,...content);shade.append(panel);shade.addEventListener("click",e=>{if(e.target===shade)closeSheet()});overlay.replaceChildren(shade);modal=panel;const idx=({ "Choose your avatar":5,"اختر صورتك الشخصية":5,"Edit name":6,"تعديل الاسم":6,"Edit email":7,"تعديل البريد الإلكتروني":7,"Sign out":10,"تسجيل الخروج":10,"Delete account":11,"حذف الحساب":11,"Delete card?":12,"حذف البطاقة؟":12,"Language":13,"اللغة":13})[heading];if(!avatarPicker&&!native&&idx!=null&&window.RePayPixel){const projected=RePayPixel.projectSheet(root,overlay,panel,lang,idx);if(projected){shade.hidden=true;modal=projected;}}modal.querySelector("[role=button],button,input")?.focus()}
-function confirm(heading,description,label,fn,options){sheet(heading,description,[btn(label,fn,"pill danger"),secondary(t("إلغاء","Cancel"),()=>closeSheet())],options)}
+function confirm(heading,description,label,fn,options){const accept=btn(label,async()=>{if(accept.disabled)return;accept.disabled=true;try{await fn()}finally{accept.disabled=false}},"pill danger");sheet(heading,description,[accept,secondary(t("إلغاء","Cancel"),()=>closeSheet())],options)}
 function available(){return !!profile}
 function noService(){toast(t("هذه الخدمة غير متاحة بعد","This service is not available yet"))}
 function showLanguage(){let selected=lang;const list=group();for(const [code,label] of [["ar","العربية"],["en","English"]]){const b=btn("",()=>{selected=code;for(const c of list.children)c.querySelector("span").textContent=c.dataset.code===selected?"✓":""},"lang-choice");b.dataset.code=code;append(b,el("strong","",label),el("span","selected-label",code===selected?"✓":""));list.append(b)}sheet(t("اللغة","Language"),"",[list,primary(t("تم","Done"),()=>{lang=selected;persistLanguage();applyLanguage();closeSheet(false);render()})])}
+function beginProfileMutation(){
+  if(!profile)return null;
+  if(profileMutation?.account===profile){toast(t("انتظر اكتمال التحديث الحالي","Wait for the current update"));return null}
+  const token={account:profile};profileMutation=token;
+  return ()=>{if(profileMutation===token)profileMutation=null};
+}
 function chooseAvatar(){
   if(!available()){go("login");return}
   let chosen=profile?.avatar?.id||"remoji-01";
@@ -107,15 +114,31 @@ function chooseAvatar(){
     b.dataset.id=id;b.setAttribute("aria-label",t("الصورة","Avatar")+" "+i);b.setAttribute("aria-pressed",String(id===chosen));b.append(avatar(id));grid.append(b)
   }
   const save=primary(t("تأكيد","Confirm"),async()=>{
-    save.disabled=true;
+    if(save.disabled||!profile)return;
+    const account=profile,panel=modal,done=beginProfileMutation();if(!done)return;save.disabled=true;
     try{
-      profile=await RePay.api("/api/profile",{method:"PATCH",data:{avatar:{id:chosen}}});
-      closeSheet();render();
-    }catch{noService();save.disabled=false}
+      const updated=await walletRequest("/api/profile",{method:"PATCH",data:{avatar:{id:chosen}}});
+      if(profile!==account)return;profile=updated;
+      if(modal===panel)closeSheet();if(page()==="profile")render();
+    }catch{if(profile===account)noService()}
+    finally{done();save.disabled=false}
   });
   sheet(t("اختر صورتك الشخصية","Choose your avatar"),"",[previewAvatar,grid,save],{avatarPicker:true});
 }
-function editName(){if(!available()){go("login");return}const f=field(t("الاسم","Name"),t("اسم تجريبي","Example name"),"text",profile.fullName||"");f.i.maxLength=80;sheet(t("تعديل الاسم","Edit name"),"",[f.l,append(el("div","sheet-actions"),primary(t("حفظ","Save"),async()=>{const value=f.i.value.trim();if(value.length<2){toast(t("أدخل اسمًا صالحًا","Enter a valid name"));return}try{profile=await RePay.api("/api/profile",{method:"PATCH",data:{fullName:value}});closeSheet();render()}catch{toast(t("تعذر حفظ الاسم","Could not save name"))}}),secondary(t("إلغاء","Cancel"),()=>closeSheet()))],{native:true})}
+function editName(){
+  if(!available()){go("login");return}
+  const f=field(t("الاسم","Name"),t("اسم تجريبي","Example name"),"text",profile.fullName||"");f.i.maxLength=80;
+  const save=primary(t("حفظ","Save"),async()=>{
+    if(save.disabled||!profile)return;
+    const value=f.i.value.trim(),account=profile,panel=modal;
+    if(value.length<2){toast(t("أدخل اسمًا صالحًا","Enter a valid name"));return}
+    const done=beginProfileMutation();if(!done)return;save.disabled=true;
+    try{const updated=await walletRequest("/api/profile",{method:"PATCH",data:{fullName:value}});if(profile!==account)return;profile=updated;if(modal===panel)closeSheet();if(page()==="profile")render()}
+    catch{if(profile===account)toast(t("تعذر حفظ الاسم","Could not save name"))}
+    finally{done();save.disabled=false}
+  });
+  sheet(t("تعديل الاسم","Edit name"),"",[f.l,append(el("div","sheet-actions"),save,secondary(t("إلغاء","Cancel"),()=>closeSheet()))],{native:true});
+}
 function editEmail(){
   if(!available()){go("login");return}
   if(profile.emailVerified){toast(t("البريد موثّق ولا يمكن تغييره","Verified email cannot be changed"));return}
@@ -123,19 +146,20 @@ function editEmail(){
   const f=field(t("البريد الإلكتروني","Email"),"name@example.com","email",current);
   f.i.dir="ltr";f.i.autocomplete="email";f.i.maxLength=254;
   const send=primary(t("متابعة","Continue"),async()=>{
+    if(send.disabled)return;
     const email=normalizedEmail(f.i.value);
     if(!email){toast(t("صيغة البريد غير صحيحة","Invalid email format"));return}
     if(email.toLowerCase()===current.toLowerCase()){toast(t("هذا بريدك الحالي، أدخل بريدًا مختلفًا","This is your current email, enter a different one"));return}
-    send.disabled=true;
+    const account=profile,done=beginProfileMutation();if(!done)return;send.disabled=true;
     try{
-      const result=await RePay.api("/api/profile/email/request",{method:"POST",data:{email,language:lang}});
+      const result=await walletRequest("/api/profile/email/request",{method:"POST",data:{email,language:lang}});if(profile!==account)return;
       if(result.status==="already_registered"){toast(t("البريد مستخدم في حساب آخر","Email is used by another account"));return}
       if(result.status==="email_verified"){toast(t("البريد موثّق ولا يمكن تغييره","Verified email cannot be changed"));return}
       if(result.status!=="sent")throw Error();
       setChallenge(result.challengeId);emailChange={email};maskedOtpEmail=maskedEmail(email);maskedOtpPhone=null;authOrigin="profile";
       closeSheet();go("otp");
-    }catch(e){toast(apiErrorMessage(e));if(e.code==="session_expired"){closeSheet();profile=null;go("login",true)}}
-    finally{send.disabled=false}
+    }catch(e){if(profile!==account)return;toast(apiErrorMessage(e));if(e.code==="session_expired"){closeSheet();profile=null;go("login",true)}}
+    finally{done();send.disabled=false}
   });
   sheet(current?t("تعديل البريد الإلكتروني","Edit email"):t("إضافة البريد الإلكتروني","Add email"),"",[f.l,append(el("div","sheet-actions"),send,secondary(t("إلغاء","Cancel"),()=>closeSheet()))],{native:true});
 }
@@ -215,7 +239,7 @@ function profileScreen(){
     group(settingsRow(t("اللغة","Language"),t("العربية","English"),showLanguage,"globe"),settingsRow(t("سياسة الخصوصية","Privacy policy"),"",()=>legal("privacy"),"lock"),settingsRow(t("الشروط والأحكام","Terms & conditions"),"",()=>legal("terms"),"document")),
     spacer());
   if(!available())return;
-  root.append(actions(secondary(t("تسجيل الخروج","Sign out"),()=>sheet(t("تسجيل الخروج","Sign out"),t("هل أنت متأكد من تسجيل الخروج؟","Are you sure you want to sign out?"),[primary(t("تسجيل الخروج","Sign out"),async()=>{try{await RePay.api("/api/auth/logout",{method:"POST"});clearAccountState();go("login")}catch{noService()}}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])),btn(t("حذف الحساب","Delete account"),()=>requestAccountDeletion(),"text-danger account-delete")))
+  root.append(actions(secondary(t("تسجيل الخروج","Sign out"),()=>sheet(t("تسجيل الخروج","Sign out"),t("هل أنت متأكد من تسجيل الخروج؟","Are you sure you want to sign out?"),[primary(t("تسجيل الخروج","Sign out"),async()=>{try{await walletRequest("/api/auth/logout",{method:"POST"});clearAccountState();go("login")}catch{noService()}}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])),btn(t("حذف الحساب","Delete account"),()=>requestAccountDeletion(),"text-danger account-delete")))
 }
 // Planned connections are presentation-only. No provider APIs or permissions are invoked.
 const agentCatalog=[["ChatGPT","openai"],["Claude","claude-color"],["Muse","muse-color"],["Gemini","gemini-color"],["Grok","grok"],["Other",null]];
@@ -253,7 +277,7 @@ function fetchCards(force=false){
   if(!profile||cardLoading)return;
   if(!force&&(savedCards!==null||cardLoadError))return;
   const account=profile;cardLoading=true;cardLoadError=false;
-  RePay.api("/api/wallet/test-cards").then(r=>{
+  walletRequest("/api/wallet/test-cards").then(r=>{
     if(profile!==account)return;
     if(!r||!Array.isArray(r.cards)||r.cards.length>3||r.cards.some(c=>!c||!fixtures.some(f=>f.brand===c.brand&&f.last4===c.last4)||!/^[a-f0-9]{32}$/.test(c.id)))throw Error();
     // Both backends (vault and legacy) now return isPrimary,
@@ -274,7 +298,7 @@ async function updateCard(c,operation,enabled){
   if(!profile||cardMutating())return;
   const account=profile;cardSaving=true;render();
   try{
-    await RePay.api("/api/wallet/test-cards/"+operation,{method:"POST",data:operation==="agent"?{id:c.id,enabled}:{id:c.id}});
+    await walletRequest("/api/wallet/test-cards/"+operation,{method:"POST",data:operation==="agent"?{id:c.id,enabled}:{id:c.id}});
     if(profile!==account)return;
     savedCards=null;cardLoadError=false;
   }catch(e){if(profile===account)toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر تحديث البطاقة، حاول من جديد","Could not update the card, try again"))}
@@ -296,7 +320,7 @@ function editCardNickname(card){
     try{nickname=normalizeCardNickname(f.i.value)}catch{toast(t("اختر اسمًا قصيرًا بلا بيانات بطاقة أو رقم هاتف","Use a short name without card or phone numbers"));return}
     cardSaving=true;save.disabled=true;
     try{
-      const result=await RePay.api("/api/wallet/test-cards/"+card.id+"/name",{method:"PATCH",data:{nickname}});
+      const result=await walletRequest("/api/wallet/test-cards/"+card.id+"/name",{method:"PATCH",data:{nickname}});
       if(profile!==account)return;
       if(!result||!("nickname" in result))throw Error("Invalid nickname response");
       const saved=normalizeCardNickname(result.nickname);
@@ -343,7 +367,7 @@ function removeCard(c){
     try{
       {
         if(cardSaving)return;const account=profile;cardSaving=true;
-        try{await RePay.api("/api/wallet/test-cards/remove",{method:"POST",data:{id:c.id}});if(profile!==account)return;savedCards=null;cardLoadError=false}
+        try{await walletRequest("/api/wallet/test-cards/remove",{method:"POST",data:{id:c.id}});if(profile!==account)return;savedCards=null;cardLoadError=false}
         finally{cardSaving=false}
       }
       closeSheet(false);go("cards",true);toast(t("تم حذف البطاقة","Card removed"));
@@ -365,7 +389,7 @@ function cardDetailScreen(){
   const list=savedCards||[],c=list.find(x=>x.id===history.state?.cardDetailId);
   if(!c){root.append(el("div","empty",t("البطاقة غير متاحة","Card unavailable")),secondary(t("العودة للبطاقات","Back to cards"),()=>go("cards",true)));return}
   const art=append(el("div","payment-card-art"),
-    append(el("div","payment-card-header"),append(el("div","payment-card-brand"),image("/assets/repay-logo.png","payment-card-logo","RePay"),el("span","","RePay")),el("span","payment-card-test",t("تجريبية","TEST"))),
+    append(el("div","payment-card-header"),image("/assets/repay-card-mark.png","payment-card-logo","RePay")),
     append(el("div","payment-card-footer"),el("span","payment-card-number","•••• "+c.last4),append(el("span","payment-card-network-plate"),image("/assets/networks/"+c.brand.toLowerCase()+".svg","payment-card-network",c.brand))));
   art.dataset.brand=c.brand.toLowerCase();
   const isPrimary=c.isPrimary===true;
@@ -378,7 +402,7 @@ function cardDetailScreen(){
   root.append(summary,group(nameSetting,primarySetting,agentSetting,remove));
 }
 function transactionScreen(){root.append(nav(),title(t("العمليات","Transactions")),note(t("سجل عمليات الدفع غير متاح حاليًا.","Payment history is not available yet.")))}
-const subscriptionController=window.RePaySubscriptions.createController({root,overlay,el,append,btn,image,title,muted,money,nav,primary,secondary,sheet,closeSheet,toast,t,go,renderWallet:render,getProfile:()=>profile,getLang:()=>lang,currentPage:page,api:(...args)=>RePay.api(...args)});
+const subscriptionController=window.RePaySubscriptions.createController({root,overlay,el,append,btn,image,title,muted,money,nav,primary,secondary,sheet,closeSheet,toast,t,go,renderWallet:render,getProfile:()=>profile,getLang:()=>lang,currentPage:page,api:(...args)=>walletRequest(...args)});
 function subscriptionScreen(){subscriptionController.render()}
 function addCard(){
   root.append(nav("cards"),title(t("إضافة بطاقة","Add card")));
@@ -396,7 +420,7 @@ function addCard(){
     const account=profile;
     saving=true;save.disabled=true;choices.forEach(b=>b.disabled=true);
     try{
-      const result=await RePay.api("/api/wallet/test-cards",{method:"POST",data:{fixture:fixture.id}});
+      const result=await walletRequest("/api/wallet/test-cards",{method:"POST",data:{fixture:fixture.id}});
       if(profile!==account)return;
       if(["duplicate","already_exists","already_added","card_exists"].includes(result?.status)){toast(t("هذه البطاقة مضافة من قبل","This card is already added"));return}
       savedCards=null;cardLoadError=false;go("cards",true);
@@ -421,11 +445,12 @@ function addCard(){
     return b;
   });
   options.append(...choices);
-  root.append(append(el("div","add-card-form"),
-    append(el("p","add-card-note"),settingsIcon("lock"),el("span","",t("بطاقات تجريبية فقط. لا تدخل بيانات بطاقة حقيقية. هذه تجربة فقط. اختر بطاقة جاهزة للتجربة، لا يتم خصم أي مبلغ. يتم تطوير بيئة إضافة بطاقات الدفع مع مزودي خدمة معتمدين وتقنيات ري باي المالية.","Test cards only. Choose a preset test card. Do not enter real card details. No money will be charged. We are developing the payment-card enrollment environment with approved service providers and RePay financial technologies."))),
-    options,save));
+  const warning=append(el("p","add-card-note"),settingsIcon("lock"),el("span","",t("بطاقات تجريبية فقط. لا تدخل بيانات بطاقة حقيقية. هذه تجربة فقط. اختر بطاقة جاهزة للتجربة، لا يتم خصم أي مبلغ. يتم تطوير بيئة إضافة بطاقات الدفع مع مزودي خدمة معتمدين وتقنيات ري باي المالية","Test cards only. Do not enter real card details. This is only a test. Choose a preset test card; no amount will be charged. We are developing the payment-card enrollment environment with approved service providers and RePay financial technologies")));
+  // Retain direction when the Figma projection moves this node into its LTR frame.
+  warning.dir=lang==="ar"?"rtl":"ltr";
+  root.append(append(el("div","add-card-form"),warning,options,save));
 }
-function legacyApproval(){root.append(nav("profile"),title(t("الموافقة على التحويل","Transfer approval")));if(loading){root.append(note(t("جارٍ التحقق من الجلسة…","Checking session…")));return}if(!profile){root.append(note(t("سجّل الدخول للاستعراض الآمن لطلب التحويل.","Sign in to securely view your transfer request.")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}if(!transferReview&&!transferError&&!transferLoading){transferLoading=true;RePay.api("/api/wallet/transfer-reviews/"+pendingTransfer).then(r=>{if(r.id!==pendingTransfer||r.currency!=="SAR"||r.demo!==true||!Number.isSafeInteger(r.amountMinor)||r.amountMinor<=0)throw Error();transferReview=r}).catch(()=>transferError=true).finally(()=>{transferLoading=false;render()})}if(!transferReview){root.append(note(transferError?t("انتهت صلاحية الطلب أو لم يعد متاحًا. اطلب تحويلًا جديدًا من المحادثة.","This request expired or is unavailable. Request a new transfer in chat."):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}root.append(append(el("div","hero"),append(el("div","card-icon"),image(assets+"fc1017414bca29e4.svg")),money(RePay.money(transferReview.amountMinor)),muted(t("إلى ","To ")+String(transferReview.recipient||""))),note(t("عملية تجريبية فقط — لا يتم تحويل أو خصم الأموال.","Pilot preview only — no funds are sent or charged.")),group(append(el("div","detail"),el("strong","",t("تفاصيل العملية","Transaction details")),muted(transferReview.note||t("تحويل من ري باي","RePay transfer")))),spacer());if(approvalDecision)root.append(note(approvalDecision==="approve"?t("تم تسجيل إشعار التجربة فقط، لم يتم تحويل الأموال.","Demo acknowledged only; no money was transferred."):t("تم رفض الطلب التجريبي.","Demo request denied.")),primary(t("العودة للبروفايل","Back to profile"),()=>go("profile")));else {const confirmButton=primary(t("تأكيد تجريبي","Demo confirm"),async()=>{confirmButton.disabled=true;try{await RePay.api("/api/wallet/transfer-reviews/"+pendingTransfer+"/acknowledge",{method:"POST"});approvalDecision="approve";render()}catch{confirmButton.disabled=false;toast(t("تعذر تسجيل التجربة","Unable to acknowledge demo"))}});root.append(append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>{approvalDecision="deny";render()}),confirmButton))}}
+function legacyApproval(){root.append(nav("profile"),title(t("الموافقة على التحويل","Transfer approval")));if(loading){root.append(note(t("جارٍ التحقق من الجلسة…","Checking session…")));return}if(!profile){root.append(note(t("سجّل الدخول للاستعراض الآمن لطلب التحويل.","Sign in to securely view your transfer request.")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}if(!transferReview&&!transferError&&!transferLoading){transferLoading=true;walletRequest("/api/wallet/transfer-reviews/"+pendingTransfer).then(r=>{if(r.id!==pendingTransfer||r.currency!=="SAR"||r.demo!==true||!Number.isSafeInteger(r.amountMinor)||r.amountMinor<=0)throw Error();transferReview=r}).catch(()=>transferError=true).finally(()=>{transferLoading=false;render()})}if(!transferReview){root.append(note(transferError?t("انتهت صلاحية الطلب أو لم يعد متاحًا. اطلب تحويلًا جديدًا من المحادثة.","This request expired or is unavailable. Request a new transfer in chat."):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}root.append(append(el("div","hero"),append(el("div","card-icon"),image(assets+"fc1017414bca29e4.svg")),money(RePay.money(transferReview.amountMinor)),muted(t("إلى ","To ")+String(transferReview.recipient||""))),note(t("عملية تجريبية فقط — لا يتم تحويل أو خصم الأموال.","Pilot preview only — no funds are sent or charged.")),group(append(el("div","detail"),el("strong","",t("تفاصيل العملية","Transaction details")),muted(transferReview.note||t("تحويل من ري باي","RePay transfer")))),spacer());if(approvalDecision)root.append(note(approvalDecision==="approve"?t("تم تسجيل إشعار التجربة فقط، لم يتم تحويل الأموال.","Demo acknowledged only; no money was transferred."):t("تم رفض الطلب التجريبي.","Demo request denied.")),primary(t("العودة للبروفايل","Back to profile"),()=>go("profile")));else {const confirmButton=primary(t("تأكيد تجريبي","Demo confirm"),async()=>{confirmButton.disabled=true;try{await walletRequest("/api/wallet/transfer-reviews/"+pendingTransfer+"/acknowledge",{method:"POST"});approvalDecision="approve";render()}catch{confirmButton.disabled=false;toast(t("تعذر تسجيل التجربة","Unable to acknowledge demo"))}});root.append(append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>{approvalDecision="deny";render()}),confirmButton))}}
 function approval(){root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")),note(t("لا يوجد طلب دفع موثّق من الخادم. لا يمكن تنفيذ أي عملية.","No verified payment request from the server. No transaction can be executed.")))}
 function otpDescription(){
   const phone=maskedOtpPhone;
@@ -537,12 +562,33 @@ function loadingLogo(){
   const box=append(el("div","repay-loading"),image(assets+"b9233c54be36e33e.png","loading-logo",""));
   box.setAttribute("role","status");box.setAttribute("aria-label",t("جارٍ التحميل","Loading"));return box;
 }
+// The existing mark and reduced-motion animation, shown once for overlapping
+// real wallet requests. Authentication and background typeahead own their UI.
+function syncWalletBusy(){
+  const show=walletRequestCount>0&&!loading&&!authBusy;
+  if(show&&!walletRequestIndicator){
+    walletRequestIndicator=append(el("div","wallet-action-loading"),loadingLogo());
+    document.body.append(walletRequestIndicator);
+  }else if(!show&&walletRequestIndicator){
+    walletRequestIndicator.remove();walletRequestIndicator=null;
+  }
+  if(walletRequestIndicator)walletRequestIndicator.querySelector(".repay-loading")?.setAttribute("aria-label",t("جارٍ التحميل","Loading"));
+  root.setAttribute("aria-busy",String(loading||authBusy||walletRequestCount>0));
+  overlay.setAttribute("aria-busy",String(authBusy||walletRequestCount>0));
+}
+async function walletRequest(path,options){
+  const invoke=()=>options===undefined?RePay.api(path):RePay.api(path,options);
+  if(loading||authBusy||path==="/api/auth/check"||path==="/api/subscriptions/search")return invoke();
+  walletRequestCount++;syncWalletBusy();
+  try{return await invoke()}
+  finally{walletRequestCount--;syncWalletBusy()}
+}
 function beginAuthBusy(){
   if(authBusy)return null;
-  authBusy=true;
+  authBusy=true;syncWalletBusy();
   const indicator=append(el("div","auth-loading-overlay"),loadingLogo());
-  document.body.append(indicator);root.setAttribute("aria-busy","true");
-  return ()=>{authBusy=false;indicator.remove();root.setAttribute("aria-busy","false")};
+  document.body.append(indicator);
+  return ()=>{authBusy=false;indicator.remove();syncWalletBusy()};
 }
 function signupConsent(){
   const consent=el("input","consent-checkbox");consent.type="checkbox";consent.checked=false;consent.required=true;consent.disabled=false;consent.setAttribute("aria-label",t("أوافق على سياسة الخصوصية والشروط والأحكام","I accept the privacy policy and terms and conditions"));
@@ -613,24 +659,25 @@ function addPhone(){
   const phoneRow=append(el("div","auth-phone-row"),countrySelect,f.i);phoneRow.dir="ltr";
   const phoneField=append(el("div","add-phone-field"),el("span","add-phone-label",t("رقم الجوال","Mobile number")),phoneRow);
   const send=primary(t("متابعة","Continue"),async()=>{
+    if(send.disabled)return;
     const phone=e164Phone(f.i.value,COUNTRY_DIAL[countrySelect.value]);
     if(!phone){toast(t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format"));return}
-    send.disabled=true;
+    const account=profile,done=beginProfileMutation();if(!done)return;send.disabled=true;
     try{
-      const result=await RePay.api("/api/profile/phone/request",{method:"POST",data:{phone}});
+      const result=await walletRequest("/api/profile/phone/request",{method:"POST",data:{phone}});if(profile!==account)return;
       if(result.status==="already_registered"){toast(t("رقم الجوال مسجل من قبل","This mobile number is already registered"));return}
       try{localStorage.setItem("repay-country",countrySelect.value)}catch{}
       if(result.status==="pending_saved"){
-        profile=await RePay.api("/api/profile");closeSheet();render();
+        const updated=await walletRequest("/api/profile");if(profile!==account)return;profile=updated;closeSheet();render();
         toast(t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet"));return;
       }
-      if(result.status==="already_linked"){profile=await RePay.api("/api/profile");closeSheet();render();return}
+      if(result.status==="already_linked"){const updated=await walletRequest("/api/profile");if(profile!==account)return;profile=updated;closeSheet();render();return}
       if(result.status!=="sent")throw reasonError(result);
       setChallenge(result.challengeId);
       phoneLink={phone};emailChange=null;maskedOtpEmail=null;maskedOtpPhone=maskedPhone(phone);authOrigin="phone-link";
       closeSheet(false);go("otp");
-    }catch(e){toast(apiErrorMessage(e));if(e.code==="session_expired"){closeSheet();profile=null;go("login",true)}}
-    finally{send.disabled=false}
+    }catch(e){if(profile!==account)return;toast(apiErrorMessage(e));if(e.code==="session_expired"){closeSheet();profile=null;go("login",true)}}
+    finally{done();send.disabled=false}
   });
   sheet(t("إضافة رقم جوال","Add mobile number"),"",[phoneField,append(el("div","sheet-actions"),send,secondary(t("إلغاء","Cancel"),()=>closeSheet()))],{native:true});
 }
@@ -696,7 +743,7 @@ function authForm(signup=false,verified=false){
       // The signup code goes to the new email; the required phone is sent
       // for duplicate checking, pending save and the later linking step.
       const data=signup?{email:contactEmail,...(local?{phone:local}:{}),signup:true,language:lang}:id.email?{email:id.email,language:lang}:{phone:local,language:lang};
-      const result=await RePay.api("/api/auth/otp/request",{method:"POST",data});
+      const result=await walletRequest("/api/auth/otp/request",{method:"POST",data});
       if(result.status==="not_registered"){
         // No code was sent and no account exists: go straight to signup,
         // prefilled with what they typed, with no notification.
@@ -714,7 +761,7 @@ function authForm(signup=false,verified=false){
   });
   const updateSend=()=>{send.disabled=!valid()};
   const duplicateChecker=createDuplicateChecker({
-    request:data=>RePay.api("/api/auth/check",{method:"POST",data}),
+    request:data=>walletRequest("/api/auth/check",{method:"POST",data}),
     onResult:(result,data)=>{
       alreadyRegistered=!!result&&(result.registered===true||result.available===false);
       alreadyRegisteredField=alreadyRegistered?(result.field||(data.phone?"phone":"email")):null;
@@ -734,7 +781,7 @@ function authForm(signup=false,verified=false){
   updateSend();
   if(!apiReady)toast(t("تسجيل الدخول غير متاح حاليًا","Sign-in is currently unavailable"));
   if(verified){
-    panel.append(btn(t("العودة لتسجيل الدخول","Back to sign in"),async()=>{if(authBusy)return;try{await RePay.api("/api/auth/logout",{method:"POST"});profile=null;signupData=null;go("login",true)}catch{noService()}}, "auth-switch link-button"));
+    panel.append(btn(t("العودة لتسجيل الدخول","Back to sign in"),async()=>{if(authBusy)return;try{await walletRequest("/api/auth/logout",{method:"POST"});profile=null;signupData=null;go("login",true)}catch{noService()}}, "auth-switch link-button"));
   }else{
     const switchRow=append(el("div","auth-switch-row"),el("span","",signup?t("مسجل من قبل؟","Already registered?"):t("ما عندك حساب؟","New to RePay?")),btn(signup?t("تسجيل الدخول","Sign in"):t("حساب جديد","Create an account"),()=>go(signup?"login":"register"),"auth-switch link-button"));
     panel.append(switchRow)
@@ -745,7 +792,7 @@ function register(){authForm(true)}
 async function finishRegistration(){
   if(!signupData?.acceptedTerms||signupData.legalVersion!==legalVersion||!legalVersion)throw Error("Consent required");
   const pendingPhone=signupData.pendingPhone||null;
-  const result=await RePay.api("/api/auth/register",{method:"POST",data:{fullName:signupData.fullName,email:signupData.email,acceptedTerms:true,legalVersion,...(pendingPhone?{phone:pendingPhone}:{})}});
+  const result=await walletRequest("/api/auth/register",{method:"POST",data:{fullName:signupData.fullName,email:signupData.email,acceptedTerms:true,legalVersion,...(pendingPhone?{phone:pendingPhone}:{})}});
   if(result.registrationRequired)throw Error("Registration incomplete");
   profile=result;signupData=null;savedCards=null;cardLoadError=false;
   const destination=pendingTransfer?"approval":"profile";
@@ -761,9 +808,9 @@ async function finishRegistration(){
 }
 async function startPhoneLink(phone,destination="profile"){
   try{
-    const link=await RePay.api("/api/profile/phone/request",{method:"POST",data:{phone}});
-    if(link.status==="already_linked"){profile=await RePay.api("/api/profile");go(destination,true);return}
-    if(link.status==="pending_saved"){profile=await RePay.api("/api/profile");go(destination,true);toast(t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet"));return}
+    const link=await walletRequest("/api/profile/phone/request",{method:"POST",data:{phone}});
+    if(link.status==="already_linked"){profile=await walletRequest("/api/profile");go(destination,true);return}
+    if(link.status==="pending_saved"){profile=await walletRequest("/api/profile");go(destination,true);toast(t("ربط الجوال غير متاح لهذا الرقم حاليًا","Mobile linking is not available for this number yet"));return}
     if(link.status!=="sent")throw reasonError(link);
     setChallenge(link.challengeId);
     phoneLink={phone};emailChange=null;maskedOtpEmail=null;maskedOtpPhone=maskedPhone(phone);authOrigin="phone-link";
@@ -785,9 +832,9 @@ function otp(){
   const resend=btn(t("إعادة إرسال الرمز","Resend code"),async()=>{
     if(!challenge||authBusy||Date.now()<resendDeadline)return;const done=beginAuthBusy();if(!done)return;resend.disabled=true;
     try{
-      const r=phoneLink?await RePay.api("/api/profile/phone/request",{method:"POST",data:{phone:phoneLink.phone}})
-        :emailChange?await RePay.api("/api/profile/email/request",{method:"POST",data:{email:emailChange.email,language:lang}})
-        :await RePay.api("/api/auth/otp/resend",{method:"POST",data:{challengeId:challenge,language:lang}});
+      const r=phoneLink?await walletRequest("/api/profile/phone/request",{method:"POST",data:{phone:phoneLink.phone}})
+        :emailChange?await walletRequest("/api/profile/email/request",{method:"POST",data:{email:emailChange.email,language:lang}})
+        :await walletRequest("/api/auth/otp/resend",{method:"POST",data:{challengeId:challenge,language:lang}});
       if(r.status==="already_registered"&&!phoneLink){toast(t("البريد مستخدم في حساب آخر","Email is used by another account"));return}
       if(r.status!=="sent")throw reasonError(r);
       setChallenge(r.challengeId,true);
@@ -825,23 +872,23 @@ function otp(){
     const done=beginAuthBusy();if(!done)return;verify.disabled=true;
     try{
       if(phoneLink){
-        const r=await RePay.api("/api/profile/phone/verify",{method:"POST",data:{challengeId:challenge,code}});
+        const r=await walletRequest("/api/profile/phone/verify",{method:"POST",data:{challengeId:challenge,code}});
         if(r.status!=="verified")throw reasonError(r);
         profile=r.profile||{...profile,phone:phoneLink.phone};
         phoneLink=null;challenge=null;maskedOtpPhone=null;authOrigin="profile";savedCards=null;cardLoadError=false;
         toast(t("تم ربط رقم جوالك","Your mobile number is linked"));go(pendingTransfer?"approval":"profile",true);return;
       }
       if(emailChange){
-        const r=await RePay.api("/api/profile/email/verify",{method:"POST",data:{challengeId:challenge,code}});
+        const r=await walletRequest("/api/profile/email/verify",{method:"POST",data:{challengeId:challenge,code}});
         if(r.status==="already_registered"){toast(t("البريد صار مستخدمًا في حساب آخر","Email is now used by another account"));return}
         if(r.status!=="verified")throw Error();
-        profile=r.profile||await RePay.api("/api/profile");challenge=null;emailChange=null;maskedOtpEmail=null;
+        profile=r.profile||await walletRequest("/api/profile");challenge=null;emailChange=null;maskedOtpEmail=null;
         toast(t("تم حفظ بريدك الإلكتروني","Your email has been saved"));go("profile",true);return;
       }
-      const r=await RePay.api("/api/auth/otp/verify",{method:"POST",data:{challengeId:challenge,code}});
+      const r=await walletRequest("/api/auth/otp/verify",{method:"POST",data:{challengeId:challenge,code}});
       if(r.status==="deletion_pending"&&validDeadline(r.deletionDeadline)){clearAccountState(false);deletionPending=r.deletionDeadline;go("deletion",true);return}
       if(r.status!=="verified")throw reasonError(r);
-      profile=await RePay.api("/api/profile");challenge=null;maskedOtpPhone=null;savedCards=null;cardLoadError=false;
+      profile=await walletRequest("/api/profile");challenge=null;maskedOtpPhone=null;savedCards=null;cardLoadError=false;
       if(profile.registrationRequired){
         if(authOrigin==="register"&&signupData){
           try{await finishRegistration()}catch(e){go("register",true);toast(e.code||!e.status?apiErrorMessage(e):t("تم التحقق، أكمل بياناتك لإنهاء التسجيل","Verified, complete your details to finish signup"))}
@@ -865,7 +912,7 @@ function clearAccountState(clearCredential=true){
 async function signOutForDeletion(){
   if(deletionBusy)return;
   deletionBusy=true;
-  try{await RePay.api("/api/auth/logout",{method:"POST"})}catch{}
+  try{await walletRequest("/api/auth/logout",{method:"POST"})}catch{}
   finally{clearAccountState();deletionBusy=false;closeSheet(false);go("login",true)}
 }
 function requestAccountDeletion(){
@@ -874,7 +921,7 @@ function requestAccountDeletion(){
   const confirmBtn=btn(t("تأكيد طلب الحذف","Confirm deletion request"),async()=>{
     if(deletionBusy||profile!==current)return;deletionBusy=true;confirmBtn.disabled=true;
     try{
-      const result=await RePay.api("/api/profile/deletion",{method:"POST",data:{confirmed:true}});
+      const result=await walletRequest("/api/profile/deletion",{method:"POST",data:{confirmed:true}});
       if(result?.status!=="deletion_pending"||!validDeadline(result.deadline))throw reasonError(result);
       clearAccountState();try{localStorage.removeItem("repay-login-identifier")}catch{}closeSheet(false);go("login",true);
       toast(t("تم طلب حذف الحساب. يمكنك استعادته حتى "+deadlineLabel(result.deadline),"Deletion requested. You can restore your account until "+deadlineLabel(result.deadline)));
@@ -892,10 +939,10 @@ function deletionScreen(){
   const restore=primary(t("استعادة الحساب وإلغاء الحذف","Restore account and cancel deletion"),async()=>{
     if(deletionBusy||deletionPending!==deadline)return;deletionBusy=true;restore.disabled=true;keep.disabled=true;
     try{
-      const result=await RePay.api("/api/auth/deletion/restore",{method:"POST",data:{confirmed:true}});
+      const result=await walletRequest("/api/auth/deletion/restore",{method:"POST",data:{confirmed:true}});
       if(result?.status!=="verified")throw reasonError(result);
       deletionPending=null;
-      profile=await RePay.api("/api/profile");go("profile",true);toast(t("تم إلغاء طلب حذف الحساب","Account deletion request cancelled"));
+      profile=await walletRequest("/api/profile");go("profile",true);toast(t("تم إلغاء طلب حذف الحساب","Account deletion request cancelled"));
     }catch(e){
       if(e.code==="deletion_expired"||e.code==="session_expired"||!deletionPending){clearAccountState();go("login",true)}
       toast(apiErrorMessage(e));
@@ -907,10 +954,10 @@ function deletionScreen(){
 function completeRegistration(){
   root.classList.remove("fig-shell");root.classList.add("registration-form");authForm(true,true);
 }
-function render(){if(resendTimer){clearInterval(resendTimer);resendTimer=null}applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(deletionPending&&page()!=="deletion"){go("deletion",true);return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,agents:agentsScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,login,register,otp,deletion:deletionScreen};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,false,approvalDecision)}
+function render(){syncWalletBusy();if(resendTimer){clearInterval(resendTimer);resendTimer=null}applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(deletionPending&&page()!=="deletion"){go("deletion",true);return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,agents:agentsScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,login,register,otp,deletion:deletionScreen};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,false,approvalDecision)}
 matchMedia("(min-width:600px)").addEventListener("change",()=>{closeSheet(false);render()});window.addEventListener("popstate",()=>{closeSheet(false);render()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modal)closeSheet();if(e.key==="Tab"&&modal){const nodes=[...modal.querySelectorAll("button:not(:disabled),input:not(:disabled),[role=button]:not([aria-disabled=true])")];if(nodes.length&&e.shiftKey&&document.activeElement===nodes[0]){e.preventDefault();nodes.at(-1).focus()}else if(nodes.length&&!e.shiftKey&&document.activeElement===nodes.at(-1)){e.preventDefault();nodes[0].focus()}}});
 window.addEventListener("repay-session-expired",()=>{deletionPending=null;subscriptionController.reset();profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;phoneLink=null;emailChange=null;maskedOtpPhone=null;maskedOtpEmail=null;transferReview=null;transferError=false;approvalDecision=null;go("login",true);toast(t("انتهت جلستك، سجل الدخول من جديد","Session expired, sign in again"));});
 render();
-(async()=>{try{const r=await RePay.api("/api/session");apiReady=typeof r.csrfToken==="string"&&r.csrfToken.length>0;if(apiReady){try{const p=await RePay.api("/api/profile");if(typeof p.fullName==="string")profile=p}catch{}}}catch{}finally{loading=false;if(page()==="otp"&&!challenge){go("login",true);return}render()}})()
+(async()=>{try{const r=await walletRequest("/api/session");apiReady=typeof r.csrfToken==="string"&&r.csrfToken.length>0;if(apiReady){try{const p=await walletRequest("/api/profile");if(typeof p.fullName==="string")profile=p}catch{}}}catch{}finally{loading=false;if(page()==="otp"&&!challenge){go("login",true);return}render()}})()
 })();
 
