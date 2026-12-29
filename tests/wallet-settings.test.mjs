@@ -25,6 +25,7 @@ function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefin
     remove(){if(this.parent)this.parent.children=this.parent.children.filter(x=>x!==this);this.parent=null}
     setAttribute(k,v){this.attrs[k]=String(v)}getAttribute(k){return this.attrs[k]??null}
     addEventListener(k,fn){(this.handlers[k]??=[]).push(fn)}
+    dispatchEvent(event){const e=typeof event==='string'?{type:event}:event;for(const fn of this.handlers[e.type]||[])fn(e);return true}
     click(){if(!this.disabled)for(const fn of this.handlers.click||[])fn({target:this,preventDefault(){},stopPropagation(){}})}
     focus(){document.activeElement=this}
     querySelectorAll(sel){const result=[];const visit=(e)=>{for(const c of e.children){if(sel.split(',').some(s=>matches(c,s.trim())))result.push(c);visit(c)}};visit(this);return result}
@@ -1256,9 +1257,9 @@ test('add-card inputs are 16px so iOS does not focus-zoom',async()=>{
   assert.match(css,/input,select,textarea\{font-size:16px\}/);
 });
 
-for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local logos, English names and requests an agent grant',async()=>{
+for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local logos, English names and coming-soon only',async()=>{
   const calls=[];
-  const api=async(path,options)=>{calls.push([path,options?.method||'GET']);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/vault/agent-grant'&&options?.method==='POST')return {grant:'grant-token',expiresInSeconds:43200};throw Error('unexpected '+path)};
+  const api=async(path)=>{calls.push(path);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};throw Error('unexpected '+path)};
   const {root,location,document}=runtime(lang,'/',{api});await settled();await settled();
   const rows=root.querySelectorAll('.settings-row');
   assert.equal(rows[3].querySelector('strong').textContent,lang==='ar'?'وكلاء الذكاء الاصطناعي':'AI Agents');
@@ -1271,10 +1272,9 @@ for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local
     const logo=tile.querySelector('img');
     if(logo){assert.match(logo.src,/^\/assets\/agents\/[a-z-]+\.svg$/);assert.match(await readFile('public'+logo.src,'utf8'),/<svg/)}
     assert.equal(tile.querySelector('.agent-name').dir,'ltr');
-    tile.click();await settled();await settled();
-    assert.equal(document.querySelector('.toast').textContent,'grant-token');
+    tile.click();assert.equal(document.querySelector('.toast').textContent,lang==='ar'?'بيتم تفعيل الربط قريبًا':'Connection will be available soon');
   }
-  assert.equal(calls.filter(c=>c[0]==='/api/wallet/vault/agent-grant'&&c[1]==='POST').length,tiles.length);
+  assert.deepEqual(calls,['/api/session','/api/profile']);
   root.querySelector('.back').click();assert.equal(location.pathname,'/');
 });
 test('unauthenticated direct agent route redirects to login',async()=>{
@@ -1517,6 +1517,12 @@ for(const lang of ['ar','en'])test(lang+' vault add-card collects name number ex
   assert.equal(root.querySelectorAll('.fixture-choice').length,0);
   assert.equal(inputs.some(i=>/cvv|cvc/i.test(i.getAttribute('aria-label')||'')),false);
   assert.equal(root.querySelectorAll('input[autocomplete="cc-csc"]').length,0);
+  assert.equal(inputs[2].inputMode,'numeric');
+  assert.equal(inputs[2].maxLength,7);
+  assert.equal(inputs[2].dataset.expiry,'1');
+  const lock=root.querySelector('.add-card-lock-note');
+  assert.ok(lock.querySelector('svg'));
+  assert.equal(lock.textContent,lang==='ar'?'بيانات بطاقتك محمية ومشفرة، لا يمكن الاطلاع عليها من أي طرف':'Your card details are protected and encrypted and cannot be viewed by anyone.');
   inputs[0].value='Test User';
   inputs[1].value=vaultPan;
   inputs[2].value='12/30';
@@ -1531,6 +1537,52 @@ for(const lang of ['ar','en'])test(lang+' vault add-card collects name number ex
   assert.doesNotMatch(root.textContent,new RegExp(vaultPan));
   assert.equal([...storage.values()].some(v=>String(v).includes(vaultPan)),false);
   assert.equal([...storage.keys()].some(k=>/card|pan|cvv/i.test(k)),false);
+});
+
+test('vault add-card expiry formats MM/YY, accepts paste, and rejects months outside 01-12',async()=>{
+  const api=vaultApi([],(path)=>{
+    if(path==='/api/wallet/vault/cards')return {cards:[]};
+    throw Error('unexpected '+path);
+  });
+  const {root}=runtime('en','/cards/add/',{api});
+  await settled();await settled();
+  const expiry=root.querySelectorAll('input')[2];
+  const typeDigits=value=>{expiry.value=value;expiry.dispatchEvent({type:'input',inputType:'insertText'})};
+  typeDigits('0');assert.equal(expiry.value,'0');
+  typeDigits('08');assert.equal(expiry.value,'08/');
+  typeDigits('08/2');assert.equal(expiry.value,'08/2');
+  typeDigits('08/29');assert.equal(expiry.value,'08/29');
+  expiry.value='08/';expiry.dispatchEvent({type:'input',inputType:'deleteContentBackward'});
+  assert.equal(expiry.value,'08');
+  typeDigits('13');assert.equal(expiry.value,'1');
+  typeDigits('00');assert.equal(expiry.value,'0');
+  expiry.value='0829';expiry.dispatchEvent({type:'input',inputType:'insertFromPaste'});
+  assert.equal(expiry.value,'08/29');
+  expiry.value='08/29';expiry.dispatchEvent({type:'input',inputType:'insertFromPaste'});
+  assert.equal(expiry.value,'08/29');
+});
+
+test('add-card projection removes CVV and keeps the lock note after a duplicate-card error',async()=>{
+  const figma=await readFile('public/js/pages/wallet-figma.js','utf8');
+  const css=await readFile('public/css/wallet-figma.css','utf8');
+  assert.match(figma,/q\(f,"CVV"\)\?\.remove\(\)/);
+  assert.doesNotMatch(figma,/\["Cardholder name","Card number","Expiry date","CVV"\]/);
+  assert.match(css,/\[data-screen="2"\] \[data-name="Expiry and security code"\]\{overflow:visible!important;height:auto!important/);
+  const calls=[];
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/vault/cards'&&options?.method==='POST'){const e=Error('duplicate');e.status=409;e.code='card_already_registered';throw e}
+    throw Error('unexpected '+path);
+  });
+  const {root,document}=runtime('en','/cards/add/',{api});
+  await settled();await settled();
+  const note=root.querySelector('.add-card-lock-note');
+  const before=note.textContent;
+  const inputs=root.querySelectorAll('input');
+  inputs[0].value='Test User';inputs[1].value=vaultPan;inputs[2].value='12/30';
+  root.querySelector('.add-card-save').click();
+  await settled();await settled();
+  assert.equal(toastText(document),'This card is already registered');
+  assert.equal(root.querySelector('.add-card-lock-note').textContent,before);
 });
 
 test('vault cards list uses masked vault cards and hides primary nickname and agent controls',async()=>{
@@ -1699,6 +1751,7 @@ test('duplicate vault card shows the existing add-card message and missing actio
   add.root.querySelector('.add-card-save').click();
   await settled();await settled();
   assert.equal(toastText(add.document),'البطاقة مسجلة مسبقاً');
+  assert.equal(add.root.querySelector('.add-card-lock-note').textContent,'بيانات بطاقتك محمية ومشفرة، لا يمكن الاطلاع عليها من أي طرف');
 
   const bank='https://repay-whatsapp-gateway-xtnyng.tarout.app/api/wallet/approvals/'+vaultApprovalId+'/bank-challenge?token=once';
   const withUrl=runtime('en','/approval/',{api:vaultApi([],path=>{

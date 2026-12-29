@@ -54,7 +54,7 @@
     if(!p||!source)return;
     const i=document.createElement("input");i.className="fig-input";i.type=source.type;i.inputMode=source.inputMode;if(source.maxLength>=0)i.maxLength=source.maxLength;i.readOnly=source.readOnly;i.autocomplete=source.autocomplete;i.dir=opts.dir||source.dir||"auto";i.setAttribute("aria-label",opts.label||source.getAttribute("aria-label")||source.closest("label")?.textContent||"");
     i.placeholder=opts.placeholder??p.textContent.trim();i.value=source.value;if(opts.align)i.classList.add(opts.align==="right"?"fig-input-right":"fig-input-left");
-    i.addEventListener("input",e=>{if(e?.isComposing)return;if(i.type==="tel"||["numeric","decimal","tel"].includes(i.inputMode)||source.autocomplete==="username"&&/^[+\p{Nd}\s()-]*$/u.test(i.value)){if(RePay.normalizeField)RePay.normalizeField(i);else i.value=RePay.digits(i.value)}source.value=i.value;source.dispatchEvent(new Event("input",{bubbles:true}))});
+    i.addEventListener("input",e=>{if(e?.isComposing)return;if(i.type==="tel"||["numeric","decimal","tel"].includes(i.inputMode)||source.autocomplete==="username"&&/^[+\p{Nd}\s()-]*$/u.test(i.value)){if(RePay.normalizeField)RePay.normalizeField(i);else i.value=RePay.digits(i.value)}source.value=i.value;source.dispatchEvent(new Event("input",{bubbles:true}));if(source.dataset.expiry==="1"&&i.value!==source.value){i.value=source.value;try{i.setSelectionRange(i.value.length,i.value.length)}catch{}}});
     const parent=p.parentElement;parent.classList.add("fig-control-slot");p.classList.add("fig-text");p.replaceChildren(i);p.classList.add("w-full");return i;
   }
   function bindOtpFields(group,src,lang){
@@ -134,14 +134,15 @@
       bind(q(f,"Verify"),old.querySelector(".pill.primary"));const resend=old.querySelector(".link-button");bind(q(f,"Resend"),resend);resend?.remove();{const desc=q(f,"Heading")?.querySelector("p:last-child"),message=old.querySelector(".auth-heading .muted");if(desc&&message)desc.textContent=message.textContent;const r=q(f,"Resend")?.querySelector("p");if(r&&resend)r.textContent=resend.textContent;}
     }
     if(index===2){
-      const src=[...old.querySelectorAll("input")],vault=!!old.querySelector(".vault-card-source");
-      ["Cardholder name","Card number","Expiry date","CVV"].forEach((n,i)=>{
+      const src=[...old.querySelectorAll("input")];
+      q(f,"CVV")?.remove();
+      q(f,"Expiry date")?.classList.add("fig-expiry-full");
+      ["Cardholder name","Card number","Expiry date"].forEach((n,i)=>{
         const node=q(f,n);if(!node)return;
-        if(vault&&n==="CVV")return;
         if(src[i])replaceInput([...node.querySelectorAll("p")].at(-1),src[i],{dir:i?"ltr":"auto",align:lang==="ar"?"right":"left"});
       });
       const save=q(f,"Save card"),picker=old.querySelector(".test-card-picker");
-      const safety=[...f.querySelectorAll("p")].find(p=>/بطاقتك محمية|Your card is protected|Your card is secure/i.test(p.textContent)),warning=old.querySelector(".add-card-note");if(safety&&warning)safety.replaceWith(warning);else if(warning&&save)save.parentElement.insertBefore(warning,save);
+      const safety=[...f.querySelectorAll("p")].find(p=>/بطاقتك محمية|Your card is protected|Your card is secure/i.test(p.textContent)),warning=old.querySelector(".add-card-lock-note")||old.querySelector(".add-card-note");if(safety&&warning)safety.replaceWith(warning);else if(warning&&save)save.parentElement.insertBefore(warning,save);
       if(save&&picker){save.parentElement.insertBefore(picker,save);const p=save.querySelector("p");if(p)p.textContent=lang==="ar"?"حفظ البطاقة التجريبية":"Save test card"}
       bind(save,old.querySelector(".vault-card-source")||old.querySelector(".pill.primary"));
     }
