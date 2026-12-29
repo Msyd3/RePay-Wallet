@@ -1275,13 +1275,18 @@ for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local
   }
   tiles[0].click();await settled();
   assert.equal(overlay.querySelector('h2').textContent,lang==='ar'?'ربط ChatGPT':'Link ChatGPT');
-  assert.equal(overlay.querySelector('input').value,'https://repay-whatsapp-gateway-xtnyng.tarout.app/mcp');
-  assert.equal(overlay.querySelector('input').readOnly,true);
-  assert.match(overlay.textContent,lang==='ar'?/الصق الرابط/:/Paste the link/);
+  assert.equal(overlay.querySelector('input'),null);
+  const mcp=(await readFile('public/js/pages/wallet-v2.js','utf8')).match(/const mcpUrl="(https:\/\/[^"]+)"/)[1];
+  assert.equal(overlay.querySelector('.agent-link-url').textContent,mcp);
+  assert.match(await readFile('public/css/wallet-v2.css','utf8'),/\.agent-link-url\{[^}]*font-size:16px/);
+  assert.equal(overlay.querySelector('.agent-link-line').textContent,lang==='ar'?'نسخنا الرابط، الصقه في ChatGPT واضغط سماح':'We copied the link. Paste it in ChatGPT and tap Allow');
+  assert.equal(overlay.querySelector('.agent-link-copy').textContent,lang==='ar'?'نسخ':'Copy');
+  assert.equal(overlay.querySelector('.agent-link-steps'),null);
   assert.equal(overlay.querySelector('.primary').textContent,lang==='ar'?'افتح ChatGPT':'Open ChatGPT');
   tiles[5].click();await settled();
   assert.equal(overlay.querySelector('.primary'),null);
   assert.equal(overlay.querySelector('.agent-link-steps'),null);
+  assert.match(overlay.querySelector('.agent-link-line').textContent,lang==='ar'?/نسخنا الرابط/:/We copied the link/);
   assert.ok(calls.includes('/api/wallet/agents/connections'));
   root.querySelector('.back').click();assert.equal(location.pathname,'/');
 });
