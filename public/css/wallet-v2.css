@@ -83,7 +83,7 @@
 .avatar-sheet .primary{min-height:52px;font-weight:500;margin-top:6px}
 .card-list-row{display:flex;align-items:center;gap:12px;padding:14px;min-height:75px;width:100%;position:relative}
 .card-list-row:hover,.card-remove:hover{background:#eeeeef}
-.card-brand-icon{border-radius:10px;width:55px;height:40px;background:#fff;display:grid;place-items:center;flex:none}
+.card-brand-icon{border-radius:0;width:55px;height:40px;background:transparent;display:grid;place-items:center;flex:none}
 .card-brand-icon .network-logo{width:43px;height:31px}
 .card-brand-icon .card-brand-fallback{width:32px;height:32px;object-fit:contain}
 .payment-card-network.card-brand-fallback{width:46px;height:46px;object-fit:contain}
