@@ -206,6 +206,17 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   assert.equal([...r.storage.values()].some(v=>String(v).includes("123456")),false);
 });
 
+test("duplicate vault card 409 error field is exposed as card_already_registered",async()=>{
+  const id="a".repeat(32);
+  const r=run(async(url,opts)=>{
+    if(url.pathname==="/api/session")return json({csrfToken:C,sessionToken:A});
+    if(url.pathname==="/api/wallet/vault/cards"&&opts.method==="POST")return json({error:"card_already_registered"},409);
+    throw Error("unexpected "+url.pathname);
+  });
+  await assert.rejects(r.api("/api/wallet/vault/cards",{method:"POST",data:{cardholderName:"Test User",number:"4000000000000002",expiry:"12/30"}}),e=>e.status===409&&e.code==="card_already_registered");
+  assert.equal(id.length,32);
+});
+
 test("temporary session/bootstrap/profile failures preserve original token and expiry; genuine 401 clears",async()=>{
   const original=JSON.stringify({token:B,expiresAt:Date.now()+20*86400000});
   const storage=new Map([["repay-wallet-session",original]]);
