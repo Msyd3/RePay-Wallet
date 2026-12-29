@@ -1627,6 +1627,21 @@ test('vault cards list uses the original row design and opens original card deta
   assert.equal(calls.some(c=>String(c[0]).includes('/test-cards')),false);
 });
 
+for(const lang of ['ar','en'])test(lang+' unknown vault brand shows the add-card icon instead of a network logo',async()=>{
+  const api=vaultApi([],path=>{
+    if(path==='/api/wallet/vault/cards')return {cards:[{id:vaultCardId,brand:'Amex',last4:'0005',expiryMonth:12,expiryYear:2030}]};
+    throw Error('unexpected '+path);
+  });
+  const {root}=runtime(lang,'/cards/',{api});
+  await settled();await settled();
+  const row=root.querySelector('.card-list-row');
+  assert.equal(row.querySelector('.card-brand-fallback').src,'/assets/wallet-figma/fc1017414bca29e4.svg');
+  assert.equal(row.querySelector('.network-logo').src.includes('/assets/networks/'),false);
+  row.click();await settled();
+  assert.equal(root.querySelector('.payment-card-network.card-brand-fallback').src,'/assets/wallet-figma/fc1017414bca29e4.svg');
+  assert.equal(root.querySelector('.card-brand-fallback').textContent,'');
+});
+
 test('vault card delete uses the existing confirm dialog, DELETE, and updates the list',async()=>{
   const calls=[];let cards=[{id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030}];
   const api=vaultApi(calls,(path,options)=>{

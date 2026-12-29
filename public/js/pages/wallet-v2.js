@@ -284,11 +284,10 @@ function ensureVaultStatus(){
 }
 function parseVaultCards(r){
   if(!r||!Array.isArray(r.cards)||r.cards.length>8)throw Error();
-  const brands=new Set(["Visa","Mastercard","mada","Card"]);
   const cards=r.cards.map(c=>{
-    if(!c||!/^[a-f0-9]{32}$/.test(c.id)||!brands.has(c.brand)||!/^[0-9]{4}$/.test(String(c.last4||"")))throw Error();
+    if(!c||!/^[a-f0-9]{32}$/.test(c.id)||!/^[0-9]{4}$/.test(String(c.last4||"")))throw Error();
     if("number" in c||"pan" in c||"cvv" in c||"cvc" in c)throw Error();
-    return {id:c.id,brand:c.brand,last4:String(c.last4),expiryMonth:c.expiryMonth,expiryYear:c.expiryYear,isPrimary:false,agentEnabled:false,isTest:false,nickname:null,vault:true};
+    return {id:c.id,brand:typeof c.brand==="string"?c.brand:"",last4:String(c.last4),expiryMonth:c.expiryMonth,expiryYear:c.expiryYear,isPrimary:false,agentEnabled:false,isTest:false,nickname:null,vault:true};
   });
   if(new Set(cards.map(c=>c.id)).size!==cards.length)throw Error();
   if(cards[0])cards[0].isPrimary=true;
@@ -388,7 +387,8 @@ function beginCardDetails(card){
   history.pushState({cardDetailId:card.id},"",location.href);
   render();window.scrollTo(0,0)
 }
-function cardName(card){return card.brand==="mada"?t("مدى","mada"):card.brand}
+function knownCardBrand(brand){return brand==="Visa"||brand==="Mastercard"||brand==="mada"}
+function cardName(card){if(!knownCardBrand(card.brand))return card.brand||"";return card.brand==="mada"?t("مدى","mada"):card.brand}
 function cardDisplayName(card){return card.nickname||cardName(card)}
 function editCardNickname(card){
   if(!profile||cardMutating())return;
@@ -433,7 +433,8 @@ function cardListStatus(){
 }
 function networkLogo(brand){
   const key=String(brand||"").toLowerCase();
-  return ["visa","mastercard","mada"].includes(key)?image("/assets/networks/"+key+".svg","network-logo",""):el("span","network-logo");
+  if(["visa","mastercard","mada"].includes(key))return image("/assets/networks/"+key+".svg","network-logo","");
+  return image("/assets/wallet-figma/fc1017414bca29e4.svg","network-logo card-brand-fallback","");
 }
 function cardListRow(c){
   const b=btn("",()=>beginCardDetails(c),"card-list-row");
@@ -484,8 +485,8 @@ function toggleRow(label,sub,checked,onChange,disabled){
 function paymentCardArt(card){
   const brand=card.brand.toLowerCase(),known=["visa","mastercard","mada"].includes(brand),asset="/assets/card-art/"+brand;
   const art=append(el("div","payment-card-art"),
-    append(el("div","payment-card-header"),known?image(asset+"-mark.svg","payment-card-logo","RePay"):el("span","payment-card-logo")),
-    append(el("div","payment-card-footer"),el("span","payment-card-number","•••• "+card.last4),known?image(asset+"-network.svg","payment-card-network",card.brand):el("span","payment-card-network")));
+    append(el("div","payment-card-header"),known?image(asset+"-mark.svg","payment-card-logo","RePay"):image("/assets/repay-logo.png","payment-card-logo card-brand-fallback","RePay")),
+    append(el("div","payment-card-footer"),el("span","payment-card-number","•••• "+card.last4),known?image(asset+"-network.svg","payment-card-network",card.brand):image("/assets/wallet-figma/fc1017414bca29e4.svg","payment-card-network card-brand-fallback","")));
   art.dataset.brand=known?brand:"card";art.dir="ltr";return art;
 }
 function cardDetailScreen(){
