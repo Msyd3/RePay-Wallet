@@ -1503,7 +1503,7 @@ function vaultApi(calls,handler){
   };
 }
 
-for(const lang of ['ar','en'])test(lang+' vault add-card collects name number expiry, never CVV, and clears the PAN',async()=>{
+for(const lang of ['ar','en'])test(lang+' vault add-card collects name number expiry and a local CVV, never sends CVV, and clears the PAN',async()=>{
   const calls=[];let saved=false;
   const api=vaultApi(calls,(path,options)=>{
     if(path==='/api/wallet/vault/cards'&&options?.method==='POST'){saved=true;return {id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030}}
@@ -1513,29 +1513,37 @@ for(const lang of ['ar','en'])test(lang+' vault add-card collects name number ex
   const {root,location,storage,document}=runtime(lang,'/cards/add/',{api});
   await settled();await settled();
   const inputs=root.querySelectorAll('input');
-  assert.equal(inputs.length,3,'name, number and expiry only');
+  assert.equal(inputs.length,4,'name, number, expiry and CVV');
   assert.equal(root.querySelectorAll('.fixture-choice').length,0);
-  assert.equal(inputs.some(i=>/cvv|cvc/i.test(i.getAttribute('aria-label')||'')),false);
-  assert.equal(root.querySelectorAll('input[autocomplete="cc-csc"]').length,0);
   assert.equal(inputs[2].inputMode,'numeric');
   assert.equal(inputs[2].maxLength,7);
   assert.equal(inputs[2].dataset.expiry,'1');
+  assert.equal(inputs[3].type,'password');
+  assert.equal(inputs[3].inputMode,'numeric');
+  assert.equal(inputs[3].maxLength,4);
+  assert.equal(inputs[3].dataset.cvv,'1');
+  assert.equal(inputs[3].autocomplete,'off');
+  inputs[3].value='12a345';inputs[3].dispatchEvent({type:'input',inputType:'insertText'});
+  assert.equal(inputs[3].value,'1234');
   const lock=root.querySelector('.add-card-lock-note');
   assert.ok(lock.querySelector('svg'));
   assert.equal(lock.textContent,lang==='ar'?'بيانات بطاقتك محمية ومشفرة، لا يمكن الاطلاع عليها من أي طرف':'Your card details are protected and encrypted and cannot be viewed by anyone.');
   inputs[0].value='Test User';
   inputs[1].value=vaultPan;
   inputs[2].value='12/30';
+  inputs[3].value='123';
   root.querySelector('.add-card-save').click();
   await settled();await settled();await settled();
   const post=calls.find(c=>c[0]==='/api/wallet/vault/cards'&&c[1]==='POST');
   assert.deepEqual(JSON.parse(JSON.stringify(post[2])),{cardholderName:'Test User',number:vaultPan,expiry:'12/30'});
   assert.equal('cvv' in post[2],false);
+  assert.equal('cvc' in post[2],false);
+  assert.equal(JSON.stringify(post[2]).includes('123'),false);
   assert.equal(location.pathname,'/cards/');
   assert.equal(root.querySelectorAll('.card-list-row').length,1);
   assert.ok(root.textContent.includes('•••• 0002'));
   assert.doesNotMatch(root.textContent,new RegExp(vaultPan));
-  assert.equal([...storage.values()].some(v=>String(v).includes(vaultPan)),false);
+  assert.equal([...storage.values()].some(v=>String(v).includes(vaultPan)||String(v).includes('123')),false);
   assert.equal([...storage.keys()].some(k=>/card|pan|cvv/i.test(k)),false);
 });
 
@@ -1562,12 +1570,15 @@ test('vault add-card expiry formats MM/YY, accepts paste, and rejects months out
   assert.equal(expiry.value,'08/29');
 });
 
-test('add-card projection removes CVV and keeps the lock note after a duplicate-card error',async()=>{
+test('add-card projection keeps CVV and the lock note after a duplicate-card error',async()=>{
   const figma=await readFile('public/js/pages/wallet-figma.js','utf8');
   const css=await readFile('public/css/wallet-figma.css','utf8');
-  assert.match(figma,/q\(f,"CVV"\)\?\.remove\(\)/);
-  assert.doesNotMatch(figma,/\["Cardholder name","Card number","Expiry date","CVV"\]/);
+  const frames=await readFile('public/js/pages/wallet-figma-frames.js','utf8');
+  assert.doesNotMatch(figma,/q\(f,"CVV"\)\?\.remove\(\)/);
+  assert.match(figma,/\["Cardholder name","Card number","Expiry date","CVV"\]/);
+  for(const key of ['arm-2','enm-2','ard-2','end-2'])assert.match(frames,new RegExp('"'+key+'":"[\\s\\S]*?data-name=\\\\"CVV\\\\"'));
   assert.match(css,/\[data-screen="2"\] \[data-name="Expiry and security code"\]\{overflow:visible!important;height:auto!important/);
+  assert.match(css,/\[data-name="CVV"\]\{overflow:visible!important;height:auto!important/);
   const calls=[];
   const api=vaultApi(calls,(path,options)=>{
     if(path==='/api/wallet/vault/cards'&&options?.method==='POST'){const e=Error('duplicate');e.status=409;e.code='card_already_registered';throw e}
@@ -1578,7 +1589,7 @@ test('add-card projection removes CVV and keeps the lock note after a duplicate-
   const note=root.querySelector('.add-card-lock-note');
   const before=note.textContent;
   const inputs=root.querySelectorAll('input');
-  inputs[0].value='Test User';inputs[1].value=vaultPan;inputs[2].value='12/30';
+  inputs[0].value='Test User';inputs[1].value=vaultPan;inputs[2].value='12/30';inputs[3].value='123';
   root.querySelector('.add-card-save').click();
   await settled();await settled();
   assert.equal(toastText(document),'This card is already registered');
@@ -1747,7 +1758,7 @@ test('duplicate vault card shows the existing add-card message and missing actio
   const add=runtime('ar','/cards/add/',{api});
   await settled();await settled();
   const inputs=add.root.querySelectorAll('input');
-  inputs[0].value='Test User';inputs[1].value=vaultPan;inputs[2].value='12/30';
+  inputs[0].value='Test User';inputs[1].value=vaultPan;inputs[2].value='12/30';inputs[3].value='123';
   add.root.querySelector('.add-card-save').click();
   await settled();await settled();
   assert.equal(toastText(add.document),'البطاقة مسجلة مسبقاً');
