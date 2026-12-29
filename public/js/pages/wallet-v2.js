@@ -262,7 +262,7 @@ function profileScreen(){
   if(!available())return;
   root.append(actions(secondary(t("تسجيل الخروج","Sign out"),()=>sheet(t("تسجيل الخروج","Sign out"),t("هل أنت متأكد من تسجيل الخروج؟","Are you sure you want to sign out?"),[primary(t("تسجيل الخروج","Sign out"),async()=>{try{await walletRequest("/api/auth/logout",{method:"POST"});clearAccountState();go("login")}catch{noService()}}),secondary(t("إلغاء","Cancel"),()=>closeSheet())])),btn(t("حذف الحساب","Delete account"),()=>requestAccountDeletion(),"text-danger account-delete")))
 }
-const mcpUrl="https://repay-whatsapp-gateway-xtnyng.tarout.app/mcp";
+const mcpUrl="https://mcp.repay.sa/mcp";
 const agentCatalog=[
   ["ChatGPT","openai","https://chatgpt.com/plugins"],
   ["Claude","claude-color","https://claude.ai/customize/connectors"],
