@@ -100,3 +100,8 @@ html,body{touch-action:manipulation}
 
 /* Neutral focus indicators for projected controls (keyboard and assistive use). */
 .fig-page .fig-otp:focus-visible,.fig-page .fig-input:focus-visible{outline:none;background-color:#e6e6e9}.fig-page [role=button]:focus-visible{outline:2px solid #606060;outline-offset:2px}
+.fig-page [data-name="Approve"],.fig-page [data-name="Deny"],.fig-page [data-name="Save"],.fig-page [data-name="Save card"],.fig-page [data-name="Continue"],.fig-page [data-name="Verify"],.fig-page [data-name="Continue to delete"],.fig-page [data-name="Sign out"]{height:var(--btn-lg-h)!important;min-height:var(--btn-touch)!important;border-radius:var(--btn-lg-radius)!important}
+.fig-page [data-name="Approve"] p,.fig-page [data-name="Deny"] p,.fig-page [data-name="Save"] p,.fig-page [data-name="Save card"] p,.fig-page [data-name="Continue"] p,.fig-page [data-name="Verify"] p,.fig-page [data-name="Continue to delete"] p,.fig-page [data-name="Sign out"] p{font-size:var(--btn-lg-font)!important}
+.fig-page [data-name="Approval actions"]{gap:var(--btn-gap);align-items:stretch}
+.fig-page [data-name="‹ Back"],.fig-page .fig-auth-back,.fig-page .approval-change-card,.fig-page [data-name="Resend"]{min-width:var(--btn-touch);min-height:var(--btn-touch)}
+.fig-page .approval-change-card{display:inline-flex;align-items:center}
