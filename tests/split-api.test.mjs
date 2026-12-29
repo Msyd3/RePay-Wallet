@@ -189,6 +189,8 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   await assert.rejects(r.api("/api/wallet/approvals/"+id+"/challenge",{method:"DELETE"}));
   await assert.rejects(r.api("/api/wallet/approvals/"+id+"/assertion-options"));
   await assert.rejects(r.api("/api/wallet/passkeys/register/options"));
+  await assert.rejects(r.api("/api/wallet/agents/connections",{method:"POST",data:{}}));
+  await assert.rejects(r.api("/api/wallet/oauth/requests/req_1/decision"));
   assert.equal((await r.api("/api/wallet/vault/agent-grant",{method:"POST",data:{}})).grant,B);
   await assert.rejects(r.api("/api/wallet/vault/status",{method:"POST"}));
   await assert.rejects(r.api("/api/wallet/vault/cards",{method:"DELETE"}));

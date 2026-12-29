@@ -41,7 +41,7 @@ function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefin
   body.append(root,overlay);
   document.createElement=t=>new Element(t);document.createElementNS=(ns,t)=>new Element(t);document.getElementById=id=>id==='wallet'?root:overlay;document.documentElement=new Element('html');document.body=body;document.querySelector=s=>body.querySelector(s);document.addEventListener=()=>{};
   const redirects=[];
-  const location={pathname:initial,search:preview?'?preview=1':search,redirects,get href(){return 'https://wallet.example'+this.pathname+this.search},replace(url){redirects.push(String(url));const u=new URL(url,'https://wallet.example');this.pathname=u.pathname;this.search=u.search}};
+  const location={pathname:initial,search:preview?'?preview=1':search,redirects,get href(){return this.assigned||('https://wallet.example'+this.pathname+this.search)},replace(url){redirects.push(String(url));const u=new URL(url,'https://wallet.example');this.pathname=u.pathname;this.search=u.search},assign(url){this.assigned=String(url);redirects.push(String(url))}};
   const listeners={},timers=[],stack=[{state:{},url:location.href}];let i=0;
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
@@ -205,7 +205,7 @@ for(const lang of ["ar","en"])test(lang+" production query cannot activate previ
     assert.equal(root.querySelectorAll(".approval-actions").length,0);
     if(path==="/cards/add/")assert.equal(root.querySelectorAll("input").length,0);
   }
-  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/vault/status"||p==="/api/wallet/test-cards"||p==="/api/subscriptions"));
+  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/vault/status"||p==="/api/wallet/test-cards"||p==="/api/subscriptions"||p==="/api/wallet/agents/connections"));
 });
 for(const lang of ['ar','en'])for(const failure of ['bootstrap-503','profile-network','profile-503','invalid-profile'])
 test(lang+' startup '+failure+' preserves route and retries without new login',async()=>{
@@ -1257,25 +1257,96 @@ test('add-card inputs are 16px so iOS does not focus-zoom',async()=>{
   assert.match(css,/input,select,textarea\{font-size:16px\}/);
 });
 
-for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local logos, English names and coming-soon only',async()=>{
+for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local logos, English names and a link sheet',async()=>{
   const calls=[];
-  const api=async(path)=>{calls.push(path);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};throw Error('unexpected '+path)};
-  const {root,location,document}=runtime(lang,'/',{api});await settled();await settled();
+  const api=async(path)=>{calls.push(path);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/agents/connections'){const e=Error('missing');e.status=404;throw e}throw Error('unexpected '+path)};
+  const {root,location,document,overlay}=runtime(lang,'/',{api});await settled();await settled();
   const rows=root.querySelectorAll('.settings-row');
   assert.equal(rows[3].querySelector('strong').textContent,lang==='ar'?'وكلاء الذكاء الاصطناعي':'AI Agents');
   assert.ok(rows[3].querySelector('.icon-agents'));
   assert.equal(rows[4].querySelector('strong').textContent,lang==='ar'?'البطاقات':'Cards');
-  rows[3].click();assert.equal(location.pathname,'/agents/');
+  rows[3].click();await settled();await settled();assert.equal(location.pathname,'/agents/');
   const tiles=root.querySelectorAll('.agent-tile');
   assert.deepEqual(tiles.map(t=>t.querySelector('.agent-name').textContent),['ChatGPT','Claude','Muse','Gemini','Grok','Other']);
   for(const tile of tiles){
     const logo=tile.querySelector('img');
     if(logo){assert.match(logo.src,/^\/assets\/agents\/[a-z-]+\.svg$/);assert.match(await readFile('public'+logo.src,'utf8'),/<svg/)}
     assert.equal(tile.querySelector('.agent-name').dir,'ltr');
-    tile.click();assert.equal(document.querySelector('.toast').textContent,lang==='ar'?'بيتم تفعيل الربط قريبًا':'Connection will be available soon');
   }
-  assert.deepEqual(calls,['/api/session','/api/profile']);
+  tiles[0].click();await settled();
+  assert.equal(overlay.querySelector('h2').textContent,lang==='ar'?'ربط ChatGPT':'Link ChatGPT');
+  assert.equal(overlay.querySelector('input').value,'https://repay-whatsapp-gateway-xtnyng.tarout.app/mcp');
+  assert.equal(overlay.querySelector('input').readOnly,true);
+  assert.match(overlay.textContent,lang==='ar'?/الصق الرابط/:/Paste the link/);
+  assert.equal(overlay.querySelector('.primary').textContent,lang==='ar'?'افتح ChatGPT':'Open ChatGPT');
+  tiles[5].click();await settled();
+  assert.equal(overlay.querySelector('.primary'),null);
+  assert.equal(overlay.querySelector('.agent-link-steps'),null);
+  assert.ok(calls.includes('/api/wallet/agents/connections'));
   root.querySelector('.back').click();assert.equal(location.pathname,'/');
+});
+
+test('connected agents mark matching tiles and disconnect after confirm',async()=>{
+  const calls=[];
+  let connections=[{id:'conn_1',clientName:'chatgpt',createdAt:'2026-12-29T00:00:00Z',lastUsedAt:null},{id:'conn_2',clientName:'Custom Bot',createdAt:'2026-12-29T00:00:00Z',lastUsedAt:null}];
+  const api=async(path,options)=>{
+    calls.push([path,options?.method||'GET']);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    if(path==='/api/wallet/agents/connections')return connections;
+    if(path==='/api/wallet/agents/connections/conn_1'&&options?.method==='DELETE'){connections=connections.filter(item=>item.id!=='conn_1');return {}}
+    throw Error('unexpected '+path);
+  };
+  const {root,overlay}=runtime('ar','/agents/',{api});
+  await settled();await settled();await settled();
+  const tiles=root.querySelectorAll('.agent-tile');
+  assert.equal(tiles[0].querySelector('.agent-linked').textContent,'مربوط');
+  assert.equal(tiles[5].querySelector('.agent-linked').textContent,'مربوط');
+  assert.equal(root.querySelectorAll('.agent-connection').length,2);
+  root.querySelector('.agent-connection .link-button').click();
+  overlay.querySelector('.pill.danger').click();
+  await settled();await settled();
+  assert.ok(calls.some(c=>c[0]==='/api/wallet/agents/connections/conn_1'&&c[1]==='DELETE'));
+  assert.equal(root.querySelectorAll('.agent-connection').length,1);
+});
+
+test('oauth consent requires login, shows the request, and follows the decision redirect',async()=>{
+  const requestId='req_consent_1';
+  const request={requestId,clientName:'Grok',redirectHost:'grok.com',scopes:['wallet.pay'],expiresAt:new Date(Date.now()+5*60*1000).toISOString()};
+  const signedOut=runtime('en','/oauth/consent/',{api:async(path)=>{if(path==='/api/session')return {csrfToken:'test'};throw Object.assign(Error('no'),{status:401})},search:'?request='+requestId});
+  await settled();await settled();
+  assert.equal(signedOut.location.pathname,'/login/');
+
+  const calls=[];
+  const api=async(path,options)=>{
+    calls.push([path,options?.method||'GET',options?.data]);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    if(path==='/api/wallet/oauth/requests/'+requestId)return request;
+    if(path==='/api/wallet/oauth/requests/'+requestId+'/decision')return {redirectUrl:'https://grok.com/oauth/done'};
+    throw Error('unexpected '+path);
+  };
+  const page=runtime('ar','/oauth/consent/',{api,search:'?request='+requestId});
+  await settled();await settled();await settled();
+  assert.match(page.root.textContent,/Grok يطلب الربط بمحفظتك/);
+  assert.match(page.root.textContent,/grok.com/);
+  assert.match(page.root.textContent,/يشوف نوع بطاقاتك وآخر 4 أرقام فقط/);
+  assert.match(page.root.textContent,/أرقام بطاقاتك لا تتم مشاركتها أبدًا/);
+  assert.equal(page.root.querySelector('.approval-actions').children[0].textContent,'رفض');
+  assert.equal(page.root.querySelector('.approval-actions').children[1].textContent,'سماح');
+  page.root.querySelector('.approval-actions .primary').click();
+  await settled();await settled();
+  assert.equal(calls.find(c=>c[0].endsWith('/decision'))[2].decision,'allow');
+  assert.equal(page.location.href,'https://grok.com/oauth/done');
+
+  const expired=runtime('en','/oauth/consent/',{api:async(path)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User'};
+    if(path==='/api/wallet/oauth/requests/'+requestId){const e=Error('gone');e.status=404;throw e}
+    throw Error('unexpected '+path);
+  },search:'?request='+requestId});
+  await settled();await settled();await settled();
+  assert.match(expired.root.textContent,/expired or is unavailable/);
 });
 test('unauthenticated direct agent route redirects to login',async()=>{
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};throw Object.assign(Error("Not signed in"),{status:401})};
