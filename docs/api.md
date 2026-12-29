@@ -18,8 +18,8 @@
 | GET | `/api/wallet/vault/cards` | `{cards:[{id,brand,last4,expiryMonth,expiryYear}]}` بطاقات مخفية فقط |
 | POST | `/api/wallet/vault/cards` | `{cardholderName,number,expiry:"MM/YY"}` → `{id,brand,last4,expiryMonth,expiryYear}`. لا يُرسل CVV ولا يُعاد رقم البطاقة كاملًا |
 | DELETE | `/api/wallet/vault/cards/{id}` | 204 عند الحذف؛ 404 إذا لم تكن البطاقة لهذا الحساب |
-| GET | `/api/wallet/approvals/{id}` | `{id,merchantId,merchantName,amountMinor,currency,quoteVersion,status,brand,last4,expiresAt}` |
-| POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny"}` → `{id,status,paymentReference,brand,last4}` |
+| GET | `/api/wallet/approvals/{id}` | `{id,merchantId,merchantName,amountMinor,currency,quoteVersion,status,brand,last4,expiresAt,requiresCvv?}` |
+| POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny",cvv?}` → `{id,status,paymentReference,brand,last4}`. `cvv` يُرسل فقط مع الموافقة عند إدخاله، ولا يُرسل مع الرفض ولا يُحفظ |
 | GET | `/api/wallet/approvals/{id}/challenge` | `{type,prompt,fields[],screenshot?}` |
 | POST | `/api/wallet/approvals/{id}/challenge` | `{code}` أو `{fields}` |
 

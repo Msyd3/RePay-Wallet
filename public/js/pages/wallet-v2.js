@@ -23,6 +23,7 @@ let cardBackend="legacy", cardSaving=false;
 let vaultEnabled=false, vaultStatusLoaded=false, vaultStatusPromise=null;
 let vaultPayment=null, vaultPaymentError=false, vaultPaymentLoading=false, vaultPaymentTimer=null, vaultPollTimer=null;
 let vaultChallenge=null, vaultChallengeError=false, vaultChallengeLoading=false, vaultChallengeCode="";
+let vaultApprovalCvv="", vaultApprovalCvvError="", vaultApprovalBusy=false;
 let walletRequestCount=0,walletRequestIndicator=null,profileMutation=null,startupFailure=false;
 // One-minute resend countdown, matching the server cooldown. The
 // deadline (and minimal OTP context) persist in sessionStorage so a
@@ -55,6 +56,7 @@ function apiErrorMessage(e){
     case "already_registered":return e.field==="phone"?t("رقم الجوال مسجل من قبل","This mobile number is already registered"):t("البريد الإلكتروني مسجل من قبل","This email is already registered");
     case "card_already_registered":return t("البطاقة مسجلة مسبقاً","This card is already registered");
     case "invalid_code":return t("رمز التحقق غير صحيح","Incorrect verification code");
+    case "invalid_cvv":return t("رمز الأمان غير صحيح","Incorrect CVV");
     case "expired":return t("انتهت صلاحية الرمز، اطلب رمزًا جديدًا","Code expired, request a new one");
     case "too_many_attempts":return t("محاولات كثيرة، اطلب رمزًا جديدًا","Too many attempts, request a new code");
     case "invalid_challenge":return t("طلب التحقق لم يعد صالحًا، اطلب رمزًا جديدًا","Verification request expired, request a new code");
@@ -301,11 +303,19 @@ function leaveApproval(path){
 function clearVaultPayment(){
   vaultPayment=null;vaultPaymentError=false;vaultPaymentLoading=false;
   vaultChallenge=null;vaultChallengeError=false;vaultChallengeLoading=false;vaultChallengeCode="";
+  vaultApprovalCvv="";vaultApprovalCvvError="";vaultApprovalBusy=false;
   if(vaultPaymentTimer!==null){clearTimeout(vaultPaymentTimer);vaultPaymentTimer=null}
   if(vaultPollTimer!==null){clearTimeout(vaultPollTimer);vaultPollTimer=null}
 }
 function approvalVerifyPath(id){return "/approval/"+id+"/verify/"}
 function needsCustomerAction(payment){return payment?.status==="needs_customer_action"}
+function approvalOpen(payment){return payment?.status==="pending"||payment?.status==="needs_cvv"}
+function approvalCvvRequired(payment){return payment?.requiresCvv===true||payment?.status==="needs_cvv"}
+function approvalCvvLength(brand){return String(brand||"").toLowerCase()==="amex"?4:3}
+function approvalCvvDigits(value){return RePay.digits(value).replace(/\D/g,"").slice(0,4)}
+function validApprovalCvv(value,brand){const digits=approvalCvvDigits(value);return digits.length===approvalCvvLength(brand)}
+function approvalCvvMessage(brand){return approvalCvvLength(brand)===4?t("أدخل رمز الأمان المكوّن من ٤ أرقام","Enter the 4-digit CVV"):t("أدخل رمز الأمان المكوّن من ٣ أرقام","Enter the 3-digit CVV")}
+function paintApprovalCvvNote(){const note=document.querySelector("[data-approval-note='1']");if(!note)return;if(!note.dataset.approvalNoteDefault)note.dataset.approvalNoteDefault=note.textContent;note.textContent=vaultApprovalCvvError||note.dataset.approvalNoteDefault}
 function openCustomerAction(payment){
   const id=pendingTransfer;
   if(!id)return;
@@ -324,7 +334,7 @@ function pollVaultPayment(){
       if(r?.status==="failed"){leaveApproval("/failure/");return}
       if(needsCustomerAction(r)){openCustomerAction(r);return}
       if(r&&vaultPayment)vaultPayment=Object.assign({},vaultPayment,r);
-      if(r?.status==="pending"||needsCustomerAction(r))pollVaultPayment();
+      if(approvalOpen(r)||needsCustomerAction(r))pollVaultPayment();
       else if(page()==="approval")render();
     }).catch(()=>{if(page()==="approval")pollVaultPayment()});
   },2000);
@@ -636,8 +646,8 @@ function vaultApproval(){
       vaultPayment=r;
       const expires=Date.parse(r.expiresAt);
       const remaining=Number.isFinite(expires)?expires-Date.now():5*60*1000;
-      if(remaining<=0&&r.status==="pending"){leaveApproval("/expired/");return}
-      if(r.status==="pending"){vaultPaymentTimer=setTimeout(()=>leaveApproval("/expired/"),Math.min(Math.max(remaining,0),5*60*1000));pollVaultPayment()}
+      if(remaining<=0&&approvalOpen(r)){leaveApproval("/expired/");return}
+      if(approvalOpen(r)){vaultPaymentTimer=setTimeout(()=>leaveApproval("/expired/"),Math.min(Math.max(remaining,0),5*60*1000));pollVaultPayment()}
     }).catch(e=>{
       if(e?.status===404||e?.status===410){leaveApproval("/expired/");return}
       vaultPaymentError=true;
@@ -652,23 +662,42 @@ function vaultApproval(){
   source.dataset.merchant=String(vaultPayment.merchantName||vaultPayment.merchant||"");
   source.dataset.brand=String(vaultPayment.brand||"");
   source.dataset.last4=String(vaultPayment.last4||"");
+  source.dataset.requiresCvv=approvalCvvRequired(vaultPayment)?"1":"0";
+  const cvv=field("","","password");
+  cvv.i.autocomplete="off";cvv.i.inputMode="numeric";cvv.i.maxLength=approvalCvvLength(vaultPayment.brand);cvv.i.dir="ltr";cvv.i.hidden=true;cvv.i.dataset.cvv="1";
+  cvv.i.value=vaultApprovalCvv;cvv.i.setAttribute("aria-label",t("رمز الأمان","CVV"));
+  cvv.i.addEventListener("input",()=>{cvv.i.value=approvalCvvDigits(cvv.i.value).slice(0,cvv.i.maxLength);vaultApprovalCvv=cvv.i.value;if(vaultApprovalCvvError){vaultApprovalCvvError="";message.hidden=true;message.textContent="";paintApprovalCvvNote()}});
+  const message=el("p","approval-cvv-message",vaultApprovalCvvError);message.hidden=!vaultApprovalCvvError;
+  const clearCvv=()=>{vaultApprovalCvv="";cvv.i.value=""};
+  const showCvvError=text=>{vaultApprovalCvvError=text;message.hidden=false;message.textContent=text;paintApprovalCvvNote()};
   const decide=async decision=>{
-    if(approvalDecision)return;
+    if(approvalDecision||vaultApprovalBusy)return;
+    const code=approvalCvvDigits(cvv.i.value).slice(0,cvv.i.maxLength);
+    if(decision==="approve"){
+      if(approvalCvvRequired(vaultPayment)&&!validApprovalCvv(code,vaultPayment.brand)){showCvvError(approvalCvvMessage(vaultPayment.brand));return}
+      if(code&&!validApprovalCvv(code,vaultPayment.brand)){showCvvError(approvalCvvMessage(vaultPayment.brand));return}
+    }
+    const data={merchantId:vaultPayment.merchantId,amountMinor:vaultPayment.amountMinor,currency:vaultPayment.currency,quoteVersion:vaultPayment.quoteVersion,decision};
+    if(decision==="approve"&&code)data.cvv=code;
+    vaultApprovalBusy=true;clearCvv();
     try{
-      const result=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/decision",{method:"POST",data:{merchantId:vaultPayment.merchantId,amountMinor:vaultPayment.amountMinor,currency:vaultPayment.currency,quoteVersion:vaultPayment.quoteVersion,decision}});
-      vaultPayment=Object.assign({},vaultPayment,result);approvalDecision=decision;
+      const result=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/decision",{method:"POST",data});
+      vaultPayment=Object.assign({},vaultPayment,result);
       if(result?.status==="failed"){leaveApproval("/failure/");return}
       if(result?.status==="expired"){leaveApproval("/expired/");return}
       if(needsCustomerAction(result)||needsCustomerAction(vaultPayment)){openCustomerAction(needsCustomerAction(result)?result:vaultPayment);return}
+      if(result?.status==="needs_cvv"){vaultPayment.requiresCvv=true;approvalDecision=null;vaultApprovalCvvError=approvalCvvMessage(vaultPayment.brand);render();return}
+      approvalDecision=decision;
       if(vaultPayment.status==="pending")pollVaultPayment();
       render();
     }catch(e){
       if(e?.status===404||e?.status===410||e?.code==="expired"){leaveApproval("/expired/");return}
+      if(e?.status===400&&(e?.code==="invalid_cvv"||e?.field==="cvv")){showCvvError(apiErrorMessage({code:"invalid_cvv"}));return}
       if(e?.status===409){leaveApproval("/failure/");return}
       toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر تسجيل القرار","Unable to record decision"));
-    }
+    }finally{vaultApprovalBusy=false;clearCvv()}
   };
-  if(vaultPayment.status==="pending"&&!approvalDecision)append(source,append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>decide("deny")),primary(t("موافقة","Approve"),()=>decide("approve"))));
+  if(approvalOpen(vaultPayment)&&!approvalDecision)append(source,cvv.i,message,append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>decide("deny")),primary(t("موافقة","Approve"),()=>decide("approve"))));
   else source.dataset.decided="1";
   root.append(source);
 }
