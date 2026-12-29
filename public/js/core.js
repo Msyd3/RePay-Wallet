@@ -43,7 +43,19 @@ window.RePay = (() => {
   const split = location.origin === "https://wallet.repay.sa";
   const splitOrigin = "https://repay-whatsapp-gateway-xtnyng.tarout.app";
   const tokenPattern = /^[0-9a-f]{64}$/;
-  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent)|\/[a-f0-9]{32}\/name)?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?))$/;
+  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent)|\/[a-f0-9]{32}\/name)?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?|vault\/(?:status|cards(?:\/[a-f0-9]{32})?|agent-grant)|approvals\/[a-f0-9]{32}(?:\/decision)?))$/;
+  const vaultCardPath = "/api/wallet/vault/cards";
+  const vaultCardBody = data => {
+    if (!data || typeof data !== "object") return data;
+    const payload = {};
+    if (typeof data.cardholderName === "string") payload.cardholderName = data.cardholderName;
+    if (typeof data.number === "string") payload.number = data.number;
+    if (typeof data.expiry === "string") payload.expiry = data.expiry;
+    if (Number.isInteger(data.expiryMonth)) payload.expiryMonth = data.expiryMonth;
+    if (Number.isInteger(data.expiryYear)) payload.expiryYear = data.expiryYear;
+    return payload;
+  };
+  const requestBody = (path, method, data) => path === vaultCardPath && method === "POST" ? vaultCardBody(data) : data;
   const sessionLifetimeMs = 30*24*60*60*1000;
   const storageKey = "repay-wallet-session";
   let access = null, csrf = null, bootstrap = null, verified = false, restricted = false, deadline = 0, sessionTimer = null;
@@ -79,15 +91,16 @@ window.RePay = (() => {
   async function splitRequest(path, method, data) {
     if (!splitRoutes.test(path)) throw Error("Unsupported wallet API route");
     const url = new URL(path, splitOrigin);
-    const headers = { Accept: "application/json" };
+    const headers = { Accept: "application/json", Origin: "https://wallet.repay.sa" };
     if (access) headers.Authorization = "Bearer " + access;
     if (method !== "GET") {
       if (!access || !csrf) throw Error("Missing session");
       headers["X-CSRF-Token"] = csrf;
       headers["Content-Type"] = "application/json";
     }
+    const body = requestBody(path, method, data);
     const response = await fetch(url, { method, headers, credentials: "omit", mode: "cors",
-      redirect: "error", cache: "no-store", ...(data ? { body: JSON.stringify(data) } : {}), signal: AbortSignal.timeout(15000) });
+      redirect: "error", cache: "no-store", ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(15000) });
     if (!response.ok) {
       if (restricted && (response.status===401||response.status===410)){const error=await apiError(response);reset();throw error}
       if (verified && response.status === 401 && path !== "/api/auth/otp/verify" && path !== "/api/profile/email/verify" && path !== "/api/profile/phone/verify") {
@@ -135,6 +148,12 @@ window.RePay = (() => {
       if(path==="/api/subscriptions"&&!["GET","POST"].includes(method)||path==="/api/subscriptions/search"&&method!=="POST"||/^\/api\/subscriptions\/[a-f0-9]{32}$/.test(path)&&!["PATCH","DELETE"].includes(method))throw Error("Invalid subscription method");
       if(["/api/profile/deletion","/api/auth/deletion/restore"].includes(path)&&method!=="POST")throw Error("Invalid account deletion method");
       if(/^\/api\/wallet\/test-cards\/[a-f0-9]{32}\/name$/.test(path)&&method!=="PATCH")throw Error("Invalid card name method");
+      if(path==="/api/wallet/vault/status"&&method!=="GET")throw Error("Invalid vault status method");
+      if(path==="/api/wallet/vault/cards"&&!["GET","POST"].includes(method))throw Error("Invalid vault cards method");
+      if(/^\/api\/wallet\/vault\/cards\/[a-f0-9]{32}$/.test(path)&&method!=="DELETE")throw Error("Invalid vault card delete method");
+      if(path==="/api/wallet/vault/agent-grant"&&method!=="POST")throw Error("Invalid agent grant method");
+      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}$/.test(path)&&method!=="GET")throw Error("Invalid approval method");
+      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}\/decision$/.test(path)&&method!=="POST")throw Error("Invalid approval decision method");
       if (path === "/api/session") {
         if (method !== "GET") throw Error("Invalid session method");
         return splitSession();
@@ -151,7 +170,8 @@ window.RePay = (() => {
       headers["X-CSRF-Token"] = session.csrfToken;
       if (!(data instanceof FormData)) headers["Content-Type"] = "application/json";
     }
-    const response = await fetch(url, { method, credentials: "same-origin", cache: "no-store", headers, ...(data ? { body: data instanceof FormData ? data : JSON.stringify(data) } : {}), signal: AbortSignal.timeout(15000) });
+    const sameOriginBody = data instanceof FormData ? data : requestBody(path, method, data);
+    const response = await fetch(url, { method, credentials: "same-origin", cache: "no-store", headers, ...(sameOriginBody ? { body: sameOriginBody instanceof FormData ? sameOriginBody : JSON.stringify(sameOriginBody) } : {}), signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw await apiError(response);
     if (response.status === 204) return {};
     return response.json();

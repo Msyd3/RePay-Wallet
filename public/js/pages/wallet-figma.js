@@ -108,11 +108,11 @@
   }
   function project(root,screen,lang,preview,approved){
     // Responsive native views handle dynamic profile values, cards and card details.
-    if(["profile","agents","cards","card-detail"].includes(screen)){root.classList.remove("fig-shell");return}
+    if(["profile","agents","card-detail"].includes(screen)||screen==="cards"&&!root.querySelector(".card-record")){root.classList.remove("fig-shell");return}
     const index={login:0,otp:1,"add-card":2,approval:3,profile:4,cards:8,transactions:9}[screen];
     // Unverified wallet services and legacy transfers keep their existing safe state screens.
-    const canProject=screen==="login"||screen==="otp"||screen==="profile"&&!!root.querySelector(".actions .text-danger")||screen==="cards"&&!!root.querySelector(".card-record")||screen==="add-card"&&!!root.querySelector(".test-card-picker");
-    if(!canProject||screen==="approval"&&approved){root.classList.remove("fig-shell");return}
+    const canProject=screen==="login"||screen==="otp"||screen==="profile"&&!!root.querySelector(".actions .text-danger")||screen==="cards"&&!!root.querySelector(".card-record")||screen==="add-card"&&(!!root.querySelector(".test-card-picker")||!!root.querySelector(".vault-card-source"))||screen==="approval"&&!!root.querySelector(".vault-approval-source");
+    if(!canProject||screen==="approval"&&approved&&!root.querySelector(".vault-approval-source")){root.classList.remove("fig-shell");return}
     const f=frame(lang,index);if(!f)return;
     const old=document.createElement("div");old.append(...root.childNodes);
     root.classList.add("fig-shell");
@@ -134,15 +134,45 @@
       bind(q(f,"Verify"),old.querySelector(".pill.primary"));const resend=old.querySelector(".link-button");bind(q(f,"Resend"),resend);resend?.remove();{const desc=q(f,"Heading")?.querySelector("p:last-child"),message=old.querySelector(".auth-heading .muted");if(desc&&message)desc.textContent=message.textContent;const r=q(f,"Resend")?.querySelector("p");if(r&&resend)r.textContent=resend.textContent;}
     }
     if(index===2){
-      const src=[...old.querySelectorAll("input")];["Cardholder name","Card number","Expiry date","CVV"].forEach((n,i)=>{const node=q(f,n);if(node)replaceInput([...node.querySelectorAll("p")].at(-1),src[i],{dir:i?"ltr":"auto",align:lang==="ar"?"right":"left"})});
+      const src=[...old.querySelectorAll("input")],vault=!!old.querySelector(".vault-card-source");
+      ["Cardholder name","Card number","Expiry date","CVV"].forEach((n,i)=>{
+        const node=q(f,n);if(!node)return;
+        if(vault&&n==="CVV")return;
+        if(src[i])replaceInput([...node.querySelectorAll("p")].at(-1),src[i],{dir:i?"ltr":"auto",align:lang==="ar"?"right":"left"});
+      });
       const save=q(f,"Save card"),picker=old.querySelector(".test-card-picker");
       const safety=[...f.querySelectorAll("p")].find(p=>/بطاقتك محمية|Your card is protected|Your card is secure/i.test(p.textContent)),warning=old.querySelector(".add-card-note");if(safety&&warning)safety.replaceWith(warning);else if(warning&&save)save.parentElement.insertBefore(warning,save);
       if(save&&picker){save.parentElement.insertBefore(picker,save);const p=save.querySelector("p");if(p)p.textContent=lang==="ar"?"حفظ البطاقة التجريبية":"Save test card"}
-      bind(save,old.querySelector(".pill.primary"));
+      bind(save,old.querySelector(".vault-card-source")||old.querySelector(".pill.primary"));
     }
-    if(index===3){bind(q(f,"Approve"),old.querySelector(".approval-actions .primary"));bind(q(f,"Deny"),old.querySelector(".approval-actions button"))}
+    if(index===3){
+      const source=old.querySelector(".vault-approval-source");
+      if(source){
+        const amount=q(f,"Amount · SAR symbol"),amountText=amount&&([...amount.querySelectorAll("p")].find(p=>/\d/.test(p.textContent))||amount.querySelector("p"));
+        if(amountText)amountText.textContent=source.dataset.amount||amountText.textContent;
+        const merchant=[...f.querySelectorAll("p")].find(p=>/متجر تجريبي|Example Store|إلى |for /.test(p.textContent));
+        if(merchant&&source.dataset.merchant)merchant.textContent=(lang==="ar"?"إلى ":"for ")+source.dataset.merchant;
+        const last4=[...f.querySelectorAll("p")].find(p=>/XXXX|4242/.test(p.textContent));
+        if(last4&&source.dataset.last4)last4.textContent="XXXX "+source.dataset.last4;
+      }
+      const approve=q(f,"Approve"),deny=q(f,"Deny"),decided=old.querySelector(".vault-approval-source")?.dataset.decided==="1";
+      if(decided){for(const node of [approve,deny])if(node){node.setAttribute("aria-disabled","true");node.tabIndex=-1}}
+      else{bind(approve,old.querySelector(".approval-actions .primary"));bind(deny,old.querySelector(".approval-actions button"))}
+    }
     if(index===8){
-      const list=q(f,"Cards list");if(list){list.classList.add("fig-card-list");list.replaceChildren(...old.querySelectorAll(".card-record,.empty"));}
+      const list=q(f,"Cards list"),rows=[...old.querySelectorAll(".card-record")];
+      if(list&&rows.length){
+        const sample=q(list,"Visa")||list.firstElementChild,del=q(f,"Delete card");
+        list.classList.add("fig-card-list");
+        list.replaceChildren(...rows.map((row,i)=>{
+          const node=(i===0&&sample?sample:sample.cloneNode(true));
+          const texts=[...node.querySelectorAll("p")];
+          if(texts[0])texts[0].textContent="XXXX "+(row.dataset.last4||"");
+          return node;
+        }),...(del?[del]:[]));
+      }else if(list){list.classList.add("fig-card-list");list.replaceChildren(...old.querySelectorAll(".card-record,.empty"));}
+      bind(q(f,"Add card"),old.querySelector(".nav .icon-btn:not(.back)"));
+      bind(q(f,"Delete card"),old.querySelector(".card-remove"));
     }
     if(index===9){for(const x of qa(f,"Agent transaction")){x.removeAttribute("role");x.removeAttribute("tabindex");x.classList.add("fig-readonly-transaction");const a=q(x,"Amount · SAR symbol");if(a){a.classList.add("fig-debit");for(const symbol of a.querySelectorAll("img"))symbol.src="/assets/sar-ink.svg";}}}
     extra(f,old,preview,index,lang);

@@ -9,6 +9,17 @@ Arabic-first wallet with responsive English/Arabic views. The wallet should live
 - An isolated checkout worker may autofill only a verified merchant checkout, after a server-bound approval for the merchant, exact total, currency and a one-time transaction. No credential returned to the model or browser agent; do not expose arbitrary origin autofill. Refuse when the checkout changes or approval expires. Keep real payment disabled until verified and tested.
 - Build and profile screens are preview-only wherever the authentication and vault endpoints are not connected. Do not infer payment success from a query parameter. Legacy transfer pilot behavior is separate.
 
+## Card vault wiring
+The existing add-card, cards, and approval screens talk to RePay-POC when `GET /api/wallet/vault/status` returns `enabled: true`. Split-frontend calls send `Authorization: Bearer <session>`, `Origin: https://wallet.repay.sa`, and `X-CSRF-Token` on mutations. Add-card posts `{cardholderName,number,expiry}` and never sends CVV. The cards list shows brand and last4 only. `/approval/{id}` loads the quote and posts approve/deny with the bound merchant, amount, currency, and quote version. Expired requests go to `/expired/`; reused or failed requests go to `/failure/`.
+
+When the vault flag is off, the public-beta test-card picker stays in place.
+
+## Local RePay-POC
+1. Check out `Msyd3/RePay-POC` branch `cursor/card-vault-ai-autofill-9a6f`.
+2. Set `RePay__WalletAuthEnabled=true`, `RePay__WalletCardVaultEnabled=true`, `RePay__WalletSplitFrontendEnabled=true`, a base64 32-byte `RePay__WalletCardVaultKey`, and optionally `RePay__WalletMcpEnabled=true`.
+3. Run the POC API. This wallet client pins split calls to `https://repay-whatsapp-gateway-xtnyng.tarout.app` when the page origin is `https://wallet.repay.sa`. For a local API, serve this frontend on the POC wallet host so `/api/` is same-origin, or reverse-proxy `/api` to the local POC.
+4. Sign in, open Cards → Add card, save a test PAN such as `4000000000000002` with expiry `12/30`, then open the `/approval/{id}` URL returned by MCP `repay_pay`.
+
 ## Migration gate
 1. Implement a real authenticated wallet session and profile API in POC on a shared user ID.
 2. Add isolated vault and checkout services with test cards only and enforce single-use approval/idempotency.

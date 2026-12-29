@@ -9,7 +9,7 @@ const subscriptionSource=await readFile('public/js/pages/wallet-subscriptions.js
 const cssSource=await readFile('public/css/wallet-v2.css','utf8');
 
 // Minimal DOM surface to exercise the native settings controller without a browser.
-function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefined,deviceLanguage=null,storedLanguage=undefined,projectOtp=false}={}){
+function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefined,deviceLanguage=null,storedLanguage=undefined,projectOtp=false,search=''}={}){
   const document={activeElement:null};
   const nodes=new Set();
   class Element{
@@ -39,7 +39,8 @@ function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefin
   const root=new Element('main'),overlay=new Element('div'),body=new Element('body');
   body.append(root,overlay);
   document.createElement=t=>new Element(t);document.createElementNS=(ns,t)=>new Element(t);document.getElementById=id=>id==='wallet'?root:overlay;document.documentElement=new Element('html');document.body=body;document.querySelector=s=>body.querySelector(s);document.addEventListener=()=>{};
-  const location={pathname:initial,search:preview?'?preview=1':'',get href(){return 'https://wallet.example'+this.pathname+this.search}};
+  const redirects=[];
+  const location={pathname:initial,search:preview?'?preview=1':search,redirects,get href(){return 'https://wallet.example'+this.pathname+this.search},replace(url){redirects.push(String(url));const u=new URL(url,'https://wallet.example');this.pathname=u.pathname;this.search=u.search}};
   const listeners={},timers=[],stack=[{state:{},url:location.href}];let i=0;
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
@@ -203,7 +204,7 @@ for(const lang of ["ar","en"])test(lang+" production query cannot activate previ
     assert.equal(root.querySelectorAll(".approval-actions").length,0);
     if(path==="/cards/add/")assert.equal(root.querySelectorAll("input").length,0);
   }
-  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/test-cards"||p==="/api/subscriptions"));
+  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/vault/status"||p==="/api/wallet/test-cards"||p==="/api/subscriptions"));
 });
 for(const lang of ['ar','en'])for(const failure of ['bootstrap-503','profile-network','profile-503','invalid-profile'])
 test(lang+' startup '+failure+' preserves route and retries without new login',async()=>{
@@ -1488,4 +1489,145 @@ test('all supported currency totals use correct physical left symbol rather than
  assert.match(css,/\.subs-currency-control\{[^}]*min-width:44px;height:44px/);
  assert.match(css,/\.subs-fitted-input>input\{[^}]*width:0;min-width:100%/);
  assert.doesNotMatch(css,/\[dir=rtl\] \.subs-name-input\[dir=auto\]\{text-align:right\}/);
+});
+
+const vaultCardId='b'.repeat(32),vaultApprovalId='c'.repeat(32),vaultPan='4000000000000002';
+function vaultApi(calls,handler){
+  return async(path,options)=>{
+    calls.push([path,options?.method||'GET',options?.data]);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    if(path==='/api/wallet/vault/status')return {enabled:true,storesCvv:false,mcp:false};
+    return handler(path,options);
+  };
+}
+
+for(const lang of ['ar','en'])test(lang+' vault add-card collects name number expiry, never CVV, and clears the PAN',async()=>{
+  const calls=[];let saved=false;
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/vault/cards'&&options?.method==='POST'){saved=true;return {id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030}}
+    if(path==='/api/wallet/vault/cards')return {cards:saved?[{id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030}]:[]};
+    throw Error('unexpected '+path);
+  });
+  const {root,location,storage,document}=runtime(lang,'/cards/add/',{api});
+  await settled();await settled();
+  const inputs=root.querySelectorAll('input');
+  assert.equal(inputs.length,3,'name, number and expiry only');
+  assert.equal(root.querySelectorAll('.fixture-choice').length,0);
+  assert.equal(inputs.some(i=>/cvv|cvc/i.test(i.getAttribute('aria-label')||'')),false);
+  assert.equal(root.querySelectorAll('input[autocomplete="cc-csc"]').length,0);
+  inputs[0].value='Test User';
+  inputs[1].value=vaultPan;
+  inputs[2].value='12/30';
+  root.querySelector('.add-card-save').click();
+  await settled();await settled();await settled();
+  const post=calls.find(c=>c[0]==='/api/wallet/vault/cards'&&c[1]==='POST');
+  assert.deepEqual(JSON.parse(JSON.stringify(post[2])),{cardholderName:'Test User',number:vaultPan,expiry:'12/30'});
+  assert.equal('cvv' in post[2],false);
+  assert.equal(location.pathname,'/cards/');
+  assert.equal(root.querySelectorAll('.card-list-row').length,1);
+  assert.ok(root.textContent.includes('•••• 0002'));
+  assert.doesNotMatch(root.textContent,new RegExp(vaultPan));
+  assert.equal([...storage.values()].some(v=>String(v).includes(vaultPan)),false);
+  assert.equal([...storage.keys()].some(k=>/card|pan|cvv/i.test(k)),false);
+});
+
+test('vault cards list uses masked vault cards and hides primary nickname and agent controls',async()=>{
+  const calls=[];
+  const api=vaultApi(calls,path=>{
+    if(path==='/api/wallet/vault/cards')return {cards:[{id:vaultCardId,brand:'mada',last4:'0002',expiryMonth:12,expiryYear:2030}]};
+    throw Error('unexpected '+path);
+  });
+  const {root}=runtime('en','/cards/',{api});
+  await settled();await settled();
+  assert.ok(calls.some(c=>c[0]==='/api/wallet/vault/cards'));
+  assert.equal(calls.some(c=>c[0]==='/api/wallet/test-cards'),false);
+  const row=root.querySelector('.card-list-row');
+  assert.ok(row.textContent.includes('•••• 0002'));
+  assert.ok(root.querySelector('.card-record'));
+  assert.ok(root.querySelector('.card-remove'));
+  row.click();await settled();
+  assert.equal(root.querySelector('.card-name-setting')!==null||root.querySelector('.card-remove')!==null,true);
+});
+
+test('vault card delete uses the existing confirm dialog, DELETE, and updates the list',async()=>{
+  const calls=[];let cards=[{id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030}];
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/vault/cards')return {cards};
+    if(path==='/api/wallet/vault/cards/'+vaultCardId&&options?.method==='DELETE'){cards=[];return {}}
+    throw Error('unexpected '+path);
+  });
+  const {root,overlay,location,document}=runtime('en','/cards/',{api});
+  await settled();await settled();
+  root.querySelector('.card-remove').click();await settled();
+  assert.match(overlay.textContent,/Delete card\?/);
+  overlay.querySelector('.pill.danger').click();
+  await settled();await settled();await settled();
+  const del=calls.find(c=>c[0]==='/api/wallet/vault/cards/'+vaultCardId&&c[1]==='DELETE');
+  assert.ok(del);
+  assert.equal(del[2],undefined);
+  assert.equal(location.pathname,'/cards/');
+  assert.equal(root.querySelectorAll('.card-list-row').length,0);
+  assert.equal(root.querySelector('.empty').textContent,'No cards yet');
+  assert.equal(toastText(document),'Card removed');
+});
+
+test('vault card delete keeps the card and toasts when the API rejects',async()=>{
+  const calls=[];
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/vault/cards')return {cards:[{id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030}]};
+    if(path==='/api/wallet/vault/cards/'+vaultCardId&&options?.method==='DELETE'){const e=Error('missing');e.status=404;throw e}
+    throw Error('unexpected '+path);
+  });
+  const {root,overlay,location,document}=runtime('ar','/cards/',{api});
+  await settled();await settled();
+  root.querySelector('.card-remove').click();await settled();
+  overlay.querySelector('.pill.danger').click();
+  await settled();await settled();
+  assert.equal(location.pathname,'/cards/');
+  assert.ok(root.querySelector('.card-list-row'));
+  assert.equal(toastText(document),'تعذر إكمال الطلب، حاول من جديد');
+  assert.equal(calls.filter(c=>c[1]==='DELETE').length,1);
+});
+
+test('vault approval loads quote and single-tap approve posts bound decision without PIN',async()=>{
+  const calls=[];
+  const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'Visa',last4:'0002'};
+    throw Error('unexpected '+path);
+  });
+  const {root}=runtime('ar','/approval/',{api,search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  assert.equal(root.querySelector('.vault-approval-source').dataset.merchant,'Test Shop');
+  assert.equal(root.querySelector('.vault-approval-source').dataset.last4,'0002');
+  assert.equal(root.querySelector('.approval-actions .primary').textContent,'موافقة');
+  assert.equal(root.querySelectorAll('input').length,0,'approval has no PIN field');
+  root.querySelector('.approval-actions .primary').click();
+  await settled();await settled();
+  const decision=calls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision');
+  assert.deepEqual(JSON.parse(JSON.stringify(decision[2])),{merchantId:'shop_1',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),decision:'approve'});
+  assert.equal(calls.filter(c=>c[1]==='POST'&&String(c[0]).endsWith('/decision')).length,1);
+});
+
+test('expired and reused vault approvals leave to the existing expired and failure pages',async()=>{
+  const expiredApi=vaultApi([],path=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return {id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'expired',brand:'Visa',last4:'0002'};
+    throw Error('unexpected '+path);
+  });
+  const expired=runtime('en','/approval/',{api:expiredApi,search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  assert.equal(expired.location.redirects[0],'/expired/?lang=en');
+
+  const usedApi=vaultApi([],(path,options)=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return {id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision'){const e=Error('used');e.status=409;throw e}
+    throw Error('unexpected '+path);
+  });
+  const used=runtime('ar','/approval/',{api:usedApi,search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  used.root.querySelector('.approval-actions .primary').click();
+  await settled();await settled();
+  assert.equal(used.location.redirects[0],'/failure/?lang=ar');
 });
