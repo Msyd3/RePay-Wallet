@@ -1381,6 +1381,7 @@ test('exact Figma pastel card assets and geometry match approved source',async()
  for(const [network,color] of [['mada','#e9f4ee'],['visa','#e6f2ff'],['mastercard','#f8eee9']])assert.ok(css.includes('.payment-card-art[data-brand='+network+']{background:'+color+'}'));
  assert.match(css,/\.payment-card-footer\{height:46px\}/);assert.match(css,/\.payment-card-number\{color:#1d1d1f;font-size:21px;font-weight:500;letter-spacing:1.1px/);
  assert.match(css,/\.payment-card-logo,\.payment-card-network\{display:block;flex:none;background:transparent\}/);
+ assert.match(css,/\.card-brand-icon\{[^}]*background:transparent/);
  assert.match(css,/\.add-card-note\{[^}]*text-align:start!important/);
 });
 
