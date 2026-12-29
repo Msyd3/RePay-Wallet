@@ -14,6 +14,9 @@ The existing add-card, cards, and approval screens talk to RePay-POC when `GET /
 
 When the vault flag is off, the public-beta test-card picker stays in place.
 
+## Agent linking
+The `/agents/` page shows the MCP URL `https://repay-whatsapp-gateway-xtnyng.tarout.app/mcp` and opens each agent's connector page. Connected agents come from `GET /api/wallet/agents/connections` and can be removed with `DELETE /api/wallet/agents/connections/{id}`. If that list returns 404, the connected state stays hidden. OAuth consent is `/oauth/consent/?request={id}`: the wallet loads the request, and Allow or Deny posts the decision then follows `redirectUrl`.
+
 ## Local RePay-POC
 1. Check out `Msyd3/RePay-POC` branch `cursor/card-vault-ai-autofill-9a6f`.
 2. Set `RePay__WalletAuthEnabled=true`, `RePay__WalletCardVaultEnabled=true`, `RePay__WalletSplitFrontendEnabled=true`, a base64 32-byte `RePay__WalletCardVaultKey`, and optionally `RePay__WalletMcpEnabled=true`.
