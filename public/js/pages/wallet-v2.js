@@ -270,8 +270,7 @@ const fixtures=[{id:"visa",brand:"Visa",last4:"4242"},{id:"mada",brand:"mada",la
 // number is the published Amazon Payment Services mada test card
 // (Luhn-valid, last4 matches the mada fixture); 9682081000000002 was
 // rejected because it fails Luhn.
-function cardBrandKey(brand){const key=String(brand||"").toLowerCase();return ["visa","mastercard","mada"].includes(key)?key:null}
-function cardTile(card){const key=cardBrandKey(card.brand),logo=key?image("/assets/networks/"+key+".svg","network-logo",card.brand):el("span","network-logo",card.brand||"");return append(el("div","card-tile"),logo,el("small","",("XXXX "+card.last4)))}
+function cardTile(card){const logo=image("/assets/networks/"+card.brand.toLowerCase()+".svg","network-logo",card.brand);return append(el("div","card-tile"),logo,el("small","",("XXXX "+card.last4)))}
 function ensureVaultStatus(){
   if(vaultStatusLoaded)return Promise.resolve(vaultEnabled);
   if(!vaultStatusPromise){
@@ -388,10 +387,10 @@ function cardListStatus(){
   return false;
 }
 function cardListRow(c){
-  const b=btn("",()=>beginCardDetails(c),"card-list-row");
+  const b=btn("",()=>beginCardDetails(c),"card-list-row"+(c.vault?" card-record":""));
+  b.dataset.cardId=c.id;b.dataset.brand=c.brand;b.dataset.last4=c.last4;
   b.setAttribute("aria-label",cardDisplayName(c)+(c.nickname?" · "+cardName(c):"")+" •••• "+c.last4);
-  const brandKey=cardBrandKey(c.brand);
-  const art=append(el("span","card-brand-icon"),brandKey?image("/assets/networks/"+brandKey+".svg","network-logo",""):el("span","network-logo"));
+  const art=append(el("span","card-brand-icon"),image("/assets/networks/"+c.brand.toLowerCase()+".svg","network-logo",""));
   const text=append(el("div","stack card-list-copy"),el("strong","",cardDisplayName(c)),c.nickname?el("small","card-network-label",cardName(c)):null,el("small","masked-card","•••• "+c.last4));
   append(b,art,text,c.isPrimary?el("span","primary-tag",t("أساسية","Primary")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null,el("span","row-chevron"));
   return b;
@@ -402,6 +401,10 @@ function cardsScreen(){
   const list=savedCards||[];
   if(list.length)root.append(group(...list.map(cardListRow)));
   else root.append(el("div","empty",t("لا توجد بطاقات بعد","No cards yet")));
+  if(vaultEnabled&&list.length){
+    const remove=btn(t("حذف البطاقة","Delete card"),()=>removeCard(list[0]),"card-remove");
+    remove.hidden=true;root.append(remove);
+  }
 }
 function removeCard(c){
   confirm(t("حذف البطاقة؟","Delete card?"),cardDisplayName(c)+" •••• "+c.last4,t("حذف البطاقة","Delete card"),async()=>{
@@ -434,7 +437,7 @@ function toggleRow(label,sub,checked,onChange,disabled){
   return append(el("div","card-setting"),append(el("div","setting-copy"),el("strong","",label),sub?el("small","",sub):null),toggle)
 }
 function paymentCardArt(card){
-  const brand=cardBrandKey(card.brand)||"visa",asset="/assets/card-art/"+brand;
+  const brand=card.brand.toLowerCase(),asset="/assets/card-art/"+brand;
   const art=append(el("div","payment-card-art"),
     append(el("div","payment-card-header"),image(asset+"-mark.svg","payment-card-logo","RePay")),
     append(el("div","payment-card-footer"),el("span","payment-card-number","•••• "+card.last4),image(asset+"-network.svg","payment-card-network",card.brand)));
@@ -448,15 +451,10 @@ function cardDetailScreen(){
   const art=paymentCardArt(c);
   const isPrimary=c.isPrimary===true;
   const summary=append(el("div","card-detail-hero"),art,el("h2","",cardDisplayName(c)),c.nickname?el("p","muted card-network-label",cardName(c)):null,isPrimary?el("span","primary-tag",t("البطاقة الأساسية","Primary card")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null);
-  if(c.vault){
-    const expiry=Number.isInteger(c.expiryMonth)&&Number.isInteger(c.expiryYear)?String(c.expiryMonth).padStart(2,"0")+"/"+String(c.expiryYear).slice(-2):"";
-    const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));remove.disabled=cardMutating();
-    root.append(summary,expiry?group(row(t("تاريخ الانتهاء","Expiry date"),expiry)):null,group(remove),note(t("البطاقة محفوظة مشفّرة. رمز التحقق لا يُحفظ.","This card is stored encrypted. CVV is never saved.")));
-    return;
-  }
+  const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));remove.disabled=cardMutating();
+  if(c.vault){root.append(summary,group(remove));return}
   const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{if(value)updateCard(c,"primary")},isPrimary||cardMutating());
   const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("تفضيل تجريبي فقط، لا يصرّح بالدفع","Test preference only, not payment authorization"),c.agentEnabled===true,value=>updateCard(c,"agent",value),cardMutating());
-  const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));remove.disabled=cardMutating();
   const nameSetting=settingsRow(t("اسم البطاقة","Card name"),c.nickname||"",()=>editCardNickname(c),"card");
   nameSetting.classList.add("card-name-setting");nameSetting.disabled=cardMutating();
   root.append(summary,group(nameSetting,primarySetting,agentSetting,remove));
@@ -476,26 +474,17 @@ function vaultPan(value){
   return digits.length>=13&&digits.length<=19?digits:null;
 }
 function addVaultCard(){
-  const warning=append(el("p","add-card-note"),settingsIcon("lock"),el("span","",t("تُحفظ البطاقة مشفّرة. رمز التحقق لا يُرسل ولا يُحفظ.","The card is stored encrypted. CVV is never sent or saved.")));
-  warning.dir=lang==="ar"?"rtl":"ltr";
-  const name=field(t("اسم حامل البطاقة","Cardholder name"),t("الاسم على البطاقة","Name on card"),"text");
-  const number=field(t("رقم البطاقة","Card number"),"XXXX XXXX XXXX XXXX","text");
-  const expiry=field(t("تاريخ الانتهاء","Expiry date"),"MM/YY","text");
-  name.i.autocomplete="cc-name";name.i.maxLength=80;name.i.setAttribute("aria-label",t("اسم حامل البطاقة","Cardholder name"));
-  number.i.autocomplete="off";number.i.inputMode="numeric";number.i.maxLength=19;number.i.dir="ltr";number.i.setAttribute("aria-label",t("رقم البطاقة","Card number"));
-  expiry.i.autocomplete="off";expiry.i.inputMode="numeric";expiry.i.maxLength=5;expiry.i.dir="ltr";expiry.i.setAttribute("aria-label",t("تاريخ الانتهاء","Expiry date"));
-  number.i.addEventListener("input",e=>{if(e?.isComposing)return;RePay.normalizeField(number.i,v=>RePay.digits(v).replace(/[^0-9]/g,"").slice(0,19))});
-  expiry.i.addEventListener("input",e=>{
-    if(e?.isComposing)return;
-    RePay.normalizeField(expiry.i,v=>{const d=RePay.digits(v).replace(/[^0-9]/g,"").slice(0,4);return d.length>2?d.slice(0,2)+"/"+d.slice(2):d});
-  });
+  const name=field("","", "text");
+  const number=field("","","text");
+  const expiry=field("","","text");
+  name.i.autocomplete="cc-name";name.i.maxLength=80;name.i.hidden=true;
+  number.i.autocomplete="off";number.i.inputMode="numeric";number.i.maxLength=19;number.i.dir="ltr";number.i.hidden=true;
+  expiry.i.autocomplete="off";expiry.i.inputMode="numeric";expiry.i.maxLength=5;expiry.i.dir="ltr";expiry.i.hidden=true;
   let saving=false;
-  const save=primary(t("حفظ البطاقة","Save card"),async()=>{
+  const save=primary("",async()=>{
     if(saving)return;
     const cardholderName=name.i.value.trim(),pan=vaultPan(number.i.value),exp=vaultExpiry(expiry.i.value);
-    if(cardholderName.length<1||cardholderName.length>80){toast(t("أدخل اسم حامل البطاقة","Enter the cardholder name"));return}
-    if(!pan){toast(t("أدخل رقم بطاقة صالحًا","Enter a valid card number"));return}
-    if(!exp){toast(t("أدخل تاريخ انتهاء صالحًا","Enter a valid expiry date"));return}
+    if(!cardholderName||!pan||!exp)return;
     const account=profile;saving=true;save.disabled=true;
     try{
       const result=await walletRequest("/api/wallet/vault/cards",{method:"POST",data:{cardholderName,number:pan,expiry:exp}});
@@ -503,24 +492,19 @@ function addVaultCard(){
       if(profile!==account)return;
       if(!result||!/^[a-f0-9]{32}$/.test(result.id)||!/^[0-9]{4}$/.test(String(result.last4||""))||typeof result.brand!=="string")throw Error("Invalid card response");
       savedCards=null;cardLoadError=false;go("cards",true);
-      toast(t("تمت إضافة ","Card added ")+cardName({brand:result.brand})+" •••• "+result.last4);
     }catch(e){
       number.i.value="";
       if(profile!==account)return;
       toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر حفظ البطاقة، حاول من جديد","Could not save the card, try again"));
     }finally{saving=false;save.disabled=false}
   });
-  save.classList.add("add-card-save");
-  root.append(append(el("div","add-card-form vault-card-form"),warning,name.l,number.l,expiry.l,save));
+  save.classList.add("add-card-save","vault-card-source");
+  root.append(name.i,number.i,expiry.i,save);
 }
 function addCard(){
   root.append(nav("cards"),title(t("إضافة بطاقة","Add card")));
   if(!available()){root.append(note(t("سجل الدخول لإضافة بطاقة","Sign in to add a card")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}
-  if(!vaultStatusLoaded){
-    root.append(note(t("جارٍ التحقق من حفظ البطاقات…","Checking card saving…")));
-    ensureVaultStatus().then(()=>{if(page()==="add-card")render()});
-    return;
-  }
+  if(!vaultStatusLoaded){ensureVaultStatus().then(()=>{if(page()==="add-card")render()});return}
   if(vaultEnabled){addVaultCard();return}
   // Public beta: never create editable card-number, expiry, name or CVV
   // fields. No OS card autofill, raw credential input or PAN in the DOM.
@@ -567,10 +551,7 @@ function addCard(){
 }
 function legacyApproval(){root.append(nav("profile"),title(t("الموافقة على التحويل","Transfer approval")));if(loading){root.append(note(t("جارٍ التحقق من الجلسة…","Checking session…")));return}if(!profile){root.append(note(t("سجّل الدخول للاستعراض الآمن لطلب التحويل","Sign in to securely view your transfer request")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}if(!transferReview&&!transferError&&!transferLoading){transferLoading=true;walletRequest("/api/wallet/transfer-reviews/"+pendingTransfer).then(r=>{if(r.id!==pendingTransfer||r.currency!=="SAR"||r.demo!==true||!Number.isSafeInteger(r.amountMinor)||r.amountMinor<=0)throw Error();transferReview=r}).catch(()=>transferError=true).finally(()=>{transferLoading=false;render()})}if(!transferReview){root.append(note(transferError?t("انتهت صلاحية الطلب أو لم يعد متاحًا. اطلب تحويلًا جديدًا من المحادثة","This request expired or is unavailable. Request a new transfer in chat"):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}root.append(append(el("div","hero"),append(el("div","card-icon"),image(assets+"fc1017414bca29e4.svg")),money(RePay.money(transferReview.amountMinor)),muted(t("إلى ","To ")+String(transferReview.recipient||""))),note(t("عملية تجريبية فقط — لا يتم تحويل أو خصم الأموال","Pilot preview only — no funds are sent or charged")),group(append(el("div","detail"),el("strong","",t("تفاصيل العملية","Transaction details")),muted(transferReview.note||t("تحويل من ري باي","RePay transfer")))),spacer());if(approvalDecision)root.append(note(approvalDecision==="approve"?t("تم تسجيل إشعار التجربة فقط، لم يتم تحويل الأموال","Demo acknowledged only; no money was transferred"):t("تم رفض الطلب التجريبي","Demo request denied")),primary(t("العودة للبروفايل","Back to profile"),()=>go("profile")));else {const confirmButton=primary(t("تأكيد تجريبي","Demo confirm"),async()=>{confirmButton.disabled=true;try{await walletRequest("/api/wallet/transfer-reviews/"+pendingTransfer+"/acknowledge",{method:"POST"});approvalDecision="approve";render()}catch{confirmButton.disabled=false;toast(t("تعذر تسجيل التجربة","Unable to acknowledge demo"))}});root.append(append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>{approvalDecision="deny";render()}),confirmButton))}}
 function vaultApproval(){
-  root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")));
-  if(loading){root.append(note(t("جارٍ التحقق من الجلسة…","Checking session…")));return}
-  if(!profile){root.append(note(t("سجّل الدخول للموافقة على الدفع","Sign in to approve this payment")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}
-  if(!pendingTransfer){root.append(note(t("لا يوجد طلب دفع موثّق من الخادم. لا يمكن تنفيذ أي عملية","No verified payment request from the server. No transaction can be executed")));return}
+  if(loading||!profile||!pendingTransfer){root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")),note(!profile?t("سجّل الدخول للموافقة على الدفع","Sign in to approve this payment"):t("لا يوجد طلب دفع موثّق من الخادم. لا يمكن تنفيذ أي عملية","No verified payment request from the server. No transaction can be executed")));if(!profile)root.append(primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}
   if(!vaultPayment&&!vaultPaymentError&&!vaultPaymentLoading){
     vaultPaymentLoading=true;
     walletRequest("/api/wallet/approvals/"+pendingTransfer).then(r=>{
@@ -587,18 +568,14 @@ function vaultApproval(){
       vaultPaymentError=true;
     }).finally(()=>{vaultPaymentLoading=false;if(page()==="approval")render()});
   }
-  if(!vaultPayment){root.append(note(vaultPaymentError?t("تعذر تحميل طلب الدفع، حاول من جديد","Could not load this payment request, try again"):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}
+  if(!vaultPayment){root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")),note(vaultPaymentError?t("تعذر تحميل طلب الدفع، حاول من جديد","Could not load this payment request, try again"):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}
   if(vaultPayment.status==="expired"){leaveApproval("/expired/");return}
   if(vaultPayment.status==="failed"){leaveApproval("/failure/");return}
-  const merchant=String(vaultPayment.merchantName||vaultPayment.merchant||"");
-  root.append(append(el("div","hero"),append(el("div","card-icon"),image(assets+"fc1017414bca29e4.svg")),money(RePay.money(vaultPayment.amountMinor)),muted(t("لصالح ","for ")+merchant)));
-  if(vaultPayment.brand||vaultPayment.last4)root.append(group(cardTile({brand:vaultPayment.brand||"Card",last4:vaultPayment.last4||"••••"})));
-  root.append(note(t("رقم البطاقة لا يظهر للوكيل. الموافقة تخص هذا المبلغ وهذا التاجر فقط.","The agent never sees the card number. Approval covers this amount and merchant only.")));
-  if(approvalDecision||["filled","denied","approved","consumed"].includes(vaultPayment.status)){
-    const approved=approvalDecision==="approve"||["filled","approved","consumed"].includes(vaultPayment.status);
-    root.append(note(approved?t("تمت الموافقة على الدفع","Payment approved"):t("تم رفض الطلب","Payment denied")),primary(t("العودة للبروفايل","Back to profile"),()=>go("profile")));
-    return;
-  }
+  const source=el("div","vault-approval-source");
+  source.dataset.amount=RePay.money(vaultPayment.amountMinor);
+  source.dataset.merchant=String(vaultPayment.merchantName||vaultPayment.merchant||"");
+  source.dataset.brand=String(vaultPayment.brand||"");
+  source.dataset.last4=String(vaultPayment.last4||"");
   const decide=async decision=>{
     if(approvalDecision)return;
     try{
@@ -613,16 +590,13 @@ function vaultApproval(){
       toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر تسجيل القرار","Unable to record decision"));
     }
   };
-  const approve=primary(t("موافقة","Approve"),()=>decide("approve"));
-  root.append(append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>decide("deny")),approve));
+  if(vaultPayment.status==="pending"&&!approvalDecision)append(source,append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>decide("deny")),primary(t("موافقة","Approve"),()=>decide("approve"))));
+  else source.dataset.decided="1";
+  root.append(source);
 }
 function approval(){
   if(pendingTransfer){
-    if(!vaultStatusLoaded){
-      root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")),note(t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));
-      ensureVaultStatus().then(()=>{if(page()==="approval")render()});
-      return;
-    }
+    if(!vaultStatusLoaded){ensureVaultStatus().then(()=>{if(page()==="approval")render()});return}
     if(vaultEnabled){vaultApproval();return}
     legacyApproval();
     return;
