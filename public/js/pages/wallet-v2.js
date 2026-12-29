@@ -274,26 +274,29 @@ const agentCatalog=[
 let agentConnections=null,agentConnectionsLoaded=false,agentConnectionsMissing=false,agentConnectionsLoading=false;
 function agentNameKey(value){return String(value||"").trim().toLowerCase()}
 function catalogAgentName(clientName){const key=agentNameKey(clientName);return agentCatalog.find(([name])=>name!=="Other"&&agentNameKey(name)===key)?.[0]||null}
-async function copyMcpUrl(){
+async function copyMcpUrl(announce=true){
   try{
     if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(mcpUrl);
     else throw Error("clipboard");
-    toast(t("تم نسخ الرابط","Link copied"));
-  }catch{toast(t("تعذر نسخ الرابط","Could not copy the link"))}
+    if(announce)toast(t("تم نسخ الرابط","Link copied"));
+    return true;
+  }catch{
+    toast(t("تعذر نسخ الرابط","Could not copy the link"));
+    return false;
+  }
 }
 function openAgentLinkSheet(name,home){
   const heading=t("ربط "+name,"Link "+name);
-  const urlField=field(t("رابط الربط","Connection link"),"","text",mcpUrl,true);
-  urlField.i.dir="ltr";urlField.i.setAttribute("aria-label",t("رابط الربط","Connection link"));
-  const copy=secondary(t("نسخ","Copy"),()=>copyMcpUrl());
-  const content=[append(el("div","agent-link-url"),urlField.l,copy)];
-  if(home){
-    const steps=el("ol","agent-link-steps");
-    for(const step of [t("الصق الرابط في إضافة موصّل (Connector)","Paste the link into a connector"),t("اضغط ربط","Tap connect"),t("وافق في صفحة RePay","Approve on the RePay page")])steps.append(el("li","",step));
-    content.push(steps,primary(t("افتح "+name,"Open "+name),()=>window.open(home,"_blank","noopener")));
-  }
+  const line=home
+    ?t("نسخنا الرابط، الصقه في "+name+" واضغط سماح","We copied the link. Paste it in "+name+" and tap Allow")
+    :t("نسخنا الرابط، الصقه في الموصّل واضغط سماح","We copied the link. Paste it in the connector and tap Allow");
+  const url=el("p","agent-link-url",mcpUrl);
+  url.dir="ltr";
+  const copy=btn(t("نسخ","Copy"),()=>copyMcpUrl(),"link-button agent-link-copy");
+  const content=[el("p","agent-link-line",line),url,copy];
+  if(home)content.push(primary(t("افتح "+name,"Open "+name),()=>window.open(home,"_blank","noopener")));
   sheet(heading,null,content,{native:true});
-  copyMcpUrl();
+  copyMcpUrl(false);
 }
 function disconnectAgent(connection){
   confirm(t("فصل الوكيل؟","Disconnect agent?"),String(connection.clientName||""),t("فصل","Disconnect"),async()=>{

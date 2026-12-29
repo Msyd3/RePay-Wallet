@@ -273,11 +273,10 @@ button,input,select,textarea,a,label{touch-action:manipulation}
 .agent-new-icon{font-size:32px;line-height:40px;font-family:Arial,sans-serif;font-weight:400;color:#1d1d1f}
 .agent-name{font-size:14px;font-weight:500;line-height:1.25;text-align:center;overflow-wrap:anywhere}
 .agent-linked{position:absolute;top:8px;inset-inline-end:8px;font-size:11px;font-weight:500;color:#086cb4;background:#e6f3ff;border-radius:7px;padding:2px 6px}
-.agent-link-url{display:flex;flex-direction:column;gap:8px;width:100%}
-.agent-link-url .field{width:100%;min-width:0}
-.agent-link-url .input{direction:ltr;text-align:left;font-size:12px;overflow-x:auto}
+.agent-link-line{margin:0;text-align:center;font-size:16px;line-height:1.45;color:#1d1d1f}
+.agent-link-url{margin:0;width:100%;direction:ltr;text-align:left;font-size:16px;line-height:1.4;color:#1d1d1f;background:var(--surface);border-radius:18px;padding:14px 16px;overflow-wrap:anywhere}
+.agent-link-copy{align-self:center;min-height:44px}
 .oauth-consent .approval-actions{width:100%}
-.agent-link-steps{margin:0;padding-inline-start:1.2em;display:flex;flex-direction:column;gap:6px;color:#1d1d1f;font-size:15px;line-height:1.45}
 .agent-connections{display:flex;flex-direction:column;gap:8px}
 .agent-connection{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--surface);border-radius:18px;padding:14px 16px}
 .oauth-consent{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
