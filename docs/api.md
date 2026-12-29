@@ -18,8 +18,11 @@
 | GET | `/api/wallet/vault/cards` | `{cards:[{id,brand,last4,expiryMonth,expiryYear}]}` بطاقات مخفية فقط |
 | POST | `/api/wallet/vault/cards` | `{cardholderName,number,expiry:"MM/YY"}` → `{id,brand,last4,expiryMonth,expiryYear}`. لا يُرسل CVV ولا يُعاد رقم البطاقة كاملًا |
 | DELETE | `/api/wallet/vault/cards/{id}` | 204 عند الحذف؛ 404 إذا لم تكن البطاقة لهذا الحساب |
-| GET | `/api/wallet/approvals/{id}` | `{id,merchantId,merchantName,amountMinor,currency,quoteVersion,status,brand,last4,expiresAt,requiresCvv?}` |
-| POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny",cvv?}` → `{id,status,paymentReference,brand,last4}`. `cvv` يُرسل فقط مع الموافقة عند إدخاله، ولا يُرسل مع الرفض ولا يُحفظ |
+| GET | `/api/wallet/approvals/{id}` | `{id,merchantId,merchantName,cardId,brand,last4,agentName,productName,passkeyRegistered,amountMinor,currency,quoteVersion,status,expiresAt,requiresCvv?}` |
+| POST | `/api/wallet/passkeys/register/options` | خيارات WebAuthn JSON (`challenge` و`user.id` بترميز base64url) |
+| POST | `/api/wallet/passkeys/register/verify` | `{credential}` → `{ok:true}` |
+| POST | `/api/wallet/approvals/{id}/assertion-options` | اختياري `{cardId}`. إن حُذف يُربط التحدي ببطاقة الدفع الحالية. 404 يعني أن الخادم لم ينشر التحقق بعد |
+| POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny",cvv?,cardId?,webauthn}` للموافقة. `cardId` يجب أن يطابق البطاقة المربوطة في assertion-options. الرفض لا يرسل `cvv` أو `cardId` أو `webauthn`. أخطاء 400: `webauthn_required` و`webauthn_invalid` و`card_not_allowed` |
 | GET | `/api/wallet/approvals/{id}/challenge` | `{type,prompt,fields[],screenshot?}` |
 | POST | `/api/wallet/approvals/{id}/challenge` | `{code}` أو `{fields}` |
 

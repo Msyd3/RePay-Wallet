@@ -146,24 +146,52 @@
     }
     if(index===3){
       const source=old.querySelector(".vault-approval-source");
+      const badge=q(f,"Circular card badge"),badgeIcon=badge&&badge.querySelector("img");
+      if(badgeIcon){badgeIcon.src="/assets/wallet-figma/approval-shield.svg";badgeIcon.alt=""}
       if(source){
         const amount=q(f,"Amount · SAR symbol"),amountText=amount&&([...amount.querySelectorAll("p")].find(p=>/\d/.test(p.textContent))||amount.querySelector("p"));
         if(amountText)amountText.textContent=source.dataset.amount||amountText.textContent;
-        const merchant=[...f.querySelectorAll("p")].find(p=>/متجر تجريبي|Example Store|إلى |for /.test(p.textContent));
-        if(merchant&&source.dataset.merchant)merchant.textContent=(lang==="ar"?"إلى ":"for ")+source.dataset.merchant;
-        const last4=[...f.querySelectorAll("p")].find(p=>/XXXX|4242/.test(p.textContent));
+        const merchantLine=[...f.querySelectorAll("p")].find(p=>/متجر تجريبي|Example Store|إلى |for /.test(p.textContent));
+        if(merchantLine)merchantLine.remove();
+        q(f,"Agent request")?.remove();
+        const cardDetails=q(f,"Card details"),brandText=cardDetails&&cardDetails.querySelector("p"),last4=cardDetails&&[...cardDetails.querySelectorAll("p")].at(-1);
+        if(brandText&&source.dataset.brandLabel)brandText.textContent=source.dataset.brandLabel;
         if(last4&&source.dataset.last4)last4.textContent="XXXX "+source.dataset.last4;
+        const saved=q(f,"Saved card"),badgeMark=saved&&saved.querySelector('[data-name="Frame"]');
+        const known=/^(Visa|Mastercard|mada)$/.test(source.dataset.brand||"");
+        if(badgeMark&&!known){const icon=document.createElement("img");icon.src="/assets/wallet-figma/fc1017414bca29e4.svg";icon.alt="";icon.className="approval-card-fallback";badgeMark.replaceChildren(icon);badgeMark.classList.add("approval-card-fallback-wrap")}
+        else if(badgeMark&&source.dataset.brand){const mark=badgeMark.querySelector("p");if(mark)mark.textContent=source.dataset.brand==="Mastercard"?"MC":source.dataset.brand==="mada"?(lang==="ar"?"مدى":"mada"):"VISA"}
+        const payment=q(f,"Payment method"),changeSrc=old.querySelector(".approval-change-card");
+        if(payment&&changeSrc&&!payment.querySelector(".approval-change-card")){const change=document.createElement("button");change.type="button";change.className="approval-change-card";change.textContent=changeSrc.textContent;payment.append(change);bind(change,changeSrc)}
+        const details=q(f,"Transaction details"),card=payment||q(f,"Saved card");
+        if(card){
+          for(const stale of [...f.querySelectorAll("[data-approval-details], [data-approval-detail]")])stale.remove();
+          const rows=[["agent",lang==="ar"?"الوكيل":"Agent",source.dataset.agent],["merchant",lang==="ar"?"المتجر":"Merchant",source.dataset.merchant],["product",lang==="ar"?"المنتج":"Product",source.dataset.product]].filter(row=>row[2]);
+          if(rows.length){
+            const box=card.cloneNode(false);box.dataset.approvalDetails="1";box.removeAttribute("data-name");box.classList.add("approval-details-box");
+            for(const [key,label,value] of rows){
+              const row=(cardDetails||details).cloneNode(true);row.dataset.approvalDetail=key;row.removeAttribute("data-name");
+              const texts=row.querySelectorAll("p");if(texts[0])texts[0].textContent=label;if(texts[1])texts[1].textContent=value;else if(texts[0]){texts[0].textContent=label;const extra=document.createElement("p");extra.textContent=value;row.append(extra)}
+              box.append(row);
+            }
+            card.parentElement.insertBefore(box,card);
+          }
+        }
       }
       const actions=q(f,"Approval actions");
+      if(actions){
+        const denyBtn=q(actions,"Deny"),approveBtn=q(actions,"Approve");
+        if(denyBtn&&approveBtn){actions.append(denyBtn);actions.append(approveBtn)}
+      }
       if(actions&&!q(f,"CVV")){
         const add=frame(lang,2),box=q(add,"CVV");
         if(box){const cvv=box.cloneNode(true);cvv.classList.add("w-full");cvv.classList.remove("flex-[1_0_0]","min-w-px");actions.parentElement.insertBefore(cvv,actions)}
       }
       const cvvNode=q(f,"CVV"),cvvSrc=old.querySelector("input[data-cvv='1']");
       if(cvvNode&&cvvSrc)replaceInput([...cvvNode.querySelectorAll("p")].at(-1),cvvSrc,{dir:"ltr",align:lang==="ar"?"right":"left",label:lang==="ar"?"رمز الأمان":"CVV"});
-      const cvvMessage=old.querySelector(".approval-cvv-message");
+      const cvvMessage=old.querySelector(".approval-cvv-message"),passkeyMessage=old.querySelector(".approval-passkey-message"),cardMessage=old.querySelector(".approval-card-message");
       const approvalNote=[...f.querySelectorAll("p")].find(p=>/رقم بطاقتك الفعلي|Your real card number/.test(p.textContent));
-      if(approvalNote){approvalNote.dataset.approvalNote="1";approvalNote.dataset.approvalNoteDefault=approvalNote.textContent;if(cvvMessage?.textContent)approvalNote.textContent=cvvMessage.textContent}
+      if(approvalNote){approvalNote.dataset.approvalNote="1";approvalNote.dataset.approvalNoteDefault=approvalNote.textContent;if(cvvMessage?.textContent)approvalNote.textContent=cvvMessage.textContent;else if(cardMessage?.textContent)approvalNote.textContent=cardMessage.textContent;else if(passkeyMessage?.textContent)approvalNote.textContent=passkeyMessage.textContent}
       const approve=q(f,"Approve"),deny=q(f,"Deny"),decided=old.querySelector(".vault-approval-source")?.dataset.decided==="1";
       if(decided){for(const node of [approve,deny])if(node){node.setAttribute("aria-disabled","true");node.tabIndex=-1}}
       else{bind(approve,old.querySelector(".approval-actions .primary"));bind(deny,old.querySelector(".approval-actions button"))}
