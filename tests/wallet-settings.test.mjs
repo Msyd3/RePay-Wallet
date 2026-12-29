@@ -1256,9 +1256,9 @@ test('add-card inputs are 16px so iOS does not focus-zoom',async()=>{
   assert.match(css,/input,select,textarea\{font-size:16px\}/);
 });
 
-for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local logos, English names and coming-soon only',async()=>{
+for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local logos, English names and requests an agent grant',async()=>{
   const calls=[];
-  const api=async(path)=>{calls.push(path);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};throw Error('unexpected '+path)};
+  const api=async(path,options)=>{calls.push([path,options?.method||'GET']);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/vault/agent-grant'&&options?.method==='POST')return {grant:'grant-token',expiresInSeconds:43200};throw Error('unexpected '+path)};
   const {root,location,document}=runtime(lang,'/',{api});await settled();await settled();
   const rows=root.querySelectorAll('.settings-row');
   assert.equal(rows[3].querySelector('strong').textContent,lang==='ar'?'وكلاء الذكاء الاصطناعي':'AI Agents');
@@ -1271,9 +1271,10 @@ for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local
     const logo=tile.querySelector('img');
     if(logo){assert.match(logo.src,/^\/assets\/agents\/[a-z-]+\.svg$/);assert.match(await readFile('public'+logo.src,'utf8'),/<svg/)}
     assert.equal(tile.querySelector('.agent-name').dir,'ltr');
-    tile.click();assert.equal(document.querySelector('.toast').textContent,lang==='ar'?'بيتم تفعيل الربط قريبًا':'Connection will be available soon');
+    tile.click();await settled();await settled();
+    assert.equal(document.querySelector('.toast').textContent,'grant-token');
   }
-  assert.deepEqual(calls,['/api/session','/api/profile']);
+  assert.equal(calls.filter(c=>c[0]==='/api/wallet/vault/agent-grant'&&c[1]==='POST').length,tiles.length);
   root.querySelector('.back').click();assert.equal(location.pathname,'/');
 });
 test('unauthenticated direct agent route redirects to login',async()=>{
@@ -1667,7 +1668,7 @@ test('needs_customer_action opens the existing OTP verify route and posts the co
   });
   const pending=runtime('ar','/approval/',{api,search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
-  assert.equal(pending.location.redirects[0],'/approval/'+vaultApprovalId+'/verify/');
+  assert.equal(pending.location.redirects[0],'https://wallet.repay.sa/approval/'+vaultApprovalId+'/verify/');
 
   const verify=runtime('en','/approval/'+vaultApprovalId+'/verify/',{api});
   await settled();await settled();await settled();await settled();
@@ -1683,4 +1684,34 @@ test('needs_customer_action opens the existing OTP verify route and posts the co
   assert.equal([...verify.storage.values()].some(v=>String(v).includes('654321')),false);
   assert.equal([...verify.session.values()].some(v=>String(v).includes('654321')),false);
   assert.equal(String(verify.location.href).includes('654321'),false);
+});
+
+test('duplicate vault card shows the existing add-card message and missing actionUrl falls back to OTP verify',async()=>{
+  const calls=[];
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/vault/cards'&&options?.method==='POST'){const e=Error('duplicate');e.status=409;e.code='card_already_registered';throw e}
+    throw Error('unexpected '+path);
+  });
+  const add=runtime('ar','/cards/add/',{api});
+  await settled();await settled();
+  const inputs=add.root.querySelectorAll('input');
+  inputs[0].value='Test User';inputs[1].value=vaultPan;inputs[2].value='12/30';
+  add.root.querySelector('.add-card-save').click();
+  await settled();await settled();
+  assert.equal(toastText(add.document),'البطاقة مسجلة مسبقاً');
+
+  const bank='https://repay-whatsapp-gateway-xtnyng.tarout.app/api/wallet/approvals/'+vaultApprovalId+'/bank-challenge?token=once';
+  const withUrl=runtime('en','/approval/',{api:vaultApi([],path=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return {id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'needs_customer_action',actionUrl:bank,brand:'Visa',last4:'0002'};
+    throw Error('unexpected '+path);
+  }),search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  assert.equal(withUrl.location.redirects[0],bank);
+
+  const missing=runtime('en','/approval/',{api:vaultApi([],path=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return {id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'needs_customer_action',brand:'Visa',last4:'0002'};
+    throw Error('unexpected '+path);
+  }),search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  assert.equal(missing.location.redirects[0],'/approval/'+vaultApprovalId+'/verify/');
 });

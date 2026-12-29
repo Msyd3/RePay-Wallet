@@ -85,7 +85,7 @@ window.RePay = (() => {
   // so the UI can explain exactly what happened instead of a generic error.
   async function apiError(response){
     const error=new Error("API request failed");error.status=response.status;
-    try{const body=await response.json();if(body&&typeof body.status==="string"){error.code=body.status;error.retryAfterSeconds=body.retryAfterSeconds;error.field=body.field}}catch{}
+    try{const body=await response.json();if(body&&typeof body.status==="string"){error.code=body.status;error.retryAfterSeconds=body.retryAfterSeconds;error.field=body.field}else if(body&&typeof body.error==="string"){error.code=body.error}}catch{}
     return error;
   }
   async function splitRequest(path, method, data) {
