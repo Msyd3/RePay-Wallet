@@ -28,7 +28,7 @@ test("Pages sends only explicit tokens to pinned API; rotates after OTP, persist
     }
   });
   await assert.rejects(r.api("https://attacker.example/api/session"));
-  await assert.rejects(r.api("/api/wallet/approvals/"+A.slice(0,32)));
+  await assert.rejects(r.api("/api/wallet/vault/cards/remove",{method:"POST"}));
   await r.api("/api/session");
   await r.api("/api/auth/otp/request",{method:"POST",data:{phone:"0500000000"}});
   await r.api("/api/auth/otp/verify",{method:"POST",data:{challengeId:C,code:"123456"}});
@@ -149,6 +149,42 @@ test("card nickname exact owner-bound route permits PATCH only and rejects unpin
  await assert.rejects(r.api("/api/wallet/test-cards/name",{method:"POST",data:{id,nickname:"Wrong"}}));
  await assert.rejects(r.api("https://attacker.example/api/wallet/test-cards/"+id+"/name",{method:"PATCH"}));
  assert.deepEqual(calls,[["/api/session","GET",undefined],["/api/wallet/test-cards/"+id+"/name","PATCH",JSON.stringify({nickname:"Daily"})]]);
+});
+
+test("vault and approval routes use pinned split auth, Origin, CSRF, and never send CVV",async()=>{
+  const calls=[],id="a".repeat(32),pan="4000000000000002";
+  const r=run(async(url,opts)=>{
+    calls.push({path:url.pathname,method:opts.method,headers:opts.headers,body:opts.body,origin:url.origin});
+    if(url.pathname==="/api/session")return json({csrfToken:C,sessionToken:A});
+    if(url.pathname==="/api/wallet/vault/status")return json({enabled:true,storesCvv:false,mcp:true});
+    if(url.pathname==="/api/wallet/vault/cards"&&opts.method==="GET")return json({cards:[{id,brand:"Visa",last4:"0002",expiryMonth:12,expiryYear:2030}]});
+    if(url.pathname==="/api/wallet/vault/cards"&&opts.method==="POST")return json({id,brand:"Visa",last4:"0002",expiryMonth:12,expiryYear:2030});
+    if(url.pathname==="/api/wallet/approvals/"+id)return json({id,merchantId:"shop",merchantName:"Test Shop",amountMinor:24900,currency:"SAR",quoteVersion:C,status:"pending",brand:"Visa",last4:"0002"});
+    if(url.pathname==="/api/wallet/approvals/"+id+"/decision")return json({id,status:"filled",paymentReference:"pay_1",brand:"Visa",last4:"0002"});
+    if(url.pathname==="/api/wallet/vault/agent-grant")return json({grant:B,expiresInSeconds:43200});
+    throw Error("unexpected "+url.pathname);
+  });
+  assert.equal((await r.api("/api/wallet/vault/status")).enabled,true);
+  assert.equal((await r.api("/api/wallet/vault/cards")).cards[0].last4,"0002");
+  const saved=await r.api("/api/wallet/vault/cards",{method:"POST",data:{cardholderName:"Test User",number:pan,expiry:"12/30",cvv:"123",cvc:"999"}});
+  assert.equal(saved.last4,"0002");
+  const posted=JSON.parse(calls.find(c=>c.path==="/api/wallet/vault/cards"&&c.method==="POST").body);
+  assert.deepEqual(posted,{cardholderName:"Test User",number:pan,expiry:"12/30"});
+  assert.equal("cvv" in posted,false);
+  assert.equal("cvc" in posted,false);
+  assert.equal((await r.api("/api/wallet/approvals/"+id)).merchantName,"Test Shop");
+  assert.equal((await r.api("/api/wallet/approvals/"+id+"/decision",{method:"POST",data:{merchantId:"shop",amountMinor:24900,currency:"SAR",quoteVersion:C,decision:"approve"}})).status,"filled");
+  assert.equal((await r.api("/api/wallet/vault/agent-grant",{method:"POST",data:{}})).grant,B);
+  await assert.rejects(r.api("/api/wallet/vault/status",{method:"POST"}));
+  await assert.rejects(r.api("/api/wallet/vault/cards",{method:"DELETE"}));
+  await assert.rejects(r.api("/api/wallet/approvals/"+id,{method:"POST"}));
+  await assert.rejects(r.api("/api/wallet/approvals/"+id+"/decision"));
+  assert.ok(calls.every(c=>c.origin==="https://repay-whatsapp-gateway-xtnyng.tarout.app"));
+  assert.ok(calls.every(c=>c.headers.Origin==="https://wallet.repay.sa"));
+  assert.equal(calls.find(c=>c.path==="/api/wallet/vault/status").headers.Authorization,"Bearer "+A);
+  assert.equal(calls.find(c=>c.path==="/api/wallet/vault/cards"&&c.method==="POST").headers["X-CSRF-Token"],C);
+  assert.equal(calls.find(c=>c.path==="/api/wallet/approvals/"+id+"/decision").headers["X-CSRF-Token"],C);
+  assert.equal([...r.storage.values()].some(v=>String(v).includes(pan)),false);
 });
 
 test("temporary session/bootstrap/profile failures preserve original token and expiry; genuine 401 clears",async()=>{

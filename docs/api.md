@@ -14,6 +14,11 @@
 | GET | `/api/wallet` | `{displayName,balanceMinor,transactions:[...]}` |
 | GET | `/api/transactions/{id}` | تفاصيل العملية والحالة الموضحة أدناه |
 | POST | `/api/transactions/{id}/cancel` | `{status:"cancelled"}` بعد التحقق من صلاحية الإلغاء |
+| GET | `/api/wallet/vault/status` | `{enabled,storesCvv:false,mcp}`؛ حفظ البطاقة يظهر فقط عندما `enabled` تكون true |
+| GET | `/api/wallet/vault/cards` | `{cards:[{id,brand,last4,expiryMonth,expiryYear}]}` بطاقات مخفية فقط |
+| POST | `/api/wallet/vault/cards` | `{cardholderName,number,expiry:"MM/YY"}` → `{id,brand,last4,expiryMonth,expiryYear}`. لا يُرسل CVV ولا يُعاد رقم البطاقة كاملًا |
+| GET | `/api/wallet/approvals/{id}` | `{id,merchantId,merchantName,amountMinor,currency,quoteVersion,status,brand,last4,expiresAt}` |
+| POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny"}` → `{id,status,paymentReference,brand,last4}` |
 
 طلبات التعديل ترسل `X-CSRF-Token` من `/api/session`. يجب أن يربطه الخادم بالجلسة ويتحقق من Origin. OTP من 6 أرقام، مع مهلة إعادة إرسال دقيقة تُفرض من الخادم، وحدود المحاولات والمعدل والانتهاء واستخدام واحد. العداد في الواجهة للعرض فقط.
 

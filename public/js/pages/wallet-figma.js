@@ -111,7 +111,7 @@
     if(["profile","agents","cards","card-detail"].includes(screen)){root.classList.remove("fig-shell");return}
     const index={login:0,otp:1,"add-card":2,approval:3,profile:4,cards:8,transactions:9}[screen];
     // Unverified wallet services and legacy transfers keep their existing safe state screens.
-    const canProject=screen==="login"||screen==="otp"||screen==="profile"&&!!root.querySelector(".actions .text-danger")||screen==="cards"&&!!root.querySelector(".card-record")||screen==="add-card"&&!!root.querySelector(".test-card-picker");
+    const canProject=screen==="login"||screen==="otp"||screen==="profile"&&!!root.querySelector(".actions .text-danger")||screen==="cards"&&!!root.querySelector(".card-record")||screen==="add-card"&&(!!root.querySelector(".test-card-picker")||!!root.querySelector(".vault-card-form"));
     if(!canProject||screen==="approval"&&approved){root.classList.remove("fig-shell");return}
     const f=frame(lang,index);if(!f)return;
     const old=document.createElement("div");old.append(...root.childNodes);
@@ -134,10 +134,16 @@
       bind(q(f,"Verify"),old.querySelector(".pill.primary"));const resend=old.querySelector(".link-button");bind(q(f,"Resend"),resend);resend?.remove();{const desc=q(f,"Heading")?.querySelector("p:last-child"),message=old.querySelector(".auth-heading .muted");if(desc&&message)desc.textContent=message.textContent;const r=q(f,"Resend")?.querySelector("p");if(r&&resend)r.textContent=resend.textContent;}
     }
     if(index===2){
-      const src=[...old.querySelectorAll("input")];["Cardholder name","Card number","Expiry date","CVV"].forEach((n,i)=>{const node=q(f,n);if(node)replaceInput([...node.querySelectorAll("p")].at(-1),src[i],{dir:i?"ltr":"auto",align:lang==="ar"?"right":"left"})});
+      const src=[...old.querySelectorAll("input")],vaultForm=!!old.querySelector(".vault-card-form");
+      ["Cardholder name","Card number","Expiry date","CVV"].forEach((n,i)=>{
+        const node=q(f,n);if(!node)return;
+        if(vaultForm&&n==="CVV"){node.remove();return}
+        if(src[i])replaceInput([...node.querySelectorAll("p")].at(-1),src[i],{dir:i?"ltr":"auto",align:lang==="ar"?"right":"left"});
+      });
       const save=q(f,"Save card"),picker=old.querySelector(".test-card-picker");
       const safety=[...f.querySelectorAll("p")].find(p=>/بطاقتك محمية|Your card is protected|Your card is secure/i.test(p.textContent)),warning=old.querySelector(".add-card-note");if(safety&&warning)safety.replaceWith(warning);else if(warning&&save)save.parentElement.insertBefore(warning,save);
       if(save&&picker){save.parentElement.insertBefore(picker,save);const p=save.querySelector("p");if(p)p.textContent=lang==="ar"?"حفظ البطاقة التجريبية":"Save test card"}
+      else if(save&&vaultForm){const p=save.querySelector("p");if(p)p.textContent=lang==="ar"?"حفظ البطاقة":"Save card"}
       bind(save,old.querySelector(".pill.primary"));
     }
     if(index===3){bind(q(f,"Approve"),old.querySelector(".approval-actions .primary"));bind(q(f,"Deny"),old.querySelector(".approval-actions button"))}
