@@ -154,6 +154,16 @@
         const last4=[...f.querySelectorAll("p")].find(p=>/XXXX|4242/.test(p.textContent));
         if(last4&&source.dataset.last4)last4.textContent="XXXX "+source.dataset.last4;
       }
+      const actions=q(f,"Approval actions");
+      if(actions&&!q(f,"CVV")){
+        const add=frame(lang,2),box=q(add,"CVV");
+        if(box){const cvv=box.cloneNode(true);cvv.classList.add("w-full");cvv.classList.remove("flex-[1_0_0]","min-w-px");actions.parentElement.insertBefore(cvv,actions)}
+      }
+      const cvvNode=q(f,"CVV"),cvvSrc=old.querySelector("input[data-cvv='1']");
+      if(cvvNode&&cvvSrc)replaceInput([...cvvNode.querySelectorAll("p")].at(-1),cvvSrc,{dir:"ltr",align:lang==="ar"?"right":"left",label:lang==="ar"?"رمز الأمان":"CVV"});
+      const cvvMessage=old.querySelector(".approval-cvv-message");
+      const approvalNote=[...f.querySelectorAll("p")].find(p=>/رقم بطاقتك الفعلي|Your real card number/.test(p.textContent));
+      if(approvalNote){approvalNote.dataset.approvalNote="1";approvalNote.dataset.approvalNoteDefault=approvalNote.textContent;if(cvvMessage?.textContent)approvalNote.textContent=cvvMessage.textContent}
       const approve=q(f,"Approve"),deny=q(f,"Deny"),decided=old.querySelector(".vault-approval-source")?.dataset.decided==="1";
       if(decided){for(const node of [approve,deny])if(node){node.setAttribute("aria-disabled","true");node.tabIndex=-1}}
       else{bind(approve,old.querySelector(".approval-actions .primary"));bind(deny,old.querySelector(".approval-actions button"))}

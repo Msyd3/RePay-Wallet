@@ -176,7 +176,8 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   assert.equal("cvv" in posted,false);
   assert.equal("cvc" in posted,false);
   assert.equal((await r.api("/api/wallet/approvals/"+id)).merchantName,"Test Shop");
-  assert.equal((await r.api("/api/wallet/approvals/"+id+"/decision",{method:"POST",data:{merchantId:"shop",amountMinor:24900,currency:"SAR",quoteVersion:C,decision:"approve"}})).status,"filled");
+  assert.equal((await r.api("/api/wallet/approvals/"+id+"/decision",{method:"POST",data:{merchantId:"shop",amountMinor:24900,currency:"SAR",quoteVersion:C,decision:"approve",cvv:"123"}})).status,"filled");
+  assert.equal(JSON.parse(calls.find(c=>c.path==="/api/wallet/approvals/"+id+"/decision").body).cvv,"123");
   assert.equal((await r.api("/api/wallet/approvals/"+id+"/challenge")).type,"otp");
   assert.equal((await r.api("/api/wallet/approvals/"+id+"/challenge",{method:"POST",data:{code:"123456"}})).status,"filled");
   await assert.rejects(r.api("/api/wallet/approvals/"+id+"/challenge",{method:"DELETE"}));
