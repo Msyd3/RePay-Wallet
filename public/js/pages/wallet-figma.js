@@ -54,7 +54,7 @@
     if(!p||!source)return;
     const i=document.createElement("input");i.className="fig-input";i.type=source.type;i.inputMode=source.inputMode;if(source.maxLength>=0)i.maxLength=source.maxLength;i.readOnly=source.readOnly;i.autocomplete=source.autocomplete;i.dir=opts.dir||source.dir||"auto";i.setAttribute("aria-label",opts.label||source.getAttribute("aria-label")||source.closest("label")?.textContent||"");
     i.placeholder=opts.placeholder??p.textContent.trim();i.value=source.value;if(opts.align)i.classList.add(opts.align==="right"?"fig-input-right":"fig-input-left");
-    i.addEventListener("input",e=>{if(e?.isComposing)return;if(i.type==="tel"||["numeric","decimal","tel"].includes(i.inputMode)||source.autocomplete==="username"&&/^[+\p{Nd}\s()-]*$/u.test(i.value)){if(RePay.normalizeField)RePay.normalizeField(i);else i.value=RePay.digits(i.value)}source.value=i.value;source.dispatchEvent(new Event("input",{bubbles:true}));if(source.dataset.expiry==="1"&&i.value!==source.value){i.value=source.value;try{i.setSelectionRange(i.value.length,i.value.length)}catch{}}});
+    i.addEventListener("input",e=>{if(e?.isComposing)return;if(i.type==="tel"||["numeric","decimal","tel"].includes(i.inputMode)||source.autocomplete==="username"&&/^[+\p{Nd}\s()-]*$/u.test(i.value)){if(RePay.normalizeField)RePay.normalizeField(i);else i.value=RePay.digits(i.value)}source.value=i.value;source.dispatchEvent(new Event("input",{bubbles:true}));if((source.dataset.expiry==="1"||source.dataset.cvv==="1")&&i.value!==source.value){i.value=source.value;try{i.setSelectionRange(i.value.length,i.value.length)}catch{}}});
     const parent=p.parentElement;parent.classList.add("fig-control-slot");p.classList.add("fig-text");p.replaceChildren(i);p.classList.add("w-full");return i;
   }
   function bindOtpFields(group,src,lang){
@@ -135,9 +135,7 @@
     }
     if(index===2){
       const src=[...old.querySelectorAll("input")];
-      q(f,"CVV")?.remove();
-      q(f,"Expiry date")?.classList.add("fig-expiry-full");
-      ["Cardholder name","Card number","Expiry date"].forEach((n,i)=>{
+      ["Cardholder name","Card number","Expiry date","CVV"].forEach((n,i)=>{
         const node=q(f,n);if(!node)return;
         if(src[i])replaceInput([...node.querySelectorAll("p")].at(-1),src[i],{dir:i?"ltr":"auto",align:lang==="ar"?"right":"left"});
       });

@@ -530,24 +530,27 @@ function addVaultCard(){
   const name=field("","", "text");
   const number=field("","","text");
   const expiry=field("","","text");
+  const cvv=field("","","password");
   name.i.autocomplete="cc-name";name.i.maxLength=80;name.i.hidden=true;
   number.i.autocomplete="off";number.i.inputMode="numeric";number.i.maxLength=19;number.i.dir="ltr";number.i.hidden=true;
   expiry.i.autocomplete="off";expiry.i.inputMode="numeric";expiry.i.maxLength=7;expiry.i.dir="ltr";expiry.i.hidden=true;expiry.i.dataset.expiry="1";
   bindCardExpiry(expiry.i);
+  cvv.i.autocomplete="off";cvv.i.inputMode="numeric";cvv.i.maxLength=4;cvv.i.dir="ltr";cvv.i.hidden=true;cvv.i.dataset.cvv="1";
+  cvv.i.addEventListener("input",()=>{cvv.i.value=RePay.digits(cvv.i.value).replace(/\D/g,"").slice(0,4)});
   let saving=false;
   const save=primary("",async()=>{
     if(saving)return;
-    const cardholderName=name.i.value.trim(),pan=vaultPan(number.i.value),exp=vaultExpiry(expiry.i.value);
-    if(!cardholderName||!pan||!exp)return;
+    const cardholderName=name.i.value.trim(),pan=vaultPan(number.i.value),exp=vaultExpiry(expiry.i.value),code=RePay.digits(cvv.i.value).replace(/\D/g,"");
+    if(!cardholderName||!pan||!exp||!/^[0-9]{3,4}$/.test(code))return;
     const account=profile;saving=true;save.disabled=true;
     try{
       const result=await walletRequest("/api/wallet/vault/cards",{method:"POST",data:{cardholderName,number:pan,expiry:exp}});
-      number.i.value="";expiry.i.value="";name.i.value="";
+      number.i.value="";expiry.i.value="";name.i.value="";cvv.i.value="";
       if(profile!==account)return;
       if(!result||!/^[a-f0-9]{32}$/.test(result.id)||!/^[0-9]{4}$/.test(String(result.last4||""))||typeof result.brand!=="string")throw Error("Invalid card response");
       savedCards=null;cardLoadError=false;go("cards",true);
     }catch(e){
-      number.i.value="";
+      number.i.value="";cvv.i.value="";
       if(profile!==account)return;
       const message=e?.code==="card_already_registered"||e?.status===409&&e?.code==="card_already_registered"?apiErrorMessage({code:"card_already_registered"}):(e?.code||e?.status?apiErrorMessage(e):t("تعذر حفظ البطاقة، حاول من جديد","Could not save the card, try again"));
       toast(message);
@@ -556,7 +559,7 @@ function addVaultCard(){
   save.classList.add("add-card-save","vault-card-source");
   const lockNote=append(el("p","add-card-lock-note"),settingsIcon("lock"),el("span","",t("بيانات بطاقتك محمية ومشفرة، لا يمكن الاطلاع عليها من أي طرف","Your card details are protected and encrypted and cannot be viewed by anyone.")));
   lockNote.dir=lang==="ar"?"rtl":"ltr";
-  root.append(name.i,number.i,expiry.i,lockNote,save);
+  root.append(name.i,number.i,expiry.i,cvv.i,lockNote,save);
 }
 function addCard(){
   root.append(nav("cards"),title(t("إضافة بطاقة","Add card")));
