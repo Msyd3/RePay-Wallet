@@ -1853,6 +1853,9 @@ test('approval layout keeps agent merchant and product rows and hides null value
   const css=await readFile('public/css/wallet-figma.css','utf8');
   const nativeCss=await readFile('public/css/wallet-v2.css','utf8');
   assert.match(figma,/merchantLine\.remove\(\)/);
+  assert.match(figma,/Agent request/);
+  assert.match(figma,/approval-shield\.svg/);
+  assert.match(figma,/approval-details-box/);
   assert.match(figma,/data-approval-detail|dataset\.approvalDetail/);
   assert.match(figma,/actions\.append\(denyBtn\);actions\.append\(approveBtn\)/);
   assert.match(css,/Approval actions"\]\{direction:ltr/);
@@ -1868,6 +1871,81 @@ test('approval layout keeps agent merchant and product rows and hides null value
   assert.equal(hidden.root.querySelector('.vault-approval-source').dataset.agent,'');
   assert.equal(hidden.root.querySelector('.vault-approval-source').dataset.merchant,'');
   assert.equal(hidden.root.querySelector('.vault-approval-source').dataset.product,'');
+  assert.equal(shown.root.querySelector('.approval-change-card').textContent,'تغيير البطاقة');
+});
+
+test('approval card picker returns the chosen card and sends cardId only on approve',async()=>{
+  const second='d'.repeat(32);
+  const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',agentName:'Grok',productName:'Coffee',amountMinor:24900,currency:'SAR',quoteVersion:'e'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+  const cards={cards:[{id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030},{id:second,brand:'mada',last4:'4242',expiryMonth:11,expiryYear:2031}]};
+  const calls=[];
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/vault/cards')return cards;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'mada',last4:'4242'};
+    throw Error('unexpected '+path);
+  });
+  const picker=runtime('ar','/cards/',{api,search:'?select=1&return='+encodeURIComponent('/approval/'+vaultApprovalId+'/')});
+  await settled();await settled();await settled();
+  assert.equal(picker.root.querySelector('h1').textContent,'اختر بطاقة');
+  picker.root.querySelectorAll('.card-list-row')[1].click();
+  await settled();await settled();await settled();
+  assert.equal(picker.location.pathname,'/approval/');
+  assert.equal(picker.location.search,'?id='+vaultApprovalId+'&cardId='+second);
+  assert.equal(picker.root.querySelector('.vault-approval-source').dataset.last4,'4242');
+  assert.equal(picker.root.querySelector('.vault-approval-source').dataset.brand,'mada');
+  picker.root.querySelector('.approval-actions .primary').click();
+  await settled();await settled();await settled();
+  const decision=calls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision');
+  assert.equal(decision[2].cardId,second);
+  assert.equal(decision[2].decision,'approve');
+
+  const normal=runtime('en','/cards/',{api:vaultApi([],path=>{if(path==='/api/wallet/vault/cards')return cards;throw Error('unexpected '+path)})});
+  await settled();await settled();
+  normal.root.querySelector('.card-list-row').click();await settled();
+  assert.ok(normal.root.querySelector('.payment-card-art'));
+
+  const denyCalls=[];
+  const deny=runtime('en','/approval/',{api:vaultApi(denyCalls,(path)=>{
+    if(path==='/api/wallet/vault/cards')return cards;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'denied',brand:'mada',last4:'4242'};
+    throw Error('unexpected '+path);
+  }),search:'?id='+vaultApprovalId+'&cardId='+second});
+  await settled();await settled();await settled();await settled();
+  deny.root.querySelector('.approval-actions button').click();
+  await settled();await settled();
+  assert.equal('cardId' in denyCalls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision')[2],false);
+
+  const blocked=runtime('ar','/approval/',{api:vaultApi([],(path)=>{
+    if(path==='/api/wallet/vault/cards')return cards;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision'){const e=Error('no');e.status=400;e.code='card_not_allowed';throw e}
+    throw Error('unexpected '+path);
+  }),search:'?id='+vaultApprovalId+'&cardId='+second});
+  await settled();await settled();await settled();await settled();
+  blocked.root.querySelector('.approval-actions .primary').click();
+  await settled();await settled();await settled();
+  assert.equal(blocked.root.querySelector('.approval-card-message').textContent,'لا يمكن استخدام هذه البطاقة');
+  assert.ok(blocked.root.querySelector('.approval-actions .primary'));
+
+  const fallbackCalls=[];
+  let attempts=0;
+  const fallback=runtime('en','/approval/',{api:vaultApi(fallbackCalls,(path,options)=>{
+    if(path==='/api/wallet/vault/cards')return cards;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision'){
+      attempts++;
+      if(options.data.cardId){const e=Error('unknown');e.status=400;e.code='unknown_field';throw e}
+      return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'Visa',last4:'0002'};
+    }
+    throw Error('unexpected '+path);
+  }),search:'?id='+vaultApprovalId+'&cardId='+second});
+  await settled();await settled();await settled();await settled();
+  fallback.root.querySelector('.approval-actions .primary').click();
+  await settled();await settled();await settled();
+  assert.equal(attempts,2);
+  assert.equal('cardId' in fallbackCalls.filter(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision').at(-1)[2],false);
 });
 
 test('approval WebAuthn registers when needed, sends assertion on approve, and keeps the page on cancel',async()=>{

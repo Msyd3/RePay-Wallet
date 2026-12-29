@@ -22,7 +22,7 @@
 | POST | `/api/wallet/passkeys/register/options` | خيارات WebAuthn JSON (`challenge` و`user.id` بترميز base64url) |
 | POST | `/api/wallet/passkeys/register/verify` | `{credential}` → تسجيل مفتاح المرور |
 | POST | `/api/wallet/approvals/{id}/assertion-options` | خيارات WebAuthn JSON للموافقة. 404 يعني أن الخادم لم ينشر التحقق بعد |
-| POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny",cvv?,webauthn?}` → `{id,status,paymentReference,brand,last4}`. `cvv` و`webauthn` يُرسلان فقط مع الموافقة، ولا يُرسلان مع الرفض. `webauthn` هو assertion JSON بترميز base64url |
+| POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny",cvv?,webauthn?,cardId?}` → `{id,status,paymentReference,brand,last4}`. `cvv` و`webauthn` و`cardId` تُرسل فقط مع الموافقة، ولا تُرسل مع الرفض. `webauthn` هو assertion JSON بترميز base64url. `cardId` اختياري ويجب أن تكون البطاقة لنفس الحساب |
 | GET | `/api/wallet/approvals/{id}/challenge` | `{type,prompt,fields[],screenshot?}` |
 | POST | `/api/wallet/approvals/{id}/challenge` | `{code}` أو `{fields}` |
 

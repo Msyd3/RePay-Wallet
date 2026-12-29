@@ -53,8 +53,14 @@
 .fig-page[data-screen="3"] [data-name="CVV"]{width:100%;max-width:100%;flex:none}
 .fig-page[data-screen="3"] [data-approval-note="1"]{white-space:normal;max-width:100%}
 .fig-page[data-screen="3"] [data-name="Approval actions"]{direction:ltr;flex-direction:row}
-.fig-page[data-screen="3"] [data-approval-detail]{width:100%;white-space:normal;margin-top:8px}
+.fig-page[data-screen="3"] [data-name="Payment method"],.fig-page[data-screen="3"] .approval-details-box{overflow:visible!important;align-items:stretch}
+.fig-page[data-screen="3"] .approval-details-box{display:flex;flex-direction:column;gap:8px;width:100%}
+.fig-page[data-screen="3"] [data-approval-detail]{width:100%;white-space:normal}
 .fig-page[data-screen="3"] [data-approval-detail] p{white-space:normal;max-width:100%}
+.fig-page[data-screen="3"] .approval-change-card{align-self:flex-start;margin-top:8px;padding:0;border:0;background:none;color:#008cff;font:inherit;font-size:14px;line-height:1.35;cursor:pointer}
+.fig-page[data-screen="3"][data-locale="ar"] .approval-change-card{align-self:flex-end}
+.fig-page[data-screen="3"] .approval-card-fallback-wrap{background:transparent!important;display:flex;align-items:center;justify-content:center}
+.fig-page[data-screen="3"] .approval-card-fallback{width:32px;height:32px;display:block}
 .fig-page[data-screen="2"] [data-name="Expiry and security code"]{overflow:visible!important;height:auto!important;min-height:64px;align-items:stretch}
 .fig-page[data-screen="2"] .fig-input,.fig-page[data-screen="3"] .fig-input{display:block;width:100%;min-height:1.35em;line-height:1.35!important;padding-block:1px}
 .fig-page .add-card-lock-note{display:flex;align-items:flex-start;gap:6px;width:100%;margin:0;color:#7a7a7a;font-size:13px;font-weight:500;line-height:1.45;text-align:start}
