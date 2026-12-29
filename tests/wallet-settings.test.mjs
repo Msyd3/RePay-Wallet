@@ -1596,22 +1596,35 @@ test('add-card projection keeps CVV and the lock note after a duplicate-card err
   assert.equal(root.querySelector('.add-card-lock-note').textContent,before);
 });
 
-test('vault cards list uses masked vault cards and hides primary nickname and agent controls',async()=>{
+test('vault cards list uses the original row design and opens original card details',async()=>{
   const calls=[];
+  const second='d'.repeat(32);
   const api=vaultApi(calls,path=>{
-    if(path==='/api/wallet/vault/cards')return {cards:[{id:vaultCardId,brand:'mada',last4:'0002',expiryMonth:12,expiryYear:2030}]};
+    if(path==='/api/wallet/vault/cards')return {cards:[{id:vaultCardId,brand:'mada',last4:'0002',expiryMonth:12,expiryYear:2030},{id:second,brand:'Visa',last4:'4242',expiryMonth:11,expiryYear:2031}]};
     throw Error('unexpected '+path);
   });
   const {root}=runtime('en','/cards/',{api});
   await settled();await settled();
   assert.ok(calls.some(c=>c[0]==='/api/wallet/vault/cards'));
   assert.equal(calls.some(c=>c[0]==='/api/wallet/test-cards'),false);
-  const row=root.querySelector('.card-list-row');
-  assert.ok(row.textContent.includes('•••• 0002'));
-  assert.ok(root.querySelector('.card-record'));
+  const rows=root.querySelectorAll('.card-list-row');
+  assert.equal(rows.length,2);
+  assert.ok(rows[0].textContent.includes('•••• 0002'));
+  assert.ok(rows[0].querySelector('.network-logo'));
+  assert.equal(rows[0].querySelector('.primary-tag').textContent,'Primary');
+  assert.equal(rows[0].querySelector('.test-tag'),null);
+  assert.equal(rows[1].querySelector('.primary-tag'),null);
+  assert.equal(root.querySelector('.card-record'),null);
+  assert.equal(root.querySelector('.card-remove'),null);
+  rows[0].click();await settled();
+  assert.ok(root.querySelector('.payment-card-art'));
+  assert.ok(root.querySelector('.card-name-setting'));
+  assert.equal(root.querySelectorAll('.card-switch').length,2);
   assert.ok(root.querySelector('.card-remove'));
-  row.click();await settled();
-  assert.equal(root.querySelector('.card-name-setting')!==null||root.querySelector('.card-remove')!==null,true);
+  assert.equal(root.querySelector('.test-tag'),null);
+  root.querySelectorAll('.card-switch')[1].click();await settled();
+  assert.equal(root.querySelectorAll('.card-switch')[1].getAttribute('aria-checked'),'true');
+  assert.equal(calls.some(c=>String(c[0]).includes('/test-cards')),false);
 });
 
 test('vault card delete uses the existing confirm dialog, DELETE, and updates the list',async()=>{
@@ -1623,6 +1636,7 @@ test('vault card delete uses the existing confirm dialog, DELETE, and updates th
   });
   const {root,overlay,location,document}=runtime('en','/cards/',{api});
   await settled();await settled();
+  root.querySelector('.card-list-row').click();await settled();
   root.querySelector('.card-remove').click();await settled();
   assert.match(overlay.textContent,/Delete card\?/);
   overlay.querySelector('.pill.danger').click();
@@ -1645,11 +1659,13 @@ test('vault card delete keeps the card and toasts when the API rejects',async()=
   });
   const {root,overlay,location,document}=runtime('ar','/cards/',{api});
   await settled();await settled();
+  root.querySelector('.card-list-row').click();await settled();
   root.querySelector('.card-remove').click();await settled();
   overlay.querySelector('.pill.danger').click();
   await settled();await settled();
   assert.equal(location.pathname,'/cards/');
-  assert.ok(root.querySelector('.card-list-row'));
+  assert.ok(root.querySelector('.card-remove'));
+  assert.ok(root.querySelector('.payment-card-art'));
   assert.equal(toastText(document),'تعذر إكمال الطلب، حاول من جديد');
   assert.equal(calls.filter(c=>c[1]==='DELETE').length,1);
 });

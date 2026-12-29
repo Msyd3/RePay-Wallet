@@ -108,7 +108,7 @@
   }
   function project(root,screen,lang,preview,approved){
     // Responsive native views handle dynamic profile values, cards and card details.
-    if(["profile","agents","card-detail"].includes(screen)||screen==="cards"&&!root.querySelector(".card-record")){root.classList.remove("fig-shell");return}
+    if(["profile","agents","cards","card-detail"].includes(screen)){root.classList.remove("fig-shell");return}
     const index={login:0,otp:1,"add-card":2,approval:3,profile:4,cards:8,transactions:9}[screen];
     // Unverified wallet services and legacy transfers keep their existing safe state screens.
     const canProject=screen==="login"||screen==="otp"||screen==="profile"&&!!root.querySelector(".actions .text-danger")||screen==="cards"&&!!root.querySelector(".card-record")||screen==="add-card"&&(!!root.querySelector(".test-card-picker")||!!root.querySelector(".vault-card-source"))||screen==="approval"&&!!root.querySelector(".vault-approval-source");

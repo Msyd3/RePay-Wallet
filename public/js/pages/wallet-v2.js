@@ -291,6 +291,7 @@ function parseVaultCards(r){
     return {id:c.id,brand:c.brand,last4:String(c.last4),expiryMonth:c.expiryMonth,expiryYear:c.expiryYear,isPrimary:false,agentEnabled:false,isTest:false,nickname:null,vault:true};
   });
   if(new Set(cards.map(c=>c.id)).size!==cards.length)throw Error();
+  if(cards[0])cards[0].isPrimary=true;
   return cards;
 }
 function leaveApproval(path){
@@ -366,6 +367,15 @@ function fetchCards(force=false){
 function cardMutating(){return cardSaving||cardLoading}
 async function updateCard(c,operation,enabled){
   if(!profile||cardMutating())return;
+  if(c.vault){
+    savedCards=(savedCards||[]).map(card=>{
+      if(operation==="primary")return {...card,isPrimary:card.id===c.id};
+      if(card.id!==c.id)return card;
+      if(operation==="agent")return {...card,agentEnabled:enabled===true};
+      return card;
+    });
+    render();return;
+  }
   const account=profile;cardSaving=true;render();
   try{
     await walletRequest("/api/wallet/test-cards/"+operation,{method:"POST",data:operation==="agent"?{id:c.id,enabled}:{id:c.id}});
@@ -390,6 +400,10 @@ function editCardNickname(card){
     try{nickname=normalizeCardNickname(f.i.value)}catch{toast(t("اختر اسمًا قصيرًا بلا بيانات بطاقة أو رقم هاتف","Use a short name without card or phone numbers"));return}
     cardSaving=true;save.disabled=true;
     try{
+      if(card.vault){
+        savedCards=(savedCards||[]).map(c=>c.id===card.id?{...c,nickname}:c);
+        cardSaving=false;closeSheet(false);render();toast(t("تم تحديث اسم البطاقة","Card name updated"));return;
+      }
       const result=await walletRequest("/api/wallet/test-cards/"+card.id+"/name",{method:"PATCH",data:{nickname}});
       if(profile!==account)return;
       if(!result||!("nickname" in result))throw Error("Invalid nickname response");
@@ -417,11 +431,15 @@ function cardListStatus(){
   root.append(loadingState);
   return false;
 }
+function networkLogo(brand){
+  const key=String(brand||"").toLowerCase();
+  return ["visa","mastercard","mada"].includes(key)?image("/assets/networks/"+key+".svg","network-logo",""):el("span","network-logo");
+}
 function cardListRow(c){
-  const b=btn("",()=>beginCardDetails(c),"card-list-row"+(c.vault?" card-record":""));
+  const b=btn("",()=>beginCardDetails(c),"card-list-row");
   b.dataset.cardId=c.id;b.dataset.brand=c.brand;b.dataset.last4=c.last4;
   b.setAttribute("aria-label",cardDisplayName(c)+(c.nickname?" · "+cardName(c):"")+" •••• "+c.last4);
-  const art=append(el("span","card-brand-icon"),image("/assets/networks/"+c.brand.toLowerCase()+".svg","network-logo",""));
+  const art=append(el("span","card-brand-icon"),networkLogo(c.brand));
   const text=append(el("div","stack card-list-copy"),el("strong","",cardDisplayName(c)),c.nickname?el("small","card-network-label",cardName(c)):null,el("small","masked-card","•••• "+c.last4));
   append(b,art,text,c.isPrimary?el("span","primary-tag",t("أساسية","Primary")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null,el("span","row-chevron"));
   return b;
@@ -432,10 +450,6 @@ function cardsScreen(){
   const list=savedCards||[];
   if(list.length)root.append(group(...list.map(cardListRow)));
   else root.append(el("div","empty",t("لا توجد بطاقات بعد","No cards yet")));
-  if(vaultEnabled&&list.length){
-    const remove=btn(t("حذف البطاقة","Delete card"),()=>removeCard(list[0]),"card-remove");
-    remove.hidden=true;root.append(remove);
-  }
 }
 function removeCard(c){
   confirm(t("حذف البطاقة؟","Delete card?"),cardDisplayName(c)+" •••• "+c.last4,t("حذف البطاقة","Delete card"),async()=>{
@@ -468,11 +482,11 @@ function toggleRow(label,sub,checked,onChange,disabled){
   return append(el("div","card-setting"),append(el("div","setting-copy"),el("strong","",label),sub?el("small","",sub):null),toggle)
 }
 function paymentCardArt(card){
-  const brand=card.brand.toLowerCase(),asset="/assets/card-art/"+brand;
+  const brand=card.brand.toLowerCase(),known=["visa","mastercard","mada"].includes(brand),asset="/assets/card-art/"+brand;
   const art=append(el("div","payment-card-art"),
-    append(el("div","payment-card-header"),image(asset+"-mark.svg","payment-card-logo","RePay")),
-    append(el("div","payment-card-footer"),el("span","payment-card-number","•••• "+card.last4),image(asset+"-network.svg","payment-card-network",card.brand)));
-  art.dataset.brand=brand;art.dir="ltr";return art;
+    append(el("div","payment-card-header"),known?image(asset+"-mark.svg","payment-card-logo","RePay"):el("span","payment-card-logo")),
+    append(el("div","payment-card-footer"),el("span","payment-card-number","•••• "+card.last4),known?image(asset+"-network.svg","payment-card-network",card.brand):el("span","payment-card-network")));
+  art.dataset.brand=known?brand:"card";art.dir="ltr";return art;
 }
 function cardDetailScreen(){
   root.append(nav("cards",null,false,()=>history.back()),title(t("تفاصيل البطاقة","Card details")));
@@ -483,7 +497,6 @@ function cardDetailScreen(){
   const isPrimary=c.isPrimary===true;
   const summary=append(el("div","card-detail-hero"),art,el("h2","",cardDisplayName(c)),c.nickname?el("p","muted card-network-label",cardName(c)):null,isPrimary?el("span","primary-tag",t("البطاقة الأساسية","Primary card")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null);
   const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));remove.disabled=cardMutating();
-  if(c.vault){root.append(summary,group(remove));return}
   const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{if(value)updateCard(c,"primary")},isPrimary||cardMutating());
   const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("تفضيل تجريبي فقط، لا يصرّح بالدفع","Test preference only, not payment authorization"),c.agentEnabled===true,value=>updateCard(c,"agent",value),cardMutating());
   const nameSetting=settingsRow(t("اسم البطاقة","Card name"),c.nickname||"",()=>editCardNickname(c),"card");
