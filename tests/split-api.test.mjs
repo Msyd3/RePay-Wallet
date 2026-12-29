@@ -164,6 +164,9 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
     if(url.pathname==="/api/wallet/approvals/"+id+"/decision")return json({id,status:"filled",paymentReference:"pay_1",brand:"Visa",last4:"0002"});
     if(url.pathname==="/api/wallet/approvals/"+id+"/challenge"&&opts.method==="GET")return json({type:"otp",prompt:"Enter the bank code",fields:[]});
     if(url.pathname==="/api/wallet/approvals/"+id+"/challenge"&&opts.method==="POST")return json({id,status:"filled"});
+    if(url.pathname==="/api/wallet/approvals/"+id+"/assertion-options"&&opts.method==="POST")return json({challenge:"AQID",rpId:"wallet.repay.sa"});
+    if(url.pathname==="/api/wallet/passkeys/register/options"&&opts.method==="POST")return json({challenge:"AQID"});
+    if(url.pathname==="/api/wallet/passkeys/register/verify"&&opts.method==="POST")return json({status:"registered"});
     if(url.pathname==="/api/wallet/vault/agent-grant")return json({grant:B,expiresInSeconds:43200});
     throw Error("unexpected "+url.pathname);
   });
@@ -180,7 +183,12 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   assert.equal(JSON.parse(calls.find(c=>c.path==="/api/wallet/approvals/"+id+"/decision").body).cvv,"123");
   assert.equal((await r.api("/api/wallet/approvals/"+id+"/challenge")).type,"otp");
   assert.equal((await r.api("/api/wallet/approvals/"+id+"/challenge",{method:"POST",data:{code:"123456"}})).status,"filled");
+  assert.equal((await r.api("/api/wallet/approvals/"+id+"/assertion-options",{method:"POST",data:{}})).rpId,"wallet.repay.sa");
+  assert.equal((await r.api("/api/wallet/passkeys/register/options",{method:"POST",data:{}})).challenge,"AQID");
+  assert.equal((await r.api("/api/wallet/passkeys/register/verify",{method:"POST",data:{credential:{id:"cred"}}})).status,"registered");
   await assert.rejects(r.api("/api/wallet/approvals/"+id+"/challenge",{method:"DELETE"}));
+  await assert.rejects(r.api("/api/wallet/approvals/"+id+"/assertion-options"));
+  await assert.rejects(r.api("/api/wallet/passkeys/register/options"));
   assert.equal((await r.api("/api/wallet/vault/agent-grant",{method:"POST",data:{}})).grant,B);
   await assert.rejects(r.api("/api/wallet/vault/status",{method:"POST"}));
   await assert.rejects(r.api("/api/wallet/vault/cards",{method:"DELETE"}));

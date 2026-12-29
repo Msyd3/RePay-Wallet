@@ -23,7 +23,7 @@ let cardBackend="legacy", cardSaving=false;
 let vaultEnabled=false, vaultStatusLoaded=false, vaultStatusPromise=null;
 let vaultPayment=null, vaultPaymentError=false, vaultPaymentLoading=false, vaultPaymentTimer=null, vaultPollTimer=null;
 let vaultChallenge=null, vaultChallengeError=false, vaultChallengeLoading=false, vaultChallengeCode="";
-let vaultApprovalCvv="", vaultApprovalCvvError="", vaultApprovalBusy=false;
+let vaultApprovalCvv="", vaultApprovalCvvError="", vaultApprovalPasskeyNote="", vaultApprovalBusy=false;
 let walletRequestCount=0,walletRequestIndicator=null,profileMutation=null,startupFailure=false;
 // One-minute resend countdown, matching the server cooldown. The
 // deadline (and minimal OTP context) persist in sessionStorage so a
@@ -303,7 +303,7 @@ function leaveApproval(path){
 function clearVaultPayment(){
   vaultPayment=null;vaultPaymentError=false;vaultPaymentLoading=false;
   vaultChallenge=null;vaultChallengeError=false;vaultChallengeLoading=false;vaultChallengeCode="";
-  vaultApprovalCvv="";vaultApprovalCvvError="";vaultApprovalBusy=false;
+  vaultApprovalCvv="";vaultApprovalCvvError="";vaultApprovalPasskeyNote="";vaultApprovalBusy=false;
   if(vaultPaymentTimer!==null){clearTimeout(vaultPaymentTimer);vaultPaymentTimer=null}
   if(vaultPollTimer!==null){clearTimeout(vaultPollTimer);vaultPollTimer=null}
 }
@@ -315,7 +315,44 @@ function approvalCvvLength(brand){return String(brand||"").toLowerCase()==="amex
 function approvalCvvDigits(value){return RePay.digits(value).replace(/\D/g,"").slice(0,4)}
 function validApprovalCvv(value,brand){const digits=approvalCvvDigits(value);return digits.length===approvalCvvLength(brand)}
 function approvalCvvMessage(brand){return approvalCvvLength(brand)===4?t("أدخل رمز الأمان المكوّن من ٤ أرقام","Enter the 4-digit CVV"):t("أدخل رمز الأمان المكوّن من ٣ أرقام","Enter the 3-digit CVV")}
-function paintApprovalCvvNote(){const note=document.querySelector("[data-approval-note='1']");if(!note)return;if(!note.dataset.approvalNoteDefault)note.dataset.approvalNoteDefault=note.textContent;note.textContent=vaultApprovalCvvError||note.dataset.approvalNoteDefault}
+function paintApprovalCvvNote(){const note=document.querySelector("[data-approval-note='1']");if(!note)return;if(!note.dataset.approvalNoteDefault)note.dataset.approvalNoteDefault=note.textContent;note.textContent=vaultApprovalCvvError||vaultApprovalPasskeyNote||note.dataset.approvalNoteDefault}
+function showApprovalPasskeyNote(text){vaultApprovalPasskeyNote=text||"";const message=document.querySelector(".approval-passkey-message");if(message){message.hidden=!vaultApprovalPasskeyNote;message.textContent=vaultApprovalPasskeyNote}paintApprovalCvvNote()}
+function approvalText(value){if(value==null)return null;const text=String(value).trim();return text||null}
+function approvalWebAuthnFail(){const error=Error("webauthn");error.webauthn=true;return error}
+function approvalWebAuthnCancel(error){return error?.name==="NotAllowedError"||error?.name==="AbortError"}
+function approvalBackendMissing(error){return error?.status===404}
+function b64urlToBuffer(value){const text=String(value||"").replace(/-/g,"+").replace(/_/g,"/");const padded=text+"=".repeat((4-text.length%4)%4);const binary=atob(padded);const bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return bytes.buffer}
+function bufferToB64url(value){const bytes=value instanceof ArrayBuffer||Object.prototype.toString.call(value)==="[object ArrayBuffer]"?new Uint8Array(value):ArrayBuffer.isView(value)?new Uint8Array(value.buffer,value.byteOffset,value.byteLength):new Uint8Array(value||[]);let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"")}
+function publicKeyCredentialApi(){return typeof PublicKeyCredential!=="undefined"?PublicKeyCredential:window.PublicKeyCredential}
+function decodeCreationOptions(json){const source=json?.publicKey||json||{};const api=publicKeyCredentialApi();if(typeof api?.parseCreationOptionsFromJSON==="function")return api.parseCreationOptionsFromJSON(source);const options={...source,challenge:b64urlToBuffer(source.challenge),user:{...source.user,id:b64urlToBuffer(source.user?.id)}};if(Array.isArray(source.excludeCredentials))options.excludeCredentials=source.excludeCredentials.map(item=>({...item,id:b64urlToBuffer(item.id)}));return options}
+function decodeRequestOptions(json){const source=json?.publicKey||json||{};const api=publicKeyCredentialApi();if(typeof api?.parseRequestOptionsFromJSON==="function")return api.parseRequestOptionsFromJSON(source);const options={...source,challenge:b64urlToBuffer(source.challenge)};if(Array.isArray(source.allowCredentials))options.allowCredentials=source.allowCredentials.map(item=>({...item,id:b64urlToBuffer(item.id)}));return options}
+function credentialJson(credential){if(typeof credential?.toJSON==="function")return credential.toJSON();const json={id:credential.id,rawId:bufferToB64url(credential.rawId),type:credential.type,authenticatorAttachment:credential.authenticatorAttachment||null,clientExtensionResults:credential.getClientExtensionResults?.()||{}};if(credential.response?.attestationObject)json.response={clientDataJSON:bufferToB64url(credential.response.clientDataJSON),attestationObject:bufferToB64url(credential.response.attestationObject),transports:credential.response.getTransports?.()||[]};else json.response={clientDataJSON:bufferToB64url(credential.response.clientDataJSON),authenticatorData:bufferToB64url(credential.response.authenticatorData),signature:bufferToB64url(credential.response.signature),userHandle:credential.response.userHandle?bufferToB64url(credential.response.userHandle):null};return json}
+async function approvalWebAuthn(){
+  const credentials=navigator.credentials;
+  if(vaultPayment?.passkeyRegistered!==true){
+    showApprovalPasskeyNote(t("فعّل التحقق بالوجه أو البصمة لأول مرة","Turn on face or fingerprint verification for the first time"));
+    let options;
+    try{options=await walletRequest("/api/wallet/passkeys/register/options",{method:"POST",data:{}})}
+    catch(error){if(approvalBackendMissing(error)){showApprovalPasskeyNote("");return null}throw error}
+    if(typeof credentials?.create!=="function")throw approvalWebAuthnFail();
+    let created;
+    try{created=await credentials.create({publicKey:decodeCreationOptions(options)})}
+    catch(error){if(approvalWebAuthnCancel(error))throw approvalWebAuthnFail();throw error}
+    if(!created)throw approvalWebAuthnFail();
+    try{await walletRequest("/api/wallet/passkeys/register/verify",{method:"POST",data:{credential:credentialJson(created)}})}
+    catch(error){if(error?.status===400&&(error.code==="webauthn_required"||error.code==="webauthn_invalid"))throw approvalWebAuthnFail();throw error}
+    vaultPayment.passkeyRegistered=true;
+  }
+  let request;
+  try{request=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/assertion-options",{method:"POST",data:{}})}
+  catch(error){if(approvalBackendMissing(error)){showApprovalPasskeyNote("");return null}throw error}
+  if(typeof credentials?.get!=="function")throw approvalWebAuthnFail();
+  let assertion;
+  try{assertion=await credentials.get({publicKey:decodeRequestOptions(request)})}
+  catch(error){if(approvalWebAuthnCancel(error))throw approvalWebAuthnFail();throw error}
+  if(!assertion)throw approvalWebAuthnFail();
+  return credentialJson(assertion);
+}
 function openCustomerAction(payment){
   const id=pendingTransfer;
   if(!id)return;
@@ -659,17 +696,22 @@ function vaultApproval(){
   if(needsCustomerAction(vaultPayment)){openCustomerAction(vaultPayment);return}
   const source=el("div","vault-approval-source");
   source.dataset.amount=RePay.money(vaultPayment.amountMinor);
-  source.dataset.merchant=String(vaultPayment.merchantName||vaultPayment.merchant||"");
+  source.dataset.merchant=approvalText(vaultPayment.merchantName||vaultPayment.merchant)||"";
+  source.dataset.agent=approvalText(vaultPayment.agentName)||"";
+  source.dataset.product=approvalText(vaultPayment.productName)||"";
   source.dataset.brand=String(vaultPayment.brand||"");
   source.dataset.last4=String(vaultPayment.last4||"");
   source.dataset.requiresCvv=approvalCvvRequired(vaultPayment)?"1":"0";
+  source.dataset.passkeyRegistered=vaultPayment.passkeyRegistered===true?"1":"0";
   const cvv=field("","","password");
   cvv.i.autocomplete="off";cvv.i.inputMode="numeric";cvv.i.maxLength=approvalCvvLength(vaultPayment.brand);cvv.i.dir="ltr";cvv.i.hidden=true;cvv.i.dataset.cvv="1";
   cvv.i.value=vaultApprovalCvv;cvv.i.setAttribute("aria-label",t("رمز الأمان","CVV"));
   cvv.i.addEventListener("input",()=>{cvv.i.value=approvalCvvDigits(cvv.i.value).slice(0,cvv.i.maxLength);vaultApprovalCvv=cvv.i.value;if(vaultApprovalCvvError){vaultApprovalCvvError="";message.hidden=true;message.textContent="";paintApprovalCvvNote()}});
   const message=el("p","approval-cvv-message",vaultApprovalCvvError);message.hidden=!vaultApprovalCvvError;
+  const passkeyMessage=el("p","approval-passkey-message",vaultApprovalPasskeyNote);passkeyMessage.hidden=!vaultApprovalPasskeyNote;
   const clearCvv=()=>{vaultApprovalCvv="";cvv.i.value=""};
   const showCvvError=text=>{vaultApprovalCvvError=text;message.hidden=false;message.textContent=text;paintApprovalCvvNote()};
+  const showPasskeyError=()=>{showApprovalPasskeyNote(t("لم يتم التحقق، حاول مرة ثانية","Verification failed, try again"))};
   const decide=async decision=>{
     if(approvalDecision||vaultApprovalBusy)return;
     const code=approvalCvvDigits(cvv.i.value).slice(0,cvv.i.maxLength);
@@ -677,10 +719,20 @@ function vaultApproval(){
       if(approvalCvvRequired(vaultPayment)&&!validApprovalCvv(code,vaultPayment.brand)){showCvvError(approvalCvvMessage(vaultPayment.brand));return}
       if(code&&!validApprovalCvv(code,vaultPayment.brand)){showCvvError(approvalCvvMessage(vaultPayment.brand));return}
     }
-    const data={merchantId:vaultPayment.merchantId,amountMinor:vaultPayment.amountMinor,currency:vaultPayment.currency,quoteVersion:vaultPayment.quoteVersion,decision};
-    if(decision==="approve"&&code)data.cvv=code;
-    vaultApprovalBusy=true;clearCvv();
+    vaultApprovalBusy=true;
     try{
+      let webauthn=null;
+      if(decision==="approve"){
+        try{webauthn=await approvalWebAuthn()}
+        catch(e){
+          if(e?.webauthn||approvalWebAuthnCancel(e)||e?.status===400&&(e?.code==="webauthn_required"||e?.code==="webauthn_invalid")){showPasskeyError();return}
+          throw e;
+        }
+      }
+      const data={merchantId:vaultPayment.merchantId,amountMinor:vaultPayment.amountMinor,currency:vaultPayment.currency,quoteVersion:vaultPayment.quoteVersion,decision};
+      if(decision==="approve"&&code)data.cvv=code;
+      if(decision==="approve"&&webauthn)data.webauthn=webauthn;
+      clearCvv();
       const result=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/decision",{method:"POST",data});
       vaultPayment=Object.assign({},vaultPayment,result);
       if(result?.status==="failed"){leaveApproval("/failure/");return}
@@ -692,12 +744,13 @@ function vaultApproval(){
       render();
     }catch(e){
       if(e?.status===404||e?.status===410||e?.code==="expired"){leaveApproval("/expired/");return}
-      if(e?.status===400&&(e?.code==="invalid_cvv"||e?.field==="cvv")){showCvvError(apiErrorMessage({code:"invalid_cvv"}));return}
+      if(e?.status===400&&(e?.code==="invalid_cvv"||e?.field==="cvv")){clearCvv();showCvvError(apiErrorMessage({code:"invalid_cvv"}));return}
+      if(e?.status===400&&(e?.code==="webauthn_required"||e?.code==="webauthn_invalid")){showPasskeyError();return}
       if(e?.status===409){leaveApproval("/failure/");return}
       toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر تسجيل القرار","Unable to record decision"));
-    }finally{vaultApprovalBusy=false;clearCvv()}
+    }finally{vaultApprovalBusy=false;if(approvalDecision)clearCvv()}
   };
-  if(approvalOpen(vaultPayment)&&!approvalDecision)append(source,cvv.i,message,append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>decide("deny")),primary(t("موافقة","Approve"),()=>decide("approve"))));
+  if(approvalOpen(vaultPayment)&&!approvalDecision)append(source,cvv.i,message,passkeyMessage,append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>decide("deny")),primary(t("موافقة","Approve"),()=>decide("approve"))));
   else source.dataset.decided="1";
   root.append(source);
 }
