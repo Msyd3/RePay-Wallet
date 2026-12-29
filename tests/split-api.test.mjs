@@ -162,6 +162,8 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
     if(url.pathname==="/api/wallet/vault/cards/"+id&&opts.method==="DELETE")return json({},204);
     if(url.pathname==="/api/wallet/approvals/"+id)return json({id,merchantId:"shop",merchantName:"Test Shop",amountMinor:24900,currency:"SAR",quoteVersion:C,status:"pending",brand:"Visa",last4:"0002"});
     if(url.pathname==="/api/wallet/approvals/"+id+"/decision")return json({id,status:"filled",paymentReference:"pay_1",brand:"Visa",last4:"0002"});
+    if(url.pathname==="/api/wallet/approvals/"+id+"/challenge"&&opts.method==="GET")return json({type:"otp",prompt:"Enter the bank code",fields:[]});
+    if(url.pathname==="/api/wallet/approvals/"+id+"/challenge"&&opts.method==="POST")return json({id,status:"filled"});
     if(url.pathname==="/api/wallet/vault/agent-grant")return json({grant:B,expiresInSeconds:43200});
     throw Error("unexpected "+url.pathname);
   });
@@ -175,6 +177,9 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   assert.equal("cvc" in posted,false);
   assert.equal((await r.api("/api/wallet/approvals/"+id)).merchantName,"Test Shop");
   assert.equal((await r.api("/api/wallet/approvals/"+id+"/decision",{method:"POST",data:{merchantId:"shop",amountMinor:24900,currency:"SAR",quoteVersion:C,decision:"approve"}})).status,"filled");
+  assert.equal((await r.api("/api/wallet/approvals/"+id+"/challenge")).type,"otp");
+  assert.equal((await r.api("/api/wallet/approvals/"+id+"/challenge",{method:"POST",data:{code:"123456"}})).status,"filled");
+  await assert.rejects(r.api("/api/wallet/approvals/"+id+"/challenge",{method:"DELETE"}));
   assert.equal((await r.api("/api/wallet/vault/agent-grant",{method:"POST",data:{}})).grant,B);
   await assert.rejects(r.api("/api/wallet/vault/status",{method:"POST"}));
   await assert.rejects(r.api("/api/wallet/vault/cards",{method:"DELETE"}));
@@ -193,7 +198,12 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   assert.equal(deleted.headers["X-CSRF-Token"],C);
   assert.equal(deleted.body,undefined);
   assert.equal(calls.find(c=>c.path==="/api/wallet/approvals/"+id+"/decision").headers["X-CSRF-Token"],C);
+  const challengePost=calls.find(c=>c.path==="/api/wallet/approvals/"+id+"/challenge"&&c.method==="POST");
+  assert.equal(challengePost.headers.Authorization,"Bearer "+A);
+  assert.equal(challengePost.headers.Origin,"https://wallet.repay.sa");
+  assert.equal(challengePost.headers["X-CSRF-Token"],C);
   assert.equal([...r.storage.values()].some(v=>String(v).includes(pan)),false);
+  assert.equal([...r.storage.values()].some(v=>String(v).includes("123456")),false);
 });
 
 test("temporary session/bootstrap/profile failures preserve original token and expiry; genuine 401 clears",async()=>{
