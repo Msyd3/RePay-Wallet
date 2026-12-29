@@ -1251,6 +1251,19 @@ test('duplicate test card toasts exactly, from backend rejection and from the lo
   assert.equal(calls2.filter(c=>c[1]==='POST').length,0);
 });
 
+test('button size tokens stay fluid and keep a 44px touch minimum',async()=>{
+  const css=await readFile('public/css/wallet-v2.css','utf8');
+  const fig=await readFile('public/css/wallet-figma.css','utf8');
+  assert.match(css,/--btn-touch:44px/);
+  assert.match(css,/--btn-lg-h:clamp\(48px,46px \+ 0\.7vw,56px\)/);
+  assert.match(css,/--btn-md-h:clamp\(44px,42px \+ 0\.6vw,52px\)/);
+  assert.match(css,/--btn-icon:clamp\(44px,42px \+ 0\.4vw,48px\)/);
+  assert.match(css,/\.pill,[^{]*\{min-height:var\(--btn-lg-h\)/);
+  assert.match(css,/\.approval-actions>\*\{min-height:var\(--btn-lg-h\);height:var\(--btn-lg-h\)\}/);
+  assert.match(css,/\.icon-btn,[^{]*\{[^}]*min-width:var\(--btn-touch\);min-height:var\(--btn-touch\)/);
+  assert.match(fig,/data-name="Approve"[\s\S]*height:var\(--btn-lg-h\)!important/);
+  assert.match(css,/input,select,textarea\{font-size:16px\}/);
+});
 test('add-card inputs are 16px so iOS does not focus-zoom',async()=>{
   const css=await readFile('public/css/wallet-v2.css','utf8');
   assert.match(css,/\.add-card-form \.input\{font-size:16px/);
