@@ -408,7 +408,16 @@ function removeCard(c){
     try{
       {
         if(cardSaving)return;const account=profile;cardSaving=true;
-        try{await walletRequest("/api/wallet/test-cards/remove",{method:"POST",data:{id:c.id}});if(profile!==account)return;savedCards=null;cardLoadError=false}
+        try{
+          if(c.vault){
+            await walletRequest("/api/wallet/vault/cards/"+c.id,{method:"DELETE"});
+            if(profile!==account)return;
+            savedCards=(savedCards||[]).filter(x=>x.id!==c.id);cardLoadError=false;
+          }else{
+            await walletRequest("/api/wallet/test-cards/remove",{method:"POST",data:{id:c.id}});
+            if(profile!==account)return;savedCards=null;cardLoadError=false;
+          }
+        }
         finally{cardSaving=false}
       }
       closeSheet(false);go("cards",true);toast(t("تم حذف البطاقة","Card removed"));
@@ -441,7 +450,8 @@ function cardDetailScreen(){
   const summary=append(el("div","card-detail-hero"),art,el("h2","",cardDisplayName(c)),c.nickname?el("p","muted card-network-label",cardName(c)):null,isPrimary?el("span","primary-tag",t("البطاقة الأساسية","Primary card")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null);
   if(c.vault){
     const expiry=Number.isInteger(c.expiryMonth)&&Number.isInteger(c.expiryYear)?String(c.expiryMonth).padStart(2,"0")+"/"+String(c.expiryYear).slice(-2):"";
-    root.append(summary,expiry?group(row(t("تاريخ الانتهاء","Expiry date"),expiry)):null,note(t("البطاقة محفوظة مشفّرة. رمز التحقق لا يُحفظ.","This card is stored encrypted. CVV is never saved.")));
+    const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));remove.disabled=cardMutating();
+    root.append(summary,expiry?group(row(t("تاريخ الانتهاء","Expiry date"),expiry)):null,group(remove),note(t("البطاقة محفوظة مشفّرة. رمز التحقق لا يُحفظ.","This card is stored encrypted. CVV is never saved.")));
     return;
   }
   const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{if(value)updateCard(c,"primary")},isPrimary||cardMutating());

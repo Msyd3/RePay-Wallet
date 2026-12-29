@@ -1533,7 +1533,7 @@ for(const lang of ['ar','en'])test(lang+' vault add-card collects name number ex
   assert.match(toastText(document),/0002/);
 });
 
-test('vault cards list uses masked vault cards and hides test-card mutation controls',async()=>{
+test('vault cards list uses masked vault cards and hides primary nickname and agent controls',async()=>{
   const calls=[];
   const api=vaultApi(calls,path=>{
     if(path==='/api/wallet/vault/cards')return {cards:[{id:vaultCardId,brand:'mada',last4:'0002',expiryMonth:12,expiryYear:2030}]};
@@ -1547,8 +1547,52 @@ test('vault cards list uses masked vault cards and hides test-card mutation cont
   assert.ok(row.textContent.includes('•••• 0002'));
   row.click();await settled();
   assert.equal(root.querySelectorAll('[role="switch"]').length,0);
-  assert.equal(root.querySelector('.card-remove'),null);
+  assert.equal(root.querySelector('.card-name-setting'),null);
+  assert.ok(root.querySelector('.card-remove'));
   assert.match(root.textContent,/12\/30/);
+});
+
+test('vault card delete uses the existing confirm dialog, DELETE, and updates the list',async()=>{
+  const calls=[];let cards=[{id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030}];
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/vault/cards')return {cards};
+    if(path==='/api/wallet/vault/cards/'+vaultCardId&&options?.method==='DELETE'){cards=[];return {}}
+    throw Error('unexpected '+path);
+  });
+  const {root,overlay,location,document}=runtime('en','/cards/',{api});
+  await settled();await settled();
+  root.querySelector('.card-list-row').click();await settled();
+  root.querySelector('.card-remove').click();await settled();
+  assert.match(overlay.textContent,/Delete card\?/);
+  overlay.querySelector('.pill.danger').click();
+  await settled();await settled();await settled();
+  const del=calls.find(c=>c[0]==='/api/wallet/vault/cards/'+vaultCardId&&c[1]==='DELETE');
+  assert.ok(del);
+  assert.equal(del[2],undefined);
+  assert.equal(location.pathname,'/cards/');
+  assert.equal(root.querySelectorAll('.card-list-row').length,0);
+  assert.equal(root.querySelector('.empty').textContent,'No cards yet');
+  assert.equal(toastText(document),'Card removed');
+});
+
+test('vault card delete keeps the card and toasts when the API rejects',async()=>{
+  const calls=[];
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/vault/cards')return {cards:[{id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030}]};
+    if(path==='/api/wallet/vault/cards/'+vaultCardId&&options?.method==='DELETE'){const e=Error('missing');e.status=404;throw e}
+    throw Error('unexpected '+path);
+  });
+  const {root,overlay,location,document}=runtime('ar','/cards/',{api});
+  await settled();await settled();
+  root.querySelector('.card-list-row').click();await settled();
+  root.querySelector('.card-remove').click();await settled();
+  overlay.querySelector('.pill.danger').click();
+  await settled();await settled();
+  assert.equal(location.pathname,'/cards/');
+  assert.ok(root.querySelector('.card-remove')||root.querySelector('.card-list-row'));
+  assert.equal(toastText(document),'تعذر إكمال الطلب، حاول من جديد');
+  assert.ok(root.querySelector('.card-remove'));
+  assert.equal(calls.filter(c=>c[1]==='DELETE').length,1);
 });
 
 test('vault approval loads quote and single-tap approve posts bound decision without PIN',async()=>{

@@ -159,6 +159,7 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
     if(url.pathname==="/api/wallet/vault/status")return json({enabled:true,storesCvv:false,mcp:true});
     if(url.pathname==="/api/wallet/vault/cards"&&opts.method==="GET")return json({cards:[{id,brand:"Visa",last4:"0002",expiryMonth:12,expiryYear:2030}]});
     if(url.pathname==="/api/wallet/vault/cards"&&opts.method==="POST")return json({id,brand:"Visa",last4:"0002",expiryMonth:12,expiryYear:2030});
+    if(url.pathname==="/api/wallet/vault/cards/"+id&&opts.method==="DELETE")return json({},204);
     if(url.pathname==="/api/wallet/approvals/"+id)return json({id,merchantId:"shop",merchantName:"Test Shop",amountMinor:24900,currency:"SAR",quoteVersion:C,status:"pending",brand:"Visa",last4:"0002"});
     if(url.pathname==="/api/wallet/approvals/"+id+"/decision")return json({id,status:"filled",paymentReference:"pay_1",brand:"Visa",last4:"0002"});
     if(url.pathname==="/api/wallet/vault/agent-grant")return json({grant:B,expiresInSeconds:43200});
@@ -177,12 +178,20 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   assert.equal((await r.api("/api/wallet/vault/agent-grant",{method:"POST",data:{}})).grant,B);
   await assert.rejects(r.api("/api/wallet/vault/status",{method:"POST"}));
   await assert.rejects(r.api("/api/wallet/vault/cards",{method:"DELETE"}));
+  await assert.rejects(r.api("/api/wallet/vault/cards/"+id,{method:"GET"}));
+  await assert.rejects(r.api("/api/wallet/vault/cards/"+id,{method:"POST"}));
+  assert.equal(Object.keys(await r.api("/api/wallet/vault/cards/"+id,{method:"DELETE"})).length,0);
   await assert.rejects(r.api("/api/wallet/approvals/"+id,{method:"POST"}));
   await assert.rejects(r.api("/api/wallet/approvals/"+id+"/decision"));
   assert.ok(calls.every(c=>c.origin==="https://repay-whatsapp-gateway-xtnyng.tarout.app"));
   assert.ok(calls.every(c=>c.headers.Origin==="https://wallet.repay.sa"));
   assert.equal(calls.find(c=>c.path==="/api/wallet/vault/status").headers.Authorization,"Bearer "+A);
   assert.equal(calls.find(c=>c.path==="/api/wallet/vault/cards"&&c.method==="POST").headers["X-CSRF-Token"],C);
+  const deleted=calls.find(c=>c.path==="/api/wallet/vault/cards/"+id&&c.method==="DELETE");
+  assert.equal(deleted.headers.Authorization,"Bearer "+A);
+  assert.equal(deleted.headers.Origin,"https://wallet.repay.sa");
+  assert.equal(deleted.headers["X-CSRF-Token"],C);
+  assert.equal(deleted.body,undefined);
   assert.equal(calls.find(c=>c.path==="/api/wallet/approvals/"+id+"/decision").headers["X-CSRF-Token"],C);
   assert.equal([...r.storage.values()].some(v=>String(v).includes(pan)),false);
 });
