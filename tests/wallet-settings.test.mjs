@@ -1876,16 +1876,18 @@ test('approval layout keeps agent merchant and product rows and hides null value
 
 test('approval card picker returns the chosen card and sends cardId only on approve',async()=>{
   const second='d'.repeat(32);
-  const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',agentName:'Grok',productName:'Coffee',amountMinor:24900,currency:'SAR',quoteVersion:'e'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+  const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',cardId:vaultCardId,agentName:'Grok',productName:'Coffee',passkeyRegistered:true,amountMinor:24900,currency:'SAR',quoteVersion:'e'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
   const cards={cards:[{id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030},{id:second,brand:'mada',last4:'4242',expiryMonth:11,expiryYear:2031}]};
   const calls=[];
+  const asserted={id:'cred-1',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,authenticatorData:new Uint8Array([7]).buffer,signature:new Uint8Array([8]).buffer,userHandle:null},getClientExtensionResults:()=>({})};
   const api=vaultApi(calls,(path,options)=>{
     if(path==='/api/wallet/vault/cards')return cards;
     if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'mada',last4:'4242'};
     throw Error('unexpected '+path);
   });
-  const picker=runtime('ar','/cards/',{api,search:'?select=1&return='+encodeURIComponent('/approval/'+vaultApprovalId+'/')});
+  const picker=runtime('ar','/cards/',{api,credentials:{get:async()=>asserted},search:'?select=1&return='+encodeURIComponent('/approval/'+vaultApprovalId+'/')});
   await settled();await settled();await settled();
   assert.equal(picker.root.querySelector('h1').textContent,'اختر بطاقة');
   picker.root.querySelectorAll('.card-list-row')[1].click();
@@ -1895,10 +1897,13 @@ test('approval card picker returns the chosen card and sends cardId only on appr
   assert.equal(picker.root.querySelector('.vault-approval-source').dataset.last4,'4242');
   assert.equal(picker.root.querySelector('.vault-approval-source').dataset.brand,'mada');
   picker.root.querySelector('.approval-actions .primary').click();
-  await settled();await settled();await settled();
+  await settled();await settled();await settled();await settled();
+  const assertion=calls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options');
   const decision=calls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision');
+  assert.equal(assertion[2].cardId,second);
   assert.equal(decision[2].cardId,second);
   assert.equal(decision[2].decision,'approve');
+  assert.equal(decision[2].webauthn.id,'cred-1');
 
   const normal=runtime('en','/cards/',{api:vaultApi([],path=>{if(path==='/api/wallet/vault/cards')return cards;throw Error('unexpected '+path)})});
   await settled();await settled();
@@ -1946,6 +1951,22 @@ test('approval card picker returns the chosen card and sends cardId only on appr
   await settled();await settled();await settled();
   assert.equal(attempts,2);
   assert.equal('cardId' in fallbackCalls.filter(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision').at(-1)[2],false);
+
+  const currentCalls=[];
+  const current=runtime('en','/approval/',{api:vaultApi(currentCalls,(path,options)=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'Visa',last4:'0002'};
+    throw Error('unexpected '+path);
+  }),credentials:{get:async()=>asserted},search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  assert.equal(current.root.querySelector('.vault-approval-source').dataset.agent,'Grok');
+  assert.equal(current.root.querySelector('.vault-approval-source').dataset.product,'Coffee');
+  assert.equal(current.root.querySelector('.vault-approval-source').dataset.passkeyRegistered,'1');
+  current.root.querySelector('.approval-actions .primary').click();
+  await settled();await settled();await settled();await settled();
+  assert.equal(currentCalls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')[2].cardId,vaultCardId);
+  assert.equal(currentCalls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision')[2].cardId,vaultCardId);
 });
 
 test('approval WebAuthn registers when needed, sends assertion on approve, and keeps the page on cancel',async()=>{
@@ -1956,7 +1977,7 @@ test('approval WebAuthn registers when needed, sends assertion on approve, and k
   const api=vaultApi(calls,(path,options)=>{
     if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
     if(path==='/api/wallet/passkeys/register/options')return {challenge:'AQID',rp:{name:'RePay',id:'wallet.repay.sa'},user:{id:'AQID',name:'user',displayName:'User'},pubKeyCredParams:[{type:'public-key',alg:-7}]};
-    if(path==='/api/wallet/passkeys/register/verify')return {status:'registered'};
+    if(path==='/api/wallet/passkeys/register/verify')return {ok:true};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa',allowCredentials:[{type:'public-key',id:'AQID'}]};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'Visa',last4:'0002'};
     throw Error('unexpected '+path);
@@ -1973,6 +1994,7 @@ test('approval WebAuthn registers when needed, sends assertion on approve, and k
   assert.equal(decision.cvv,'123');
   assert.equal(decision.webauthn.id,'cred-1');
   assert.equal(decision.webauthn.response.signature,'CA');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')[2])),{});
   assert.equal([...page.storage.values()].some(v=>String(v).includes('cred-1')),false);
 
   const cancelCalls=[];

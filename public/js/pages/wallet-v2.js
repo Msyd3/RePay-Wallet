@@ -319,7 +319,9 @@ function approvalCvvDigits(value){return RePay.digits(value).replace(/\D/g,"").s
 function validApprovalCvv(value,brand){const digits=approvalCvvDigits(value);return digits.length===approvalCvvLength(brand)}
 function approvalCvvMessage(brand){return approvalCvvLength(brand)===4?t("أدخل رمز الأمان المكوّن من ٤ أرقام","Enter the 4-digit CVV"):t("أدخل رمز الأمان المكوّن من ٣ أرقام","Enter the 3-digit CVV")}
 function paintApprovalCvvNote(){const note=document.querySelector("[data-approval-note='1']");if(!note)return;if(!note.dataset.approvalNoteDefault)note.dataset.approvalNoteDefault=note.textContent;note.textContent=vaultApprovalCvvError||vaultApprovalCardError||vaultApprovalPasskeyNote||note.dataset.approvalNoteDefault}
-function approvalCardId(){const id=new URLSearchParams(location.search).get("cardId");return /^[a-f0-9]{32}$/.test(id||"")?id:null}
+function validCardId(id){return /^[a-f0-9]{32}$/.test(id||"")?id:null}
+function approvalCardId(){return validCardId(new URLSearchParams(location.search).get("cardId"))}
+function approvalBoundCardId(){return approvalCardId()||validCardId(vaultPayment?.cardId)}
 function cardPickerMode(){return page()==="cards"&&new URLSearchParams(location.search).get("select")==="1"}
 function cardPickerReturnId(){const ret=new URLSearchParams(location.search).get("return")||"";const path=ret.match(/^\/approval\/([a-f0-9]{32})\/?$/);if(path)return path[1];try{const url=new URL(ret,"https://wallet.example");if(url.pathname.replace(/\/$/,"")==="/approval"){const id=url.searchParams.get("id");if(/^[a-f0-9]{32}$/.test(id||""))return id}}catch{}return null}
 function selectedApprovalCard(){const id=approvalCardId();return id&&savedCards?savedCards.find(card=>card.id===id)||null:null}
@@ -348,12 +350,15 @@ async function approvalWebAuthn(){
     try{created=await credentials.create({publicKey:decodeCreationOptions(options)})}
     catch(error){if(approvalWebAuthnCancel(error))throw approvalWebAuthnFail();throw error}
     if(!created)throw approvalWebAuthnFail();
-    try{await walletRequest("/api/wallet/passkeys/register/verify",{method:"POST",data:{credential:credentialJson(created)}})}
+    let verified;
+    try{verified=await walletRequest("/api/wallet/passkeys/register/verify",{method:"POST",data:{credential:credentialJson(created)}})}
     catch(error){if(error?.status===400&&(error.code==="webauthn_required"||error.code==="webauthn_invalid"))throw approvalWebAuthnFail();throw error}
+    if(verified&&verified.ok===false)throw approvalWebAuthnFail();
     vaultPayment.passkeyRegistered=true;
   }
   let request;
-  try{request=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/assertion-options",{method:"POST",data:{}})}
+  const cardId=approvalBoundCardId();
+  try{request=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/assertion-options",{method:"POST",data:cardId?{cardId}:{}})}
   catch(error){if(approvalBackendMissing(error)){showApprovalPasskeyNote("");return null}throw error}
   if(typeof credentials?.get!=="function")throw approvalWebAuthnFail();
   let assertion;
@@ -725,7 +730,7 @@ function vaultApproval(){
   source.dataset.requiresCvv=approvalCvvRequired(vaultPayment)?"1":"0";
   source.dataset.passkeyRegistered=vaultPayment.passkeyRegistered===true?"1":"0";
   const cvv=field("","","password");
-  cvv.i.autocomplete="off";cvv.i.inputMode="numeric";cvv.i.maxLength=approvalCvvLength(vaultPayment.brand);cvv.i.dir="ltr";cvv.i.hidden=true;cvv.i.dataset.cvv="1";
+  cvv.i.autocomplete="off";cvv.i.inputMode="numeric";cvv.i.maxLength=approvalCvvLength(chosen?.brand||vaultPayment.brand);cvv.i.dir="ltr";cvv.i.hidden=true;cvv.i.dataset.cvv="1";
   cvv.i.value=vaultApprovalCvv;cvv.i.setAttribute("aria-label",t("رمز الأمان","CVV"));
   cvv.i.addEventListener("input",()=>{cvv.i.value=approvalCvvDigits(cvv.i.value).slice(0,cvv.i.maxLength);vaultApprovalCvv=cvv.i.value;if(vaultApprovalCvvError){vaultApprovalCvvError="";message.hidden=true;message.textContent="";paintApprovalCvvNote()}});
   const message=el("p","approval-cvv-message",vaultApprovalCvvError);message.hidden=!vaultApprovalCvvError;
@@ -755,13 +760,13 @@ function vaultApproval(){
       const data={merchantId:vaultPayment.merchantId,amountMinor:vaultPayment.amountMinor,currency:vaultPayment.currency,quoteVersion:vaultPayment.quoteVersion,decision};
       if(decision==="approve"&&code)data.cvv=code;
       if(decision==="approve"&&webauthn)data.webauthn=webauthn;
-      const cardId=decision==="approve"?approvalCardId():null;
+      const cardId=decision==="approve"?approvalBoundCardId():null;
       if(cardId)data.cardId=cardId;
       clearCvv();
       let result;
       try{result=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/decision",{method:"POST",data})}
       catch(error){
-        if(cardId&&unknownDecisionField(error)){delete data.cardId;result=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/decision",{method:"POST",data})}
+        if(cardId&&!webauthn&&unknownDecisionField(error)){delete data.cardId;result=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/decision",{method:"POST",data})}
         else throw error;
       }
       vaultPayment=Object.assign({},vaultPayment,result);
