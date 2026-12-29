@@ -1631,3 +1631,56 @@ test('expired and reused vault approvals leave to the existing expired and failu
   await settled();await settled();
   assert.equal(used.location.redirects[0],'/failure/?lang=ar');
 });
+
+test('approval frames have no CVV element and the decision body stays without CVV',async()=>{
+  const frames=await readFile('public/js/pages/wallet-figma-frames.js','utf8');
+  for(const key of ['arm-3','enm-3','ard-3','end-3']){
+    const start=frames.indexOf('"'+key+'":"');
+    const end=frames.indexOf('","',start+key.length+4);
+    const markup=frames.slice(start,end);
+    assert.equal(/data-name=\\"CVV\\"|data-name="CVV"|CVC|رمز الأمان/.test(markup),false,key+' has no CVV field');
+  }
+  const calls=[];
+  const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'Visa',last4:'0002'};
+    throw Error('unexpected '+path);
+  });
+  const {root}=runtime('en','/approval/',{api,search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  assert.equal(root.querySelectorAll('input').length,0);
+  root.querySelector('.approval-actions .primary').click();
+  await settled();await settled();
+  const decision=calls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision');
+  assert.equal('cvv' in decision[2],false);
+  assert.equal('cvc' in decision[2],false);
+});
+
+test('needs_customer_action opens the existing OTP verify route and posts the code without storing it',async()=>{
+  const calls=[];
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return {id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'needs_customer_action',actionUrl:'https://wallet.repay.sa/approval/'+vaultApprovalId+'/verify/',brand:'Visa',last4:'0002'};
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/challenge'&&options?.method==='POST')return {id:vaultApprovalId,status:'filled'};
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/challenge')return {type:'otp',prompt:'Enter the bank code',fields:[]};
+    throw Error('unexpected '+path);
+  });
+  const pending=runtime('ar','/approval/',{api,search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  assert.equal(pending.location.redirects[0],'/approval/'+vaultApprovalId+'/verify/');
+
+  const verify=runtime('en','/approval/'+vaultApprovalId+'/verify/',{api});
+  await settled();await settled();await settled();await settled();
+  assert.ok(calls.some(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/challenge'&&c[1]==='GET'));
+  assert.match(verify.root.textContent,/Enter the bank code/);
+  const input=verify.root.querySelector('input');
+  input.value='654321';
+  verify.root.querySelector('.pill.primary').click();
+  await settled();await settled();
+  const posted=calls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/challenge'&&c[1]==='POST');
+  assert.deepEqual(JSON.parse(JSON.stringify(posted[2])),{code:'654321'});
+  assert.equal(input.value,'');
+  assert.equal([...verify.storage.values()].some(v=>String(v).includes('654321')),false);
+  assert.equal([...verify.session.values()].some(v=>String(v).includes('654321')),false);
+  assert.equal(String(verify.location.href).includes('654321'),false);
+});

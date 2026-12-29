@@ -20,6 +20,8 @@
 | DELETE | `/api/wallet/vault/cards/{id}` | 204 عند الحذف؛ 404 إذا لم تكن البطاقة لهذا الحساب |
 | GET | `/api/wallet/approvals/{id}` | `{id,merchantId,merchantName,amountMinor,currency,quoteVersion,status,brand,last4,expiresAt}` |
 | POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny"}` → `{id,status,paymentReference,brand,last4}` |
+| GET | `/api/wallet/approvals/{id}/challenge` | `{type,prompt,fields[],screenshot?}` |
+| POST | `/api/wallet/approvals/{id}/challenge` | `{code}` أو `{fields}` |
 
 طلبات التعديل ترسل `X-CSRF-Token` من `/api/session`. يجب أن يربطه الخادم بالجلسة ويتحقق من Origin. OTP من 6 أرقام، مع مهلة إعادة إرسال دقيقة تُفرض من الخادم، وحدود المحاولات والمعدل والانتهاء واستخدام واحد. العداد في الواجهة للعرض فقط.
 

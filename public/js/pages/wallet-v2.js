@@ -5,7 +5,9 @@ const params=new URLSearchParams(location.search);
 if(params.has("preview")){params.delete("preview");const query=params.toString();history.replaceState(history.state,"",location.pathname+(query?"?"+query:""));}
 const reviewId=value=>/^[a-f0-9]{32}$/.test(value||"")?value:null;
 const pathReview=location.pathname.match(/^\/approval\/([a-f0-9]{32})\/?$/)?.[1]||null;
-const pendingTransfer=pathReview||reviewId(params.get("id"));
+const pathVerify=location.pathname.match(/^\/approval\/([a-f0-9]{32})\/verify\/?$/)?.[1]||null;
+const pendingTransfer=pathVerify||pathReview||reviewId(params.get("id"));
+const verifyRequested=!!pathVerify||params.get("verify")==="1";
 if(pendingTransfer && (location.pathname==="/" || location.pathname==="/index.html" || location.pathname.replace(/\/$/,"")==="/summary" || location.pathname==="/summary.html" || pathReview)){
   location.replace("/approval/?id="+pendingTransfer);return;
 }
@@ -20,6 +22,7 @@ let signupData=null,signupPrefill=null,authOrigin="login",authBusy=false,phoneLi
 let cardBackend="legacy", cardSaving=false;
 let vaultEnabled=false, vaultStatusLoaded=false, vaultStatusPromise=null;
 let vaultPayment=null, vaultPaymentError=false, vaultPaymentLoading=false, vaultPaymentTimer=null;
+let vaultChallenge=null, vaultChallengeError=false, vaultChallengeLoading=false, vaultChallengeCode="";
 let walletRequestCount=0,walletRequestIndicator=null,profileMutation=null,startupFailure=false;
 // One-minute resend countdown, matching the server cooldown. The
 // deadline (and minimal OTP context) persist in sessionStorage so a
@@ -32,7 +35,7 @@ function setChallenge(id,force=false){const next=RePay.safeId(id);if(force||next
 try{const savedChallenge=RePay.safeId(sessionStorage.getItem("repay-otp-challenge"));if(savedChallenge){challenge=savedChallenge;resendDeadline=Number(sessionStorage.getItem("repay-otp-deadline"))||0;const ctx=JSON.parse(sessionStorage.getItem("repay-otp-context")||"null");if(ctx){maskedOtpPhone=ctx.maskedOtpPhone||null;maskedOtpEmail=ctx.maskedOtpEmail||null;authOrigin=ctx.authOrigin||authOrigin;phoneLink=ctx.phoneLink||null;emailChange=ctx.emailChange||null}}}catch{}
 const t=(ar,en)=>lang==="ar"?ar:en;
 const routes=["profile","agents","cards","transactions","subscriptions","add-card","approval","login","register","otp","deletion"];
-const page=()=>{const p=location.pathname.replace(/^\/|\/$/g,"").replace(/\.html$/,"");if(p==="cards/add")return "add-card";if(p==="cards"&&history.state?.cardDetailId)return "card-detail";if(p==="summary")return "approval";if(/^approval\/[a-f0-9]{32}$/.test(p))return "approval";if(/^transactions\/[a-f0-9]{32}$/.test(p))return "transactions";return routes.includes(p)?p:"profile"};
+const page=()=>{const p=location.pathname.replace(/^\/|\/$/g,"").replace(/\.html$/,"");if(p==="cards/add")return "add-card";if(p==="cards"&&history.state?.cardDetailId)return "card-detail";if(p==="summary")return "approval";if(/^approval\/[a-f0-9]{32}\/verify$/.test(p)||p==="approval"&&verifyRequested&&pendingTransfer)return "approval-verify";if(/^approval\/[a-f0-9]{32}$/.test(p))return "approval";if(/^transactions\/[a-f0-9]{32}$/.test(p))return "transactions";return routes.includes(p)?p:"profile"};
 function el(tag, cls="", value=""){const x=document.createElement(tag);if(cls)x.className=cls;if(value)x.textContent=value;return x}
 function append(parent,...children){for(const child of children)if(child)parent.append(child);return parent}
 function btn(label,fn,cls=""){const b=el("button",cls,label);b.type="button";b.addEventListener("click",fn);return b}
@@ -296,7 +299,16 @@ function leaveApproval(path){
 }
 function clearVaultPayment(){
   vaultPayment=null;vaultPaymentError=false;vaultPaymentLoading=false;
+  vaultChallenge=null;vaultChallengeError=false;vaultChallengeLoading=false;vaultChallengeCode="";
   if(vaultPaymentTimer!==null){clearTimeout(vaultPaymentTimer);vaultPaymentTimer=null}
+}
+function approvalVerifyPath(id){return "/approval/"+id+"/verify/"}
+function needsCustomerAction(payment){return payment?.status==="needs_customer_action"}
+function openCustomerAction(payment){
+  const id=pendingTransfer;
+  if(!id)return;
+  const action=typeof payment?.actionUrl==="string"?payment.actionUrl:"";
+  location.replace(approvalVerifyPath(id));
 }
 // Nicknames are display-only metadata, never payment credentials.
 function normalizeCardNickname(value){
@@ -558,6 +570,7 @@ function vaultApproval(){
       if(r.id!==pendingTransfer||r.currency!=="SAR"||!Number.isSafeInteger(r.amountMinor)||r.amountMinor<=0||typeof r.merchantId!=="string"||typeof r.quoteVersion!=="string")throw Error();
       if(r.status==="expired"){leaveApproval("/expired/");return}
       if(r.status==="failed"){leaveApproval("/failure/");return}
+      if(needsCustomerAction(r)){openCustomerAction(r);return}
       vaultPayment=r;
       const expires=Date.parse(r.expiresAt);
       const remaining=Number.isFinite(expires)?expires-Date.now():5*60*1000;
@@ -571,6 +584,7 @@ function vaultApproval(){
   if(!vaultPayment){root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")),note(vaultPaymentError?t("تعذر تحميل طلب الدفع، حاول من جديد","Could not load this payment request, try again"):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}
   if(vaultPayment.status==="expired"){leaveApproval("/expired/");return}
   if(vaultPayment.status==="failed"){leaveApproval("/failure/");return}
+  if(needsCustomerAction(vaultPayment)){openCustomerAction(vaultPayment);return}
   const source=el("div","vault-approval-source");
   source.dataset.amount=RePay.money(vaultPayment.amountMinor);
   source.dataset.merchant=String(vaultPayment.merchantName||vaultPayment.merchant||"");
@@ -583,6 +597,7 @@ function vaultApproval(){
       vaultPayment=Object.assign({},vaultPayment,result);approvalDecision=decision;
       if(result?.status==="failed"){leaveApproval("/failure/");return}
       if(result?.status==="expired"){leaveApproval("/expired/");return}
+      if(needsCustomerAction(result)||needsCustomerAction(vaultPayment)){openCustomerAction(vaultPayment);return}
       render();
     }catch(e){
       if(e?.status===404||e?.status===410||e?.code==="expired"){leaveApproval("/expired/");return}
@@ -602,6 +617,53 @@ function approval(){
     return;
   }
   root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")),note(t("لا يوجد طلب دفع موثّق من الخادم. لا يمكن تنفيذ أي عملية","No verified payment request from the server. No transaction can be executed")));
+}
+function approvalVerify(){
+  if(loading){root.append(authHeading(t("رمز التحقق","Verification code"),t("جارٍ التحقق من الجلسة…","Checking session…")));return}
+  if(!profile){root.append(authHeading(t("رمز التحقق","Verification code"),t("سجّل الدخول لإكمال التحقق","Sign in to finish verification")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}
+  if(!pendingTransfer){root.append(authHeading(t("رمز التحقق","Verification code"),t("لا يوجد طلب دفع موثّق من الخادم. لا يمكن تنفيذ أي عملية","No verified payment request from the server. No transaction can be executed")));return}
+  if(!vaultStatusLoaded){ensureVaultStatus().then(()=>{if(page()==="approval-verify")render()});return}
+  if(!vaultEnabled){approval();return}
+  if(!vaultChallenge&&!vaultChallengeError&&!vaultChallengeLoading){
+    vaultChallengeLoading=true;
+    walletRequest("/api/wallet/approvals/"+pendingTransfer+"/challenge").then(r=>{
+      if(!r||typeof r.type!=="string"||typeof r.prompt!=="string"||!Array.isArray(r.fields))throw Error();
+      vaultChallenge=r;
+    }).catch(e=>{
+      if(e?.status===404||e?.status===410){leaveApproval("/expired/");return}
+      vaultChallengeError=true;
+    }).finally(()=>{vaultChallengeLoading=false;if(page()==="approval-verify")render()});
+  }
+  const prompt=vaultChallenge?.prompt||(vaultChallengeError?t("تعذر تحميل طلب التحقق، حاول من جديد","Could not load this verification request, try again"):t("جارٍ تحميل تفاصيل الطلب…","Loading request…"));
+  root.append(nav("approval",null,false,()=>go("approval")),authHeading(t("رمز التحقق","Verification code"),prompt));
+  if(!vaultChallenge)return;
+  const f=field(t("رمز التحقق","Verification code"),"000000","text");
+  f.i.classList.add("otp");numericField(f,6);f.i.autocomplete="one-time-code";f.i.name="one-time-code";f.i.setAttribute("pattern","[0-9]{6}");f.i.value="";
+  f.i.addEventListener("input",()=>{vaultChallengeCode=""});
+  root.append(f.l);
+  const verify=primary(t("تحقق","Verify"),async()=>{
+    const code=RePay.digits(f.i.value).replace(/\D/g,"");
+    vaultChallengeCode="";f.i.value="";
+    if(!/^\d{6}$/.test(code)){toast(t("الرمز يجب أن يكون ٦ أرقام","Code must be 6 digits"));return}
+    verify.disabled=true;
+    try{
+      const fields=vaultChallenge.fields;
+      const data=fields.length?{fields:Object.fromEntries(fields.map(item=>{const name=typeof item==="string"?item:item?.name;return [name,code]}).filter(([name])=>typeof name==="string"&&name))}:{code};
+      if(data.fields&&!Object.keys(data.fields).length)throw Error();
+      const result=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/challenge",{method:"POST",data});
+      vaultChallenge=null;
+      if(result?.status==="failed"){leaveApproval("/failure/");return}
+      if(result?.status==="expired"){leaveApproval("/expired/");return}
+      if(needsCustomerAction(result)){vaultChallenge=null;render();return}
+      vaultPayment=null;approvalDecision="approve";
+      location.replace("/approval/?id="+pendingTransfer);
+    }catch(e){
+      if(e?.status===404||e?.status===410||e?.code==="expired"){leaveApproval("/expired/");return}
+      if(e?.status===409){leaveApproval("/failure/");return}
+      toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر إكمال التحقق","Unable to complete verification"));
+    }finally{verify.disabled=false;vaultChallengeCode="";f.i.value=""}
+  });
+  root.append(verify);
 }
 function otpDescription(){
   const phone=maskedOtpPhone;
@@ -1105,7 +1167,7 @@ function deletionScreen(){
 function completeRegistration(){
   root.classList.remove("fig-shell");root.classList.add("registration-form");authForm(true,true);
 }
-function render(){syncWalletBusy();if(resendTimer){clearInterval(resendTimer);resendTimer=null}applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(startupFailure){sessionUnavailable();return}if(deletionPending&&page()!=="deletion"){go("deletion",true);return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,agents:agentsScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,login,register,otp,deletion:deletionScreen};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page(),lang,false,approvalDecision)}
+function render(){syncWalletBusy();if(resendTimer){clearInterval(resendTimer);resendTimer=null}applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(startupFailure){sessionUnavailable();return}if(deletionPending&&page()!=="deletion"){go("deletion",true);return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,agents:agentsScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,"approval-verify":approvalVerify,login,register,otp,deletion:deletionScreen};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page()==="approval-verify"&&root.querySelector("input")?"otp":page(),lang,false,approvalDecision)}
 matchMedia("(min-width:600px)").addEventListener("change",()=>{closeSheet(false);render()});window.addEventListener("popstate",()=>{closeSheet(false);render()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modal)closeSheet();if(e.key==="Tab"&&modal){const nodes=[...modal.querySelectorAll("button:not(:disabled),input:not(:disabled),[role=button]:not([aria-disabled=true])")];if(nodes.length&&e.shiftKey&&document.activeElement===nodes[0]){e.preventDefault();nodes.at(-1).focus()}else if(nodes.length&&!e.shiftKey&&document.activeElement===nodes.at(-1)){e.preventDefault();nodes[0].focus()}}});
 window.addEventListener("repay-session-expired",()=>{deletionPending=null;subscriptionController.reset();profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;phoneLink=null;emailChange=null;maskedOtpPhone=null;maskedOtpEmail=null;transferReview=null;transferError=false;approvalDecision=null;vaultEnabled=false;vaultStatusLoaded=false;clearVaultPayment();go("login",true);toast(t("انتهت جلستك، سجل الدخول من جديد","Session expired, sign in again"));});
 // A transport outage is not an authentication verdict. Never enter login

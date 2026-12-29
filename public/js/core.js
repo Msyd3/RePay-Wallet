@@ -43,7 +43,7 @@ window.RePay = (() => {
   const split = location.origin === "https://wallet.repay.sa";
   const splitOrigin = "https://repay-whatsapp-gateway-xtnyng.tarout.app";
   const tokenPattern = /^[0-9a-f]{64}$/;
-  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent)|\/[a-f0-9]{32}\/name)?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?|vault\/(?:status|cards(?:\/[a-f0-9]{32})?|agent-grant)|approvals\/[a-f0-9]{32}(?:\/decision)?))$/;
+  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent)|\/[a-f0-9]{32}\/name)?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?|vault\/(?:status|cards(?:\/[a-f0-9]{32})?|agent-grant)|approvals\/[a-f0-9]{32}(?:\/(?:decision|challenge))?))$/;
   const vaultCardPath = "/api/wallet/vault/cards";
   const vaultCardBody = data => {
     if (!data || typeof data !== "object") return data;
@@ -154,6 +154,7 @@ window.RePay = (() => {
       if(path==="/api/wallet/vault/agent-grant"&&method!=="POST")throw Error("Invalid agent grant method");
       if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}$/.test(path)&&method!=="GET")throw Error("Invalid approval method");
       if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}\/decision$/.test(path)&&method!=="POST")throw Error("Invalid approval decision method");
+      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}\/challenge$/.test(path)&&!["GET","POST"].includes(method))throw Error("Invalid approval challenge method");
       if (path === "/api/session") {
         if (method !== "GET") throw Error("Invalid session method");
         return splitSession();
