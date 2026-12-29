@@ -274,6 +274,22 @@ const agentCatalog=[
 let agentConnections=null,agentConnectionsLoaded=false,agentConnectionsMissing=false,agentConnectionsLoading=false;
 function agentNameKey(value){return String(value||"").trim().toLowerCase()}
 function catalogAgentName(clientName){const key=agentNameKey(clientName);return agentCatalog.find(([name])=>name!=="Other"&&agentNameKey(name)===key)?.[0]||null}
+const agentMarkPaths={
+  link:[["path",{d:"M10 13a5 5 0 0 0 7.1.1l1.8-1.8a5 5 0 0 0-7.1-7.1L10.5 5.5"}],["path",{d:"M14 11a5 5 0 0 0-7.1-.1L5.1 12.7a5 5 0 0 0 7.1 7.1L13.5 18.5"}]],
+  linked:[["path",{d:"M5 12.5l4.2 4.2L19 7"}]],
+  unlink:[["path",{d:"M9 15l-2.2 2.2a3.6 3.6 0 0 1-5.1-5.1L4 10"}],["path",{d:"M15 9l2.2-2.2a3.6 3.6 0 0 1 5.1 5.1L20 14"}],["path",{d:"M4 4l16 16"}]]
+};
+function agentMark(kind){
+  const span=el("span","agent-mark agent-mark-"+kind);span.setAttribute("aria-hidden","true");
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+  for(const [tag,attrs] of agentMarkPaths[kind]||[]){
+    const node=document.createElementNS(ns,tag);
+    for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);
+    svg.append(node);
+  }
+  span.append(svg);return span;
+}
 async function copyMcpUrl(announce=true){
   try{
     if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(mcpUrl);
@@ -325,11 +341,14 @@ function agentsScreen(){
   const connections=agentConnectionsMissing?[]:agentConnections||[];
   for(const [name,icon,home] of agentCatalog){
     const linked=name==="Other"?connections.some(item=>!catalogAgentName(item.clientName)):connections.some(item=>agentNameKey(item.clientName)===agentNameKey(name));
-    const tile=btn("",()=>openAgentLinkSheet(name,home),"agent-tile");tile.setAttribute("aria-label",linked?name+" "+t("مربوط","Connected"):name);
+    const tile=btn("",()=>openAgentLinkSheet(name,home),"agent-tile");
+    const status=linked?t("مربوط","Connected"):t("ربط","Link");
+    tile.setAttribute("aria-label",name+" "+status);
     const art=icon?image("/assets/agents/"+icon+".svg","agent-logo"):el("span","agent-new-icon","+");
     if(!icon)art.setAttribute("aria-hidden","true");
     const label=el("span","agent-name",name);label.dir="ltr";label.setAttribute("lang","en");
-    append(tile,art,label,linked?el("span","agent-linked",t("مربوط","Connected")):null);
+    const mark=agentMark(linked?"linked":"link");mark.classList.add(linked?"agent-linked":"agent-unlinked");
+    append(tile,art,label,mark);
     grid.append(tile);
   }
   root.append(grid);
@@ -338,7 +357,9 @@ function agentsScreen(){
     for(const connection of connections){
       const row=el("div","agent-connection");
       const copy=append(el("div","stack"),el("strong","",connection.clientName));
-      const disconnect=btn(t("فصل","Disconnect"),()=>disconnectAgent(connection),"link-button");
+      const disconnect=btn("",()=>disconnectAgent(connection),"icon-btn agent-disconnect");
+      disconnect.setAttribute("aria-label",t("فصل","Disconnect"));
+      disconnect.append(agentMark("unlink"));
       append(row,copy,disconnect);list.append(row);
     }
     root.append(list);
