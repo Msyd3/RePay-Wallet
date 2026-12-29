@@ -15,12 +15,12 @@ The existing add-card, cards, and approval screens talk to RePay-POC when `GET /
 When the vault flag is off, the public-beta test-card picker stays in place.
 
 ## Agent linking
-The `/agents/` page shows the MCP URL `https://repay-whatsapp-gateway-xtnyng.tarout.app/mcp` and opens each agent's connector page. Connected agents come from `GET /api/wallet/agents/connections` and can be removed with `DELETE /api/wallet/agents/connections/{id}`. If that list returns 404, the connected state stays hidden. OAuth consent is `/oauth/consent/?request={id}`: the wallet loads the request, and Allow or Deny posts the decision then follows `redirectUrl`.
+The `/agents/` page shows the MCP URL `https://mcp.repay.sa/mcp` and opens each agent's connector page. Connected agents come from `GET /api/wallet/agents/connections` and can be removed with `DELETE /api/wallet/agents/connections/{id}`. If that list returns 404, the connected state stays hidden. OAuth consent is `/oauth/consent/?request={id}`: the wallet loads the request, and Allow or Deny posts the decision then follows `redirectUrl`.
 
 ## Local RePay-POC
 1. Check out `Msyd3/RePay-POC` branch `cursor/card-vault-ai-autofill-9a6f`.
 2. Set `RePay__WalletAuthEnabled=true`, `RePay__WalletCardVaultEnabled=true`, `RePay__WalletSplitFrontendEnabled=true`, a base64 32-byte `RePay__WalletCardVaultKey`, and optionally `RePay__WalletMcpEnabled=true`.
-3. Run the POC API. This wallet client pins split calls to `https://repay-whatsapp-gateway-xtnyng.tarout.app` when the page origin is `https://wallet.repay.sa`. For a local API, serve this frontend on the POC wallet host so `/api/` is same-origin, or reverse-proxy `/api` to the local POC.
+3. Run the POC API. This wallet client pins split calls to `https://mcp.repay.sa` when the page origin is `https://wallet.repay.sa`. For a local API, serve this frontend on the POC wallet host so `/api/` is same-origin, or reverse-proxy `/api` to the local POC.
 4. Sign in, open Cards → Add card, save a test PAN such as `4000000000000002` with expiry `12/30`, then open the `/approval/{id}` URL returned by MCP `repay_pay`.
 
 ## Migration gate

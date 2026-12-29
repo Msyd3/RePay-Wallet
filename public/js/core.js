@@ -41,7 +41,7 @@ window.RePay = (() => {
   // (30 days) from login, matching the server-side session expiry, so the
   // user stays signed in across reloads until it expires or they sign out.
   const split = location.origin === "https://wallet.repay.sa";
-  const splitOrigin = "https://repay-whatsapp-gateway-xtnyng.tarout.app";
+  const splitOrigin = "https://mcp.repay.sa";
   const tokenPattern = /^[0-9a-f]{64}$/;
   const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent)|\/[a-f0-9]{32}\/name)?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?|vault\/(?:status|cards(?:\/[a-f0-9]{32})?|agent-grant)|passkeys\/register\/(?:options|verify)|approvals\/[a-f0-9]{32}(?:\/(?:decision|challenge|assertion-options))?|agents\/connections(?:\/[A-Za-z0-9_-]{1,160})?|oauth\/requests\/[A-Za-z0-9_-]{1,160}(?:\/decision)?))$/;
   const vaultCardPath = "/api/wallet/vault/cards";

@@ -55,7 +55,7 @@ test("Pages sends only explicit tokens to pinned API; rotates after OTP, persist
   assert.equal(calls.find(c=>c.path==="/api/profile").opts.headers.Authorization,"Bearer "+B);
   assert.equal(calls.find(c=>c.path.endsWith("/logout")).opts.headers["X-CSRF-Token"],D);
   assert.equal(calls.at(-1).opts.headers.Authorization,undefined);
-  assert.ok(calls.every(c=>c.origin==="https://repay-whatsapp-gateway-xtnyng.tarout.app"&&c.opts.credentials==="omit"&&c.opts.redirect==="error"&&c.opts.cache==="no-store"));
+  assert.ok(calls.every(c=>c.origin==="https://mcp.repay.sa"&&c.opts.credentials==="omit"&&c.opts.redirect==="error"&&c.opts.cache==="no-store"));
 });
 test("Missing initial credential fails closed before any OTP request",async()=>{
   let count=0;const r=run(async()=>{count++;return json({csrfToken:C})});
@@ -74,7 +74,7 @@ test("synthetic vault preferences use the pinned wallet API, not the vault direc
   await r.api("/api/wallet/test-cards/agent",{method:"POST",data:{id:"a".repeat(32),enabled:false}});
   await assert.rejects(r.api("https://repay-vault-sandbox-xafzm7.tarout.app/internal/sandbox/v1/cards",{method:"POST"}));
   assert.equal(calls.length,4);
-  assert.ok(calls.every(c=>c.url.startsWith("https://repay-whatsapp-gateway-xtnyng.tarout.app/")));
+  assert.ok(calls.every(c=>c.url.startsWith("https://mcp.repay.sa/")));
   assert.equal(calls[3].opts.headers["X-CSRF-Token"],C);
   assert.equal(calls[1].opts.body,JSON.stringify({fixture:"visa"}));
 });
@@ -199,7 +199,7 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   assert.equal(Object.keys(await r.api("/api/wallet/vault/cards/"+id,{method:"DELETE"})).length,0);
   await assert.rejects(r.api("/api/wallet/approvals/"+id,{method:"POST"}));
   await assert.rejects(r.api("/api/wallet/approvals/"+id+"/decision"));
-  assert.ok(calls.every(c=>c.origin==="https://repay-whatsapp-gateway-xtnyng.tarout.app"));
+  assert.ok(calls.every(c=>c.origin==="https://mcp.repay.sa"));
   assert.ok(calls.every(c=>c.headers.Origin==="https://wallet.repay.sa"));
   assert.equal(calls.find(c=>c.path==="/api/wallet/vault/status").headers.Authorization,"Bearer "+A);
   assert.equal(calls.find(c=>c.path==="/api/wallet/vault/cards"&&c.method==="POST").headers["X-CSRF-Token"],C);
