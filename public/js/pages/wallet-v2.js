@@ -260,10 +260,10 @@ function profileScreen(){
   const pendingPhone=profile?.pendingPhone||null;
   const phoneVerified=profile?.phoneVerified===true;
   const phoneDisplay=pendingPhone?(pendingPhone.startsWith("+966")?"0"+pendingPhone.slice(4):pendingPhone):profile?.phone?String(profile.phone).replace(/^\+?966\s*/, "0"):t("غير مربوط","Not linked");
-  const phoneRow=settingsRow(t("رقم الجوال","Phone"),"\u2066"+phoneDisplay+"\u2069",phoneVerified?()=>toast(t("رقم الجوال موثّق ولا يمكن تغييره","Verified mobile number cannot be changed")):!pendingPhone?addPhone:null,"phone",phoneVerified&&!pendingPhone);
+  const phoneRow=settingsRow(t("رقم الجوال","Phone"),"\u2066"+phoneDisplay+"\u2069",phoneVerified?()=>toast(t("رقم الجوال موثّق ولا يمكن تغييره","Verified mobile number cannot be changed")):!pendingPhone||!pendingPhone.startsWith("+966")?addPhone:null,"phone",phoneVerified&&!pendingPhone);
   phoneRow.classList.add("phone-row");
   const phoneValue=phoneRow.querySelector(".value");
-  const phoneDescription=el("small","phone-description",pendingPhone?(pendingPhone.startsWith("+966")?t("بانتظار التفعيل","Awaiting activation"):t("ربط الرقم غير متاح حاليا","Mobile linking is not available for this number yet")):phoneVerified?t("مفعّل","Active"):"");
+  const phoneDescription=el("small","phone-description",pendingPhone?.startsWith("+966")?t("بانتظار التفعيل","Awaiting activation"):phoneVerified?t("مفعّل","Active"):"");
   if(phoneDescription.textContent)phoneValue.append(phoneDescription);
   if(pendingPhone&&pendingPhone.startsWith("+966")){
     const activate=btn(t("تفعيل","Activate"),()=>startPhoneLink(pendingPhone),"phone-activate");
@@ -1329,25 +1329,9 @@ function loginIdentifier(value){
   const raw=String(value??"").trim();
   const local=normalizedSaudiMobile(raw);
   if(local)return {phone:"+966"+local.slice(1)};
-  if(raw.startsWith("+")||raw.startsWith("00")){
-    let digits=RePay.digits(raw).replace(/[^0-9]/g,"");
-    if(digits.startsWith("00"))digits=digits.slice(2);
-    if(digits.length>=7&&digits.length<=15)return {phone:"+"+digits};
-  }
   return null;
 }
 
-const COUNTRY_DIAL={"SA":966,"AE":971,"KW":965,"QA":974,"BH":973,"OM":968,"EG":20,"JO":962,"LB":961,"SY":963,"IQ":964,"YE":967,"PS":970,"IL":972,"TR":90,"IR":98,"PK":92,"IN":91,"BD":880,"LK":94,"NP":977,"AF":93,"ID":62,"MY":60,"SG":65,"TH":66,"VN":84,"PH":63,"CN":86,"HK":852,"TW":886,"JP":81,"KR":82,"AU":61,"NZ":64,"GB":44,"IE":353,"FR":33,"DE":49,"IT":34,"ES":351,"PT":351,"NL":31,"BE":32,"CH":41,"AT":43,"SE":46,"NO":47,"DK":45,"FI":358,"PL":48,"CZ":420,"SK":421,"HU":36,"GR":30,"RO":40,"BG":359,"HR":385,"RS":381,"BA":387,"AL":355,"MK":389,"ME":382,"SI":386,"EE":372,"LV":371,"LT":370,"IS":354,"MT":356,"CY":357,"LU":352,"MC":377,"AD":376,"LI":423,"SM":378,"VA":379,"US":1,"CA":1,"MX":52,"BR":55,"AR":54,"CL":56,"CO":57,"PE":51,"VE":58,"EC":593,"BO":591,"PY":595,"UY":598,"GT":502,"HN":504,"SV":503,"NI":505,"CR":506,"PA":507,"CU":53,"DO":1,"JM":1,"TT":1,"BS":1,"BB":1,"BZ":501,"GY":592,"SR":597,"HT":509,"ZA":27,"NG":234,"KE":254,"GH":233,"ET":251,"TZ":255,"UG":256,"AO":244,"MZ":258,"ZM":260,"ZW":263,"BW":267,"NA":264,"SN":221,"CI":225,"CM":237,"MA":212,"DZ":213,"TN":216,"LY":218,"SD":249,"SS":211,"SO":252,"DJ":253,"ER":291,"MR":222,"ML":223,"BF":226,"NE":227,"TD":235,"CG":242,"CD":243,"GA":241,"GQ":240,"ST":239,"CV":238,"GM":220,"GW":245,"SL":232,"LR":231,"TG":228,"BJ":229,"RW":250,"BI":257,"MW":265,"LS":266,"SZ":268,"MG":261,"MU":230,"SC":248,"KM":269,"RE":262,"YT":262,"RU":7,"UA":380,"BY":375,"MD":373,"GE":995,"AM":374,"AZ":994,"KZ":7,"UZ":998,"TM":993,"TJ":992,"KG":996,"MN":976,"KH":855,"LA":856,"MM":95,"BN":673,"MO":853,"KP":850,"FJ":679,"PG":675,"SB":677,"VU":678,"NC":687,"PF":689,"WS":685,"TO":676,"KI":686,"FM":691,"MH":692,"PW":680,"NR":674,"TV":688,"CK":682,"NU":683};
-function countryFlag(iso){return [...iso].map(c=>String.fromCodePoint(127397+c.charCodeAt(0))).join("")}
-function countryName(iso){try{return new Intl.DisplayNames([lang==="ar"?"ar":"en"],{type:"region"}).of(iso)||iso}catch{return iso}}
-function e164Phone(value,dial){
-  let digits=RePay.digits(value).replace(/[^0-9]/g,"");
-  if(dial==="966"){const local=normalizedSaudiMobile(value);return local?"+966"+local.slice(1):null}
-  if(digits.startsWith("00"))digits=digits.slice(2);
-  if(digits.startsWith("0"))digits=digits.slice(1);
-  const full=dial+digits;
-  return digits.length>=5&&full.length>=7&&full.length<=15?"+"+full:null;
-}
 function rememberedLogin(){try{return localStorage.getItem("repay-login-identifier")||""}catch{return ""}}
 function rememberLogin(value){try{localStorage.setItem("repay-login-identifier",value)}catch{}}
 function maskedEmail(email){
@@ -1443,76 +1427,23 @@ function signupConsent(){
   const row=append(el("div","consent-row"),consent,copy);
   return {row,consent};
 }
-// Compact country picker: the closed box shows only the flag and dial
-// code (e.g. \u{1F1F8}\u{1F1E6} +966); tapping it opens the full country list.
-function countrySelectEl(){
-  let savedCountry="SA";try{savedCountry=localStorage.getItem("repay-country")||"SA"}catch{}
-  if(!COUNTRY_DIAL[savedCountry])savedCountry="SA";
-  const wrap=el("div","auth-country-picker");wrap.dir="ltr";wrap.value=savedCountry;
-  const listeners=[];
-  const nativeAdd=wrap.addEventListener.bind(wrap);
-  wrap.addEventListener=(type,fn,...rest)=>{if(type==="change")listeners.push(fn);else nativeAdd(type,fn,...rest)};
-  const label=el("span","auth-country-label");
-  const button=btn("",()=>toggle(),"auth-country-select");
-  button.setAttribute("aria-label",t("رمز الدولة","Country code"));
-  button.setAttribute("aria-haspopup","listbox");button.setAttribute("aria-expanded","false");
-  append(button,label);
-  const list=el("div","auth-country-list");list.hidden=true;list.setAttribute("role","listbox");
-  const options=new Map();
-  for(const [iso,dial] of Object.entries(COUNTRY_DIAL).sort((a,b)=>countryName(a[0]).localeCompare(countryName(b[0]),lang))){
-    const option=btn("",()=>choose(iso),"auth-country-option");
-    option.dataset.iso=iso;option.setAttribute("role","option");
-    append(option,el("span","auth-country-option-flag",countryFlag(iso)),el("span","auth-country-option-name",countryName(iso)),el("span","auth-country-option-dial","+"+dial));
-    options.set(iso,option);list.append(option);
-  }
-  function sync(){
-    label.textContent=countryFlag(wrap.value)+" +"+COUNTRY_DIAL[wrap.value];
-    for(const [iso,option] of options){option.classList.toggle("selected",iso===wrap.value);option.setAttribute("aria-selected",String(iso===wrap.value))}
-  }
-  function place(){
-    const rect=button.getBoundingClientRect?.();if(!rect)return;
-    if(!list.style)list.style={};
-    const vw=window.innerWidth||390,vh=window.innerHeight||844;
-    const width=Math.min(320,vw-32);
-    list.style.width=width+"px";
-    list.style.left=Math.max(16,Math.min(rect.left,vw-width-16))+"px";
-    const below=vh-rect.bottom-16,above=rect.top-16;
-    if(below>=240||below>=above){list.style.top=(rect.bottom+8)+"px";list.style.bottom="auto";list.style.maxHeight=Math.min(340,Math.max(160,below-8))+"px"}
-    else{list.style.bottom=(vh-rect.top+8)+"px";list.style.top="auto";list.style.maxHeight=Math.min(340,Math.max(160,above-8))+"px"}
-  }
-  function toggle(force){
-    const open=force??list.hidden;
-    list.hidden=!open;button.setAttribute("aria-expanded",String(open));
-    if(open){place();options.get(wrap.value)?.scrollIntoView?.({block:"center"})}
-  }
-  function choose(iso){
-    const changed=iso!==wrap.value;wrap.value=iso;sync();toggle(false);button.focus();
-    if(changed)for(const fn of listeners)fn({target:wrap});
-  }
-  document.addEventListener?.("click",e=>{if(!list.hidden&&wrap.contains&&!wrap.contains(e.target))toggle(false)});
-  window.addEventListener?.("resize",()=>{if(!list.hidden)place()});
-  wrap.addEventListener("keydown",e=>{if(e.key==="Escape")toggle(false)});
-  sync();append(wrap,button,list);
-  return wrap;
-}
 function addPhone(){
   if(!available()){go("login");return}
   const f=field(t("رقم الجوال","Mobile number"),"","tel","");
-  f.i.autocomplete="tel-national";numericField(f,15);
-  const countrySelect=countrySelectEl();
-  f.i.maxLength=countrySelect.value==="SA"?10:15;
-  countrySelect.addEventListener("change",()=>{f.i.maxLength=countrySelect.value==="SA"?10:15;f.i.value=f.i.value.slice(0,f.i.maxLength)});
-  const phoneRow=append(el("div","auth-phone-row"),countrySelect,f.i);phoneRow.dir="ltr";
+  f.i.autocomplete="tel-national";numericField(f,10);
+  const countryCode=el("span","auth-country-code","🇸🇦 +966");
+  countryCode.setAttribute("aria-label",t("السعودية، رمز الدولة +966","Saudi Arabia, country code +966"));
+  const phoneRow=append(el("div","auth-phone-row"),countryCode,f.i);phoneRow.dir="ltr";
   const phoneField=append(el("div","add-phone-field"),el("span","add-phone-label",t("رقم الجوال","Mobile number")),phoneRow);
   const send=primary(t("متابعة","Continue"),async()=>{
     if(send.disabled)return;
-    const phone=e164Phone(f.i.value,COUNTRY_DIAL[countrySelect.value]);
+    const local=normalizedSaudiMobile(f.i.value);
+    const phone=local?"+966"+local.slice(1):null;
     if(!phone){toast(t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format"));return}
     const account=profile,done=beginProfileMutation();if(!done)return;send.disabled=true;
     try{
       const result=await walletRequest("/api/profile/phone/request",{method:"POST",data:{phone}});if(profile!==account)return;
       if(result.status==="already_registered"){toast(t("رقم الجوال مسجل من قبل","This mobile number is already registered"));return}
-      try{localStorage.setItem("repay-country",countrySelect.value)}catch{}
       if(result.status==="pending_saved"){
         const updated=await walletRequest("/api/profile");if(profile!==account)return;profile=updated;closeSheet();render();
         toast(t("ربط الرقم غير متاح حاليا","Mobile linking is not available for this number yet"));return;
@@ -1539,30 +1470,21 @@ function authForm(signup=false,verified=false){
   const lockedEmail=verified?(signupData?.email||profile?.email||null):null;
   if(signup){name=authField(t("الاسم الثنائي","Full name"),"","text",signupData?.fullName||signupPrefill?.fullName||"");name.i.autocomplete="name";name.i.maxLength=80;name.i.required=true;fields.append(name.l);
     email=authField(t("البريد الإلكتروني","Email address"),"","email",lockedEmail||signupData?.email||signupPrefill?.email||"");email.i.autocomplete="email";email.i.maxLength=254;email.i.dir="ltr";email.i.required=true;if(verified){email.i.readOnly=true;email.i.setAttribute("aria-readonly","true")}fields.append(email.l)}
-  const phoneLabel=signup?t("رقم الجوال","Mobile number"):t("رقم الجوال أو البريد الإلكتروني","Mobile number or email");
-  const phone=authField(phoneLabel,"",signup||verified?"tel":"text",verified?(signupData?.pendingPhone?maskedPhone(signupData.pendingPhone):profile?.phone||maskedOtpPhone||""):signup?(signupPrefill?.phone||""):rememberedLogin());
-  phone.i.setAttribute("aria-label",phoneLabel);phone.i.autocomplete=signup||verified?"tel-national":"username";phone.i.required=!verified;
-  phone.i.readOnly=verified||!apiReady;
-  phone.i.addEventListener("input",e=>{if(!e?.isComposing&&/^[+\p{Nd}\s()-]*$/u.test(phone.i.value))RePay.normalizeField(phone.i)});
-  if(signup&&!verified)numericField(phone,15);else{phone.i.dir="ltr";phone.i.classList.add("phone-bidi")}
-  // Login shows no country code: the number is remembered and its context
-  // (Saudi local or international prefix) is accepted as typed. Signup gets
-  // a country picker with every flag and dial code.
-  let countrySelect=null;
-  if(signup&&!verified){
-    countrySelect=countrySelectEl();phone.i.maxLength=countrySelect.value==="SA"?10:15;
-    const phoneRow=append(el("div","auth-phone-row"),countrySelect,phone.l);
-    phoneRow.dir="ltr";fields.append(phoneRow);
-  }else fields.append(phone.l);
+  let phone=null;
+  if(!signup){
+    const phoneLabel=t("رقم الجوال أو البريد الإلكتروني","Mobile number or email");
+    phone=authField(phoneLabel,"","text",rememberedLogin());
+    phone.i.setAttribute("aria-label",phoneLabel);phone.i.autocomplete="username";phone.i.required=true;phone.i.readOnly=!apiReady;
+    phone.i.addEventListener("input",e=>{if(!e?.isComposing&&/^[+\p{Nd}\s()-]*$/u.test(phone.i.value))RePay.normalizeField(phone.i)});
+    phone.i.dir="ltr";phone.i.classList.add("phone-bidi");fields.append(phone.l);
+  }
   if(signup){const c=signupConsent();consent=c.consent;fields.append(c.row)}
-  let alreadyRegistered=false,alreadyRegisteredField=null;
-  const identifier=()=>signup?{phone:e164Phone(phone.i.value,COUNTRY_DIAL[countrySelect?.value||"SA"])}:loginIdentifier(phone.i.value);
-  // Signup phone is required and must be a valid number.
-  const phoneTyped=()=>RePay.digits(phone.i.value).replace(/[^0-9]/g,"").length>0;
+  let alreadyRegistered=false;
+  const identifier=()=>signup?null:loginIdentifier(phone.i.value);
   const valid=()=>{
     if(verified)return apiReady;
     if(!apiReady)return false;
-    if(signup)return !!normalizedName(name.i.value)&&!!normalizedEmail(email.i.value)&&!!identifier().phone;
+    if(signup)return !!normalizedName(name.i.value)&&!!normalizedEmail(email.i.value);
     return !!identifier();
   };
   const send=primary(t("متابعة","Continue"),async()=>{
@@ -1571,36 +1493,31 @@ function authForm(signup=false,verified=false){
     const contactEmail=signup?(verified?lockedEmail:normalizedEmail(email.i.value)):null;
     if(signup&&!fullName){toast(t("أدخل الاسم الأول والأخير","Enter your first and last name"));return}
     if(signup&&!contactEmail){toast(t("صيغة البريد غير صحيحة","Invalid email format"));return}
-    if(signup&&!verified&&!phoneTyped()){toast(t("أدخل رقم الجوال","Enter your mobile number"));return}
-    if(signup&&!verified&&!identifier().phone){toast(t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format"));return}
     if(signup&&!consent.checked){toast(t("وافق على الخصوصية والشروط للمتابعة","Accept the privacy policy and terms to continue"));return}
     if(signup&&!legalVersion){toast(t("نص السياسة والشروط غير متاح بعد","The policy and terms are not available yet"));return}
-    if(signup&&!verified&&alreadyRegistered){rememberLogin(alreadyRegisteredField==="phone"&&identifier().phone?identifier().phone:contactEmail);go("login");return}
+    if(signup&&!verified&&alreadyRegistered){rememberLogin(contactEmail);go("login");return}
     const id=identifier(),local=id?.phone||null;
     if(!verified&&!signup&&!id){const raw=phone.i.value.trim();toast(raw.includes("@")?t("صيغة البريد غير صحيحة","Invalid email format"):t("صيغة رقم الجوال غير صحيحة","Invalid mobile number format"));return}
     const done=beginAuthBusy();if(!done)return;
     send.disabled=true;
     try{
-      // pendingPhone rides along in signupData only: registration itself
-      // sends the four contract fields, linking happens after it succeeds.
-      if(signup)signupData={fullName,email:contactEmail,acceptedTerms:true,legalVersion,...(verified?(signupData?.pendingPhone?{pendingPhone:signupData.pendingPhone}:{}):local?{pendingPhone:local}:{})};
+      // Registration proves email only. Mobile linking is a separate profile action.
+      if(signup)signupData={fullName,email:contactEmail,acceptedTerms:true,legalVersion};
       if(verified){await finishRegistration();return}
       challenge=null;maskedOtpPhone=null;maskedOtpEmail=null;authOrigin=signup?"register":"login";
-      // The signup code goes to the new email; the required phone is sent
-      // for duplicate checking, pending save and the later linking step.
-      const data=signup?{email:contactEmail,...(local?{phone:local}:{}),signup:true,language:lang}:id.email?{email:id.email,language:lang}:{phone:local,language:lang};
+      const data=signup?{email:contactEmail,signup:true,language:lang}:id.email?{email:id.email,language:lang}:{phone:local,language:lang};
       const result=await walletRequest("/api/auth/otp/request",{method:"POST",data});
       if(result.status==="not_registered"){
         // No code was sent and no account exists: go straight to signup,
         // prefilled with what they typed, with no notification.
-        signupPrefill=id.email?{email:id.email}:{phone:local?.startsWith("+966")?"0"+local.slice(4):local};
+        signupPrefill=id?.email?{email:id.email}:null;
         go("register");return}
       if(result.status==="already_registered"){rememberLogin(result.field==="phone"&&local?local:contactEmail);go("login");return}
       else if(result.status!=="sent")throw Error("Unconfirmed challenge");
       setChallenge(result.challengeId);
       if(signup||id.email)maskedOtpEmail=maskedEmail(signup?contactEmail:id.email);
       if(local&&!signup)maskedOtpPhone=maskedPhone(local);
-      if(!signup)rememberLogin(id.email||local);if(signup&&countrySelect)try{localStorage.setItem("repay-country",countrySelect.value)}catch{}
+      if(!signup)rememberLogin(id.email||local);
       go("otp");
     }catch(e){toast(verified&&!e.code&&e.status?t("تعذر إنشاء الحساب، تأكد من بياناتك","Could not create the account, check your details"):apiErrorMessage(e));}
     finally{send.disabled=!valid();done()}
@@ -1610,18 +1527,16 @@ function authForm(signup=false,verified=false){
     request:data=>walletRequest("/api/auth/check",{method:"POST",data}),
     onResult:(result,data)=>{
       alreadyRegistered=!!result&&(result.registered===true||result.available===false);
-      alreadyRegisteredField=alreadyRegistered?(result.field||(data.phone?"phone":"email")):null;
       updateSend();
     }
   });
   const scheduleCheck=()=>{
     if(!signup||verified||!apiReady)return;
-    const contactEmail=normalizedEmail(email.i.value),local=identifier().phone;
-    if(!contactEmail&&!local){duplicateChecker.invalidate();alreadyRegistered=false;alreadyRegisteredField=null;updateSend();return}
-    duplicateChecker.schedule((contactEmail||"")+"|"+(local||""),{...(contactEmail?{email:contactEmail}:{}),...(local?{phone:local}:{})});
+    const contactEmail=normalizedEmail(email.i.value);
+    if(!contactEmail){duplicateChecker.invalidate();alreadyRegistered=false;updateSend();return}
+    duplicateChecker.schedule(contactEmail,{email:contactEmail});
   };
-  for(const f of [name,email,phone].filter(Boolean))f.i.addEventListener("input",()=>{alreadyRegistered=false;alreadyRegisteredField=null;duplicateChecker.invalidate();updateSend();scheduleCheck()});
-  countrySelect?.addEventListener("change",()=>{phone.i.maxLength=countrySelect.value==="SA"?10:15;phone.i.value=phone.i.value.slice(0,phone.i.maxLength);alreadyRegistered=false;alreadyRegisteredField=null;duplicateChecker.invalidate();updateSend();scheduleCheck()});
+  for(const f of [name,email,phone].filter(Boolean))f.i.addEventListener("input",()=>{alreadyRegistered=false;duplicateChecker.invalidate();updateSend();scheduleCheck()});
   if(consent)consent.addEventListener("change",updateSend);
   panel.append(send);
   updateSend();
@@ -1637,21 +1552,12 @@ function login(){authForm(false)}
 function register(){authForm(true)}
 async function finishRegistration(){
   if(!signupData?.acceptedTerms||signupData.legalVersion!==legalVersion||!legalVersion)throw Error("Consent required");
-  const pendingPhone=signupData.pendingPhone||null;
-  const result=await walletRequest("/api/auth/register",{method:"POST",data:{fullName:signupData.fullName,email:signupData.email,acceptedTerms:true,legalVersion,...(pendingPhone?{phone:pendingPhone}:{})}});
+  const result=await walletRequest("/api/auth/register",{method:"POST",data:{fullName:signupData.fullName,email:signupData.email,acceptedTerms:true,legalVersion}});
   if(result.registrationRequired)throw Error("Registration incomplete");
   profile=result;signupData=null;savedCards=null;cardLoadError=false;
-  const destination=afterLoginPage();
-  if(!pendingPhone){go(destination,true);return}
-  if(!pendingPhone.startsWith("+966")){
-    go(destination,true);
-    toast(t("ربط الرقم غير متاح حاليا","Mobile linking is not available for this number yet"));
-    return;
-  }
-  // Saudi number given at signup: link it now by SMS code. The account
-  // already works email-only, so any failure here just defers linking.
-  await startPhoneLink(pendingPhone,destination);
+  go(afterLoginPage(),true);
 }
+
 async function startPhoneLink(phone,destination="profile"){
   try{
     const link=await walletRequest("/api/profile/phone/request",{method:"POST",data:{phone}});
