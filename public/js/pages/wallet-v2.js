@@ -710,37 +710,40 @@ function cardDetailScreen(){
 const paymentId=value=>/^[A-Za-z0-9_-]{1,160}$/.test(value||"")?value:null;
 const transactionPathId=()=>paymentId(location.pathname.match(/^\/transactions\/([A-Za-z0-9_-]{1,160})\/?$/)?.[1]||"");
 function resetPayments(){paymentItems=null;paymentCursor=null;paymentLoading=false;paymentMissing=false;paymentError=false;paymentOpened=null}
-function paymentStatus(value){if(value==="success"||value==="paid")return "success";if(value==="failed"||value==="rejected"||value==="pending")return value;return null}
+const paymentStatuses=["pending","needs_cvv","needs_customer_action","filled","failed","denied","expired"];
+function paymentStatus(value){return paymentStatuses.includes(value)?value:null}
+function paymentTone(status){if(status==="filled")return "success";if(status==="failed"||status==="denied"||status==="expired")return "failed";return "pending"}
+function paymentOpen(payment){return payment.approvalUrl&&(payment.status==="pending"||payment.status==="needs_cvv")}
 function parsePayment(item){
-  if(!item||typeof item!=="object")return null;
-  const source=item.item&&typeof item.item==="object"?item.item:item;
-  const id=paymentId(source.id),status=paymentStatus(source.status);
-  if(!id||!status||!Number.isSafeInteger(source.amountMinor)||source.amountMinor<0)return null;
-  if(source.currency&&source.currency!=="SAR")return null;
-  const createdAt=typeof source.createdAt==="string"?source.createdAt:typeof source.updatedAt==="string"?source.updatedAt:"";
+  if(!item||typeof item!=="object"||Array.isArray(item))return null;
+  const id=paymentId(item.id),status=paymentStatus(item.status);
+  if(!id||!status||!Number.isSafeInteger(item.amountMinor)||item.amountMinor<0)return null;
+  if(item.currency&&item.currency!=="SAR")return null;
+  const createdAt=typeof item.createdAt==="string"?item.createdAt:typeof item.updatedAt==="string"?item.updatedAt:"";
   if(createdAt&&!Number.isFinite(Date.parse(createdAt)))return null;
-  const agent=source.agent&&typeof source.agent==="object"?source.agent:{};
-  const last4=typeof source.last4==="string"&&/^\d{4}$/.test(source.last4)?source.last4:"";
-  return {id,status,amountMinor:source.amountMinor,createdAt,failureReason:typeof source.failureReason==="string"?source.failureReason:"",failureLabel:source.failureLabel&&typeof source.failureLabel==="object"?source.failureLabel:null,agentName:typeof agent.name==="string"?agent.name:typeof source.agentName==="string"?source.agentName:"",agentVerified:agent.verified!==false&&source.agentVerified!==false,merchantName:typeof source.merchantName==="string"?source.merchantName:"",merchantHost:typeof source.merchantHost==="string"?source.merchantHost:"",productName:typeof source.productName==="string"?source.productName:"",brand:typeof source.brand==="string"?source.brand:"",last4,paymentReference:typeof source.paymentReference==="string"?source.paymentReference:"",approvalUrl:typeof source.approvalUrl==="string"?source.approvalUrl:""};
+  const last4=typeof item.cardLast4==="string"&&/^\d{4}$/.test(item.cardLast4)?item.cardLast4:"";
+  const label=item.failureReasonLabel&&typeof item.failureReasonLabel==="object"?item.failureReasonLabel:null;
+  return {id,status,amountMinor:item.amountMinor,createdAt,updatedAt:typeof item.updatedAt==="string"?item.updatedAt:"",failureReason:typeof item.failureReason==="string"?item.failureReason:"",failureReasonLabel:label,agentName:typeof item.agentName==="string"?item.agentName:"",agentVerified:item.agentVerified!==false,merchantName:typeof item.merchantName==="string"?item.merchantName:"",merchantHost:typeof item.merchantHost==="string"?item.merchantHost:"",productName:typeof item.productName==="string"?item.productName:"",brand:typeof item.cardBrand==="string"?item.cardBrand:"",last4,paymentReference:typeof item.paymentReference==="string"?item.paymentReference:"",approvalUrl:typeof item.approvalUrl==="string"?item.approvalUrl:""};
 }
-function paymentFailure(payment){const label=payment.failureLabel;const localized=label&&typeof label[lang]==="string"?label[lang].trim():"";return localized||payment.failureReason}
+function paymentFailure(payment){const label=payment.failureReasonLabel;return label&&typeof label[lang]==="string"?label[lang].trim():""}
 function paymentWhen(value){if(!value)return "";try{return new Intl.DateTimeFormat(lang==="ar"?"ar-SA-u-ca-gregory":"en-GB",{day:"numeric",month:"long",hour:"numeric",minute:"2-digit",hour12:true,timeZone:"Asia/Riyadh"}).format(new Date(value))}catch{return ""}}
-function paymentStatusLabel(status){return {success:t("ناجحة","Successful"),failed:t("فاشلة","Failed"),rejected:t("مرفوضة","Rejected"),pending:t("قيد الانتظار","Pending")}[status]||status}
+function paymentStatusLabel(status){return {pending:t("قيد الانتظار","Pending"),needs_cvv:t("بانتظار الرمز","Needs code"),needs_customer_action:t("بانتظار التحقق","Needs verification"),filled:t("ناجحة","Successful"),failed:t("فاشلة","Failed"),denied:t("مرفوضة","Denied"),expired:t("منتهية","Expired")}[status]||status}
 function paymentMerchant(payment){return payment.merchantName||payment.merchantHost}
 function paymentCard(payment){const brand=approvalBrandLabel(payment.brand);return payment.last4?brand+" •••• "+payment.last4:brand}
+function paymentTime(payment){return Date.parse(payment.createdAt||payment.updatedAt||"")||0}
+function sortPayments(rows){return rows.slice().sort((a,b)=>paymentTime(b)-paymentTime(a)||b.id.localeCompare(a.id))}
 function paymentApprovalId(payment){
-  const raw=payment.approvalUrl||"";
-  if(raw){
-    try{
-      const url=new URL(raw,location.origin);
-      if(url.origin===location.origin||url.hostname==="wallet.repay.sa"){
-        const pathId=url.pathname.match(/^\/approval\/([a-f0-9]{32})\/?$/)?.[1];
-        const queryId=reviewId(url.searchParams.get("id"));
-        if(pathId||queryId)return pathId||queryId;
-      }
-    }catch{}
-  }
-  return reviewId(payment.id);
+  let raw=payment.approvalUrl||"";
+  if(!raw)return null;
+  const origin=typeof location.origin==="string"?location.origin:"";
+  if(raw.startsWith("https://wallet.repay.sa/"))raw=raw.slice("https://wallet.repay.sa".length);
+  else if(origin&&raw.startsWith(origin+"/"))raw=raw.slice(origin.length);
+  else if(!raw.startsWith("/"))return null;
+  const path=raw.split("#")[0];
+  const pathId=path.match(/^\/approval\/([a-f0-9]{32})\/?$/)?.[1];
+  if(pathId)return pathId;
+  const query=path.match(/^\/approval\/?\?([^#]*)$/);
+  return query?reviewId(new URLSearchParams(query[1]).get("id")):null;
 }
 function paymentsQuery(cursor){const query=new URLSearchParams({limit:"20"});if(cursor)query.set("cursor",cursor);return "/api/wallet/payments?"+query.toString()}
 function loadPayments(more=false){
@@ -751,11 +754,11 @@ function loadPayments(more=false){
   paymentLoading=true;if(!more)paymentError=false;
   walletRequest(paymentsQuery(cursor)).then(payload=>{
     if(profile!==account)return;
-    if(!payload||!Array.isArray(payload.items)||payload.items.length>100)throw Error();
-    const next=payload.items.map(parsePayment);
+    if(!payload||!Array.isArray(payload.payments)||payload.payments.length>100)throw Error();
+    const next=payload.payments.map(parsePayment);
     if(next.some(item=>!item))throw Error();
     const seen=new Set((more?paymentItems||[]:[]).map(item=>item.id));
-    paymentItems=[...(more?paymentItems||[]:[]),...next.filter(item=>!seen.has(item.id))];
+    paymentItems=sortPayments([...(more?paymentItems||[]:[]),...next.filter(item=>!seen.has(item.id))]);
     paymentCursor=paymentId(payload.nextCursor)||null;
     paymentMissing=false;paymentError=false;
   }).catch(error=>{
@@ -782,15 +785,15 @@ function showPaymentDetails(payment){
   if(payment.brand||payment.last4){const cardRow=row(t("البطاقة","Card"),paymentCard(payment));const cardValue=cardRow.querySelector(".value span");if(cardValue){cardValue.dir="ltr";cardValue.classList.add("masked-card")}rows.push(cardRow)}
   if(payment.createdAt)rows.push(row(t("الوقت","Time"),paymentWhen(payment.createdAt)));
   rows.push(row(t("الحالة","Status"),paymentStatusLabel(payment.status)));
-  if((payment.status==="failed"||payment.status==="rejected")&&paymentFailure(payment))rows.push(row(t("السبب","Reason"),paymentFailure(payment)));
+  if(paymentFailure(payment))rows.push(row(t("السبب","Reason"),paymentFailure(payment)));
   if(payment.paymentReference)rows.push(row(t("المرجع","Reference"),payment.paymentReference));
   const actions=[group(...rows)];
-  if(payment.status==="pending"&&paymentApprovalId(payment))actions.push(primary(t("فتح طلب الموافقة","Open approval request"),()=>openPaymentApproval(payment)));
+  if(paymentOpen(payment)&&paymentApprovalId(payment))actions.push(primary(t("فتح طلب الموافقة","Open approval request"),()=>openPaymentApproval(payment)));
   actions.push(secondary(t("إغلاق","Close"),closePaymentDetails));
   sheet(t("تفاصيل العملية","Payment details"),"",actions,{native:true});
 }
 function openPayment(payment){
-  if(payment.status==="pending"&&openPaymentApproval(payment))return;
+  if(paymentOpen(payment)&&openPaymentApproval(payment))return;
   showPaymentDetails(payment);
   walletRequest("/api/wallet/payments/"+encodeURIComponent(payment.id)).then(payload=>{
     const fresh=parsePayment(payload);if(!fresh||paymentOpened!==payment.id)return;
@@ -805,13 +808,13 @@ function paymentRow(payment){
   const head=el("div","txn-head");
   if(payment.agentName)head.append(el("strong","",payment.agentName));
   if(!payment.agentVerified)head.append(el("span","test-tag txn-unverified",t("غير موثّق","Unverified")));
-  head.append(el("span","txn-status "+payment.status,paymentStatusLabel(payment.status)));
+  head.append(el("span","txn-status "+paymentTone(payment.status),paymentStatusLabel(payment.status)));
   const copy=append(el("div","stack"),head);
   const merchant=paymentMerchant(payment),meta=[merchant,payment.productName].filter(Boolean).join(" · ");
   if(meta)copy.append(el("small","",meta));
   if(payment.brand||payment.last4){const card=el("small","masked-card",paymentCard(payment));card.dir="ltr";copy.append(card)}
   if(payment.createdAt)copy.append(el("small","",paymentWhen(payment.createdAt)));
-  if(payment.status==="failed"&&paymentFailure(payment))copy.append(el("small","txn-fail",paymentFailure(payment)));
+  if(payment.status!=="filled"&&paymentFailure(payment))copy.append(el("small","txn-fail",paymentFailure(payment)));
   return append(button,mark,copy,money(RePay.money(payment.amountMinor),true));
 }
 function transactionScreen(){
@@ -829,8 +832,8 @@ function transactionScreen(){
   const detailId=transactionPathId();
   if(detailId&&!modal&&paymentOpened!==detailId){
     const found=paymentItems.find(item=>item.id===detailId);
-    if(found){if(found.status==="pending"&&paymentApprovalId(found))openPaymentApproval(found);else showPaymentDetails(found)}
-    else walletRequest("/api/wallet/payments/"+encodeURIComponent(detailId)).then(payload=>{const fresh=parsePayment(payload);if(!fresh||transactionPathId()!==detailId)return;if(fresh.status==="pending"&&paymentApprovalId(fresh))openPaymentApproval(fresh);else showPaymentDetails(fresh)}).catch(()=>{});
+    if(found){if(paymentOpen(found)&&paymentApprovalId(found))openPaymentApproval(found);else showPaymentDetails(found)}
+    else walletRequest("/api/wallet/payments/"+encodeURIComponent(detailId)).then(payload=>{const fresh=parsePayment(payload);if(!fresh||transactionPathId()!==detailId)return;if(paymentOpen(fresh)&&paymentApprovalId(fresh))openPaymentApproval(fresh);else showPaymentDetails(fresh)}).catch(()=>{});
   }
 }
 const subscriptionController=window.RePaySubscriptions.createController({root,overlay,el,append,btn,image,title,muted,money,nav,primary,secondary,sheet,closeSheet,toast,t,go,renderWallet:render,getProfile:()=>profile,getLang:()=>lang,currentPage:page,api:(...args)=>walletRequest(...args)});

@@ -2188,10 +2188,10 @@ test('duplicate vault card shows the existing add-card message and missing actio
 });
 
 const paymentFixtures=[
-  {id:'pay_success',createdAt:'2026-12-20T11:37:00.000Z',updatedAt:'2026-12-20T11:38:00.000Z',status:'success',failureReason:null,failureLabel:null,agent:{name:'Grok',verified:true,agentKey:'grok'},merchantName:'متجر النور',merchantHost:'noor.example',productName:'سماعات',amountMinor:24900,currency:'SAR',brand:'Visa',last4:'4242',paymentReference:'ref_success',approvalUrl:null},
-  {id:'pay_failed',createdAt:'2026-12-21T08:10:00.000Z',updatedAt:'2026-12-21T08:11:00.000Z',status:'failed',failureReason:'insufficient_funds',failureLabel:{ar:'الرصيد غير كافٍ',en:'Insufficient funds'},agent:{name:'Claude',verified:false,agentKey:'claude'},merchantName:'Jarir',merchantHost:'jarir.example',productName:'Keyboard',amountMinor:65000,currency:'SAR',brand:'mada',last4:'0002',paymentReference:'ref_failed',approvalUrl:null},
-  {id:'pay_rejected',createdAt:'2026-12-22T15:05:00.000Z',updatedAt:'2026-12-22T15:06:00.000Z',status:'rejected',failureReason:'user_denied',failureLabel:{ar:'رفض العميل العملية',en:'Customer rejected the payment'},agent:{name:'ChatGPT',verified:true,agentKey:'chatgpt'},merchantName:'Extra',merchantHost:'extra.example',productName:'Monitor',amountMinor:120000,currency:'SAR',brand:'Mastercard',last4:'4444',paymentReference:'ref_rejected',approvalUrl:null},
-  {id:'a'.repeat(32),createdAt:'2026-12-23T09:00:00.000Z',updatedAt:'2026-12-23T09:00:00.000Z',status:'pending',failureReason:null,failureLabel:null,agent:{name:'Gemini',verified:true,agentKey:'gemini'},merchantName:'Noon',merchantHost:'noon.example',productName:'Charger',amountMinor:8900,currency:'SAR',brand:'Visa',last4:'1111',paymentReference:null,approvalUrl:'/approval/?id='+'a'.repeat(32)}
+  {id:'pay_success',createdAt:'2026-12-20T11:37:00.000Z',updatedAt:'2026-12-20T11:38:00.000Z',status:'filled',failureReason:null,failureReasonLabel:null,agentName:'Grok',agentVerified:true,agentKey:'grok',merchantName:'متجر النور',merchantHost:'noor.example',productName:'سماعات',amountMinor:24900,currency:'SAR',cardBrand:'Visa',cardLast4:'4242',paymentReference:'ref_success',approvalUrl:null},
+  {id:'pay_failed',createdAt:'2026-12-21T08:10:00.000Z',updatedAt:'2026-12-21T08:11:00.000Z',status:'failed',failureReason:'bank_declined',failureReasonLabel:{ar:'رفض البنك العملية',en:'The bank declined the payment'},agentName:'Claude',agentVerified:false,agentKey:'claude',merchantName:'Jarir',merchantHost:'jarir.example',productName:'Keyboard',amountMinor:65000,currency:'SAR',cardBrand:'mada',cardLast4:'0002',paymentReference:'ref_failed',approvalUrl:null},
+  {id:'pay_rejected',createdAt:'2026-12-22T15:05:00.000Z',updatedAt:'2026-12-22T15:06:00.000Z',status:'denied',failureReason:'customer_denied',failureReasonLabel:{ar:'رفض العميل العملية',en:'Customer rejected the payment'},agentName:'ChatGPT',agentVerified:true,agentKey:'chatgpt',merchantName:'Extra',merchantHost:'extra.example',productName:'Monitor',amountMinor:120000,currency:'SAR',cardBrand:'Mastercard',cardLast4:'4444',paymentReference:'ref_rejected',approvalUrl:null},
+  {id:'a'.repeat(32),createdAt:'2026-12-23T09:00:00.000Z',updatedAt:'2026-12-23T09:00:00.000Z',status:'pending',failureReason:null,failureReasonLabel:null,agentName:'Gemini',agentVerified:true,agentKey:'gemini',merchantName:'Noon',merchantHost:'noon.example',productName:'Charger',amountMinor:8900,currency:'SAR',cardBrand:'Visa',cardLast4:'1111',paymentReference:null,approvalUrl:'/approval/?id='+'a'.repeat(32)}
 ];
 for(const lang of ['ar','en'])test(lang+' transactions list agent payments and open details or approval',async()=>{
   const calls=[];
@@ -2199,7 +2199,7 @@ for(const lang of ['ar','en'])test(lang+' transactions list agent payments and o
     calls.push(path);
     if(path==='/api/session')return {csrfToken:'test'};
     if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
-    if(path==='/api/wallet/payments?limit=20')return {items:paymentFixtures,nextCursor:null};
+    if(path==='/api/wallet/payments?limit=20')return {payments:paymentFixtures,nextCursor:null};
     if(path==='/api/wallet/payments/pay_failed')return paymentFixtures[1];
     if(path==='/api/wallet/approvals/'+'a'.repeat(32))return {id:'a'.repeat(32),merchantId:'shop',merchantName:'Noon',amountMinor:8900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'1111',agentName:'Gemini',productName:'Charger'};
     if(path==='/api/wallet/vault/status'){const error=Error('missing');error.status=404;throw error}
@@ -2218,29 +2218,28 @@ for(const lang of ['ar','en'])test(lang+' transactions list agent payments and o
   assert.match(root.textContent,/4242/);
   assert.match(root.textContent,lang==='ar'?/ناجحة/:/Successful/);
   assert.match(root.textContent,lang==='ar'?/فاشلة/:/Failed/);
-  assert.match(root.textContent,lang==='ar'?/مرفوضة/:/Rejected/);
+  assert.match(root.textContent,lang==='ar'?/مرفوضة/:/Denied/);
   assert.match(root.textContent,lang==='ar'?/قيد الانتظار/:/Pending/);
-  assert.match(root.textContent,lang==='ar'?/الرصيد غير كافٍ/:/Insufficient funds/);
-  assert.equal(root.querySelector('.txn-status.success')?.textContent,lang==='ar'?'ناجحة':'Successful');
-  assert.equal(root.querySelector('.txn-status.failed')?.textContent,lang==='ar'?'فاشلة':'Failed');
-  assert.equal(root.querySelector('.txn-status.rejected')?.textContent,lang==='ar'?'مرفوضة':'Rejected');
-  assert.equal(root.querySelector('.txn-status.pending')?.textContent,lang==='ar'?'قيد الانتظار':'Pending');
-  root.querySelectorAll('.txn')[1].click();
+  assert.match(root.textContent,lang==='ar'?/رفض البنك العملية/:/The bank declined the payment/);
+  assert.equal(root.querySelectorAll('.txn')[0].textContent.includes('Gemini'),true);
+  const statuses=root.querySelectorAll('.txn-status').map(node=>node.textContent);
+  assert.deepEqual(statuses,lang==='ar'?['قيد الانتظار','مرفوضة','فاشلة','ناجحة']:['Pending','Denied','Failed','Successful']);
+  root.querySelectorAll('.txn')[2].click();
   await settled();await settled();
   assert.equal(location.pathname,'/transactions/pay_failed/');
   assert.match(overlay.textContent,lang==='ar'?/تفاصيل العملية/:/Payment details/);
   assert.match(overlay.textContent,/Claude/);
-  assert.match(overlay.textContent,lang==='ar'?/الرصيد غير كافٍ/:/Insufficient funds/);
+  assert.match(overlay.textContent,lang==='ar'?/رفض البنك العملية/:/The bank declined the payment/);
   overlay.querySelector('.pill').click();
   await settled();
   assert.equal(location.pathname,'/transactions/');
-  root.querySelectorAll('.txn')[3].click();
+  root.querySelectorAll('.txn')[0].click();
   await settled();await settled();
   assert.equal(location.pathname,'/approval/');
   assert.equal(location.search,'?id='+'a'.repeat(32));
 });
 for(const lang of ['ar','en'])test(lang+' transactions empty payments stay empty',async()=>{
-  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/payments?limit=20')return {items:[],nextCursor:null};throw Error('unexpected '+path)};
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/payments?limit=20')return {payments:[],nextCursor:null};throw Error('unexpected '+path)};
   const {root}=runtime(lang,'/transactions/',{api});await settled();await settled();
   assert.equal(root.querySelectorAll('.txn').length,0);
   assert.match(root.textContent,lang==='ar'?/لا توجد عمليات حاليًا لعرضها/:/No activity to display yet/);
