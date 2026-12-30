@@ -149,8 +149,8 @@ for(const lang of ['ar','en'])test(lang+' subscriptions row sits under cards and
   const {root,location}=runtime(lang,'/',{api});await settled();await settled();
   const labels=root.querySelectorAll('.settings-row').map(row=>row.querySelector('strong').textContent);
   const expected=lang==='ar'?['البطاقات','العمليات','الاشتراكات']:['Cards','Transactions','Subscriptions'];
-  assert.deepEqual(labels.slice(4,7),expected);
-  const row=root.querySelectorAll('.settings-row')[6];
+  assert.deepEqual(labels.slice(5,8),expected);
+  const row=root.querySelectorAll('.settings-row')[7];
   assert.ok(row.querySelector('.icon-subscription'));
   row.click();
   assert.equal(location.pathname,'/subscriptions/');
@@ -207,7 +207,7 @@ for(const lang of ["ar","en"])test(lang+" production query cannot activate previ
     assert.equal(root.querySelectorAll(".approval-actions").length,0);
     if(path==="/cards/add/")assert.equal(root.querySelectorAll("input").length,0);
   }
-  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/vault/status"||p==="/api/wallet/test-cards"||p==="/api/subscriptions"||p==="/api/wallet/agents/connections"||String(p).startsWith("/api/wallet/payments")));
+  assert.ok(calls.every(p=>p==="/api/session"||p==="/api/profile"||p==="/api/wallet/vault/status"||p==="/api/wallet/test-cards"||p==="/api/subscriptions"||p==="/api/wallet/agents/connections"||p==="/api/wallet/passkeys"||String(p).startsWith("/api/wallet/payments")));
 });
 for(const lang of ['ar','en'])for(const failure of ['bootstrap-503','profile-network','profile-503','invalid-profile'])
 test(lang+' startup '+failure+' preserves route and retries without new login',async()=>{
@@ -233,7 +233,7 @@ test(lang+' startup '+failure+' preserves route and retries without new login',a
   blocked=false;root.querySelector('.primary').click();await settled();await settled();
   assert.equal(location.pathname,'/');
   assert.ok(root.querySelector('.settings-row'),'actual profile loads after retry');
-  assert.ok(calls.every(p=>p==='/api/session'||p==='/api/profile'),'only safe GETs are retried');
+  assert.ok(calls.every(p=>p==='/api/session'||p==='/api/profile'||p==='/api/wallet/passkeys'),'only safe GETs are retried');
 });
 test('true 401 is still anonymous and prepares fresh sign-in bootstrap',async()=>{
   const calls=[];const api=async path=>{calls.push(path);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error('Unauthorized'),{status:401});throw Error('unexpected')};
@@ -1022,7 +1022,7 @@ test('settings rows use uploaded-style inline SVG icons and country list is fixe
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',emailVerified:true,phone:'0512 XXXX 5678',phoneVerified:true,pendingPhone:null,registrationRequired:false};throw Error('unexpected '+path)};
   const {root,overlay,document}=runtime('ar','/',{preview:false,api});
   await settled();await settled();
-  assert.deepEqual(root.querySelectorAll('.settings-icon').map(i=>i.dataset.icon),['person','mail','phone','agents','card','list','subscription','globe','lock','document']);
+  assert.deepEqual(root.querySelectorAll('.settings-icon').map(i=>i.dataset.icon),['person','mail','phone','passkey','agents','card','list','subscription','globe','lock','document']);
   // Real SVG DOM nodes, not CSS mask data-URIs: page CSP img-src 'self'
   // blocks data: masks, which kept new icons from rendering live.
   for(const icon of root.querySelectorAll('.settings-icon'))assert.ok(icon.querySelector('svg'),'svg node for '+icon.dataset.icon);
@@ -1279,10 +1279,10 @@ for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local
   const api=async(path)=>{calls.push(path);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/agents/connections'){const e=Error('missing');e.status=404;throw e}throw Error('unexpected '+path)};
   const {root,location,document,overlay}=runtime(lang,'/',{api});await settled();await settled();
   const rows=root.querySelectorAll('.settings-row');
-  assert.equal(rows[3].querySelector('strong').textContent,lang==='ar'?'وكلاء الذكاء الاصطناعي':'AI Agents');
-  assert.ok(rows[3].querySelector('.icon-agents'));
-  assert.equal(rows[4].querySelector('strong').textContent,lang==='ar'?'البطاقات':'Cards');
-  rows[3].click();await settled();await settled();assert.equal(location.pathname,'/agents/');
+  assert.equal(rows[4].querySelector('strong').textContent,lang==='ar'?'وكلاء الذكاء الاصطناعي':'AI Agents');
+  assert.ok(rows[4].querySelector('.icon-agents'));
+  assert.equal(rows[5].querySelector('strong').textContent,lang==='ar'?'البطاقات':'Cards');
+  rows[4].click();await settled();await settled();assert.equal(location.pathname,'/agents/');
   const tiles=root.querySelectorAll('.agent-tile');
   assert.deepEqual(tiles.map(t=>t.querySelector('.agent-name').textContent),['ChatGPT','Claude','Muse','Gemini','Grok','Other']);
   for(const tile of tiles){
@@ -2432,6 +2432,62 @@ test('approval failed and denied results hide the decision controls',async()=>{
   assert.equal(denied.root.querySelector('.approval-result strong').textContent,'تم الرفض');
   assert.equal(denied.root.querySelector('input'),null);
   assert.equal(denied.root.querySelector('.approval-actions'),null);
+});
+test('profile passkey row opens the sheet, registers with replaceExisting, and deletes only when more than one remains',async()=>{
+  const calls=[];
+  let keys=[{id:'cred_iphone_1',createdAt:'2026-12-20T12:00:00.000Z',lastUsedAt:'2026-12-29T09:00:00.000Z',label:'iPhone'},{id:'cred_mac_0002',createdAt:'2026-12-21T12:00:00.000Z',lastUsedAt:null,label:null}];
+  const created={id:'cred-new',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,attestationObject:new Uint8Array([7]).buffer,getTransports:()=>[]},getClientExtensionResults:()=>({})};
+  const api=async(path,options)=>{
+    calls.push([path,options?.method||'GET',options?.data]);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    if(path==='/api/wallet/passkeys')return keys;
+    if(path==='/api/wallet/passkeys/register/options'&&options?.method==='POST')return {challenge:'AQIDBA',rp:{id:'wallet.repay.sa'},user:{id:'AQID',name:'9665',displayName:'RePay'}};
+    if(path==='/api/wallet/passkeys/register/verify'&&options?.method==='POST'){keys=[{id:'cred_new_0001',createdAt:'2026-12-30T12:00:00.000Z',lastUsedAt:null,label:'iPhone'}];return {ok:true}}
+    if(path==='/api/wallet/passkeys/cred_mac_0002'&&options?.method==='DELETE'){keys=keys.filter(item=>item.id!=='cred_mac_0002');return {}}
+    throw Error('unexpected '+path);
+  };
+  const page=runtime('ar','/',{api,credentials:{create:async()=>created}});
+  await settled();await settled();await settled();
+  const row=page.root.querySelectorAll('.settings-row').find(item=>item.textContent.includes('البصمة / Face ID'));
+  assert.ok(row);
+  assert.match(row.textContent,/مفعّلة · آخر استخدام/);
+  row.click();
+  assert.match(page.overlay.textContent,/iPhone/);
+  assert.match(page.overlay.textContent,/هذا الجهاز/);
+  assert.equal(page.overlay.querySelectorAll('.passkey-delete').length,2);
+  page.overlay.querySelectorAll('.passkey-delete')[1].click();
+  await settled();await settled();
+  assert.equal(calls.some(call=>call[0]==='/api/wallet/passkeys/cred_mac_0002'&&call[1]==='DELETE'),true);
+  page.root.querySelectorAll('.settings-row').find(item=>item.textContent.includes('البصمة / Face ID')).click();
+  assert.equal(page.overlay.querySelectorAll('.passkey-delete').length,0);
+  assert.equal(page.overlay.querySelector('.primary').textContent,'تسجيل البصمة من جديد');
+  page.overlay.querySelector('.primary').click();
+  await settled();await settled();await settled();
+  const options=calls.find(call=>call[0]==='/api/wallet/passkeys/register/options');
+  const verify=calls.find(call=>call[0]==='/api/wallet/passkeys/register/verify');
+  assert.equal(options[2].replaceExisting,true);
+  assert.equal(verify[2].replaceExisting,true);
+  assert.equal(page.document.querySelector('.toast').textContent,'تم تسجيل البصمة');
+});
+test('passkey registration cancel stays on the sheet',async()=>{
+  const api=async(path)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    if(path==='/api/wallet/passkeys')return [];
+    if(path==='/api/wallet/passkeys/register/options')return {challenge:'AQIDBA',user:{id:'AQID',name:'9665',displayName:'RePay'}};
+    throw Error('unexpected '+path);
+  };
+  const page=runtime('en','/',{api,credentials:{create:async()=>{const error=Error('cancel');error.name='NotAllowedError';throw error}}});
+  await settled();await settled();await settled();
+  const row=page.root.querySelectorAll('.settings-row').find(item=>item.textContent.includes('Fingerprint / Face ID'));
+  assert.match(row.textContent,/Not enabled/);
+  row.click();
+  assert.equal(page.overlay.querySelector('.primary').textContent,'Turn on fingerprint');
+  page.overlay.querySelector('.primary').click();
+  await settled();await settled();
+  assert.equal(page.document.querySelector('.toast').textContent,'Verification failed, try again');
+  assert.ok(page.overlay.querySelector('.primary'));
 });
 for(const lang of ['ar','en'])test(lang+' transactions empty payments stay empty',async()=>{
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/payments?limit=20')return {payments:[],nextCursor:null};throw Error('unexpected '+path)};
