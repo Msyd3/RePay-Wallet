@@ -1850,8 +1850,12 @@ test('vault approval loads quote and single-tap approve posts bound decision wit
   assert.equal(decision[2].cvv,'123');
   assert.equal(decision[2].webauthn.id,'cred-1');
   assert.equal(calls.filter(c=>c[1]==='POST'&&String(c[0]).endsWith('/decision')).length,1);
-  assert.match(root.textContent,/تمت الموافقة بالبصمة/);
   assert.match(root.textContent,/تم الدفع/);
+  assert.match(root.textContent,/تمت الموافقة بالبصمة/);
+  assert.equal(root.querySelector('.approval-result strong').textContent,'تم الدفع');
+  assert.equal(root.querySelector('input'),null);
+  assert.equal(root.querySelector('.approval-actions'),null);
+  assert.equal(root.querySelector('.approval-change-card'),null);
 });
 
 test('expired and reused vault approvals leave to the existing expired and failure pages',async()=>{
@@ -2048,6 +2052,14 @@ test('approval card picker returns the chosen card and sends cardId only on appr
   const picker=runtime('ar','/cards/',{api,credentials:{get:async()=>asserted},search:'?select=1&return='+encodeURIComponent('/approval/'+vaultApprovalId+'/')});
   await settled();await settled();await settled();
   assert.equal(picker.root.querySelector('h1').textContent,'اختر بطاقة');
+  assert.equal(picker.root.querySelector('.card-add-return'),null);
+  const pickerAdd=picker.root.querySelectorAll('.nav .icon-btn')[1];
+  assert.equal(pickerAdd.getAttribute('aria-label'),'إضافة بطاقة');
+  pickerAdd.click();
+  assert.equal(picker.location.pathname,'/cards/add/');
+  assert.equal(picker.location.search,'?return='+encodeURIComponent('/approval/'+vaultApprovalId+'/'));
+  picker.history.back();
+  await settled();await settled();
   picker.root.querySelectorAll('.card-list-row')[1].click();
   await settled();await settled();await settled();
   assert.equal(picker.location.pathname,'/approval/');
@@ -2386,6 +2398,40 @@ test('expired handoff stays on the store screen',async()=>{
   const {root}=runtime('ar','/handoff/',{api,search:'?id='+handoffId});
   await settled();await settled();await settled();
   assert.match(root.textContent,/انتهت صلاحية جلسة المتجر/);
+});
+test('approval failed and denied results hide the decision controls',async()=>{
+  const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',agentName:'Claude',agentKey:'claude',passkeyRegistered:true,amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+  const asserted={id:'cred-1',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,authenticatorData:new Uint8Array([7]).buffer,signature:new Uint8Array([8]).buffer,userHandle:null},getClientExtensionResults:()=>({})};
+  const failed=runtime('ar','/approval/',{api:vaultApi([],(path)=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'failed',failureReason:'bank_declined',failureReasonLabel:{ar:'رفض البنك العملية',en:'The bank declined the payment'},brand:'Visa',last4:'0002'};
+    throw Error('unexpected '+path);
+  }),credentials:{get:async()=>asserted},search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  failed.root.querySelector('input').value='123';
+  failed.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
+  failed.root.querySelector('.approval-actions .primary').click();
+  await settled();await settled();await settled();await settled();
+  assert.equal(failed.root.querySelector('.approval-result strong').textContent,'تعذر إكمال الدفع');
+  assert.match(failed.root.textContent,/رفض البنك العملية/);
+  assert.match(failed.root.textContent,/لم يتم خصم أي مبلغ/);
+  assert.doesNotMatch(failed.root.querySelector('.approval-result strong').textContent,/بصمة/);
+  assert.equal(failed.root.querySelector('input'),null);
+  assert.equal(failed.root.querySelector('.approval-actions'),null);
+  assert.equal(failed.root.querySelector('.approval-return .primary').textContent,'الرجوع إلى Claude');
+
+  const denied=runtime('ar','/approval/',{api:vaultApi([],(path)=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'denied',brand:'Visa',last4:'0002'};
+    throw Error('unexpected '+path);
+  }),search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  denied.root.querySelector('.approval-actions button').click();
+  await settled();await settled();
+  assert.equal(denied.root.querySelector('.approval-result strong').textContent,'تم الرفض');
+  assert.equal(denied.root.querySelector('input'),null);
+  assert.equal(denied.root.querySelector('.approval-actions'),null);
 });
 for(const lang of ['ar','en'])test(lang+' transactions empty payments stay empty',async()=>{
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/payments?limit=20')return {payments:[],nextCursor:null};throw Error('unexpected '+path)};

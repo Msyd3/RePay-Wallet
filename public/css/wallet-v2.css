@@ -48,7 +48,11 @@ button.txn{width:100%;min-height:var(--btn-touch);text-align:start}
 .approval-result{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 16px;text-align:center;background:var(--surface);border-radius:24px}
 .approval-result-mark{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#e7f6f3;color:#197d70;font-size:22px;font-weight:700}
 .approval-result.denied .approval-result-mark{background:#ffe8e6;color:var(--red)}
-.approval-result-status{font-size:15px}
+.approval-result-status,.approval-result-note,.approval-biometric-note,.approval-return-note{font-size:15px}
+.approval-biometric-note{color:var(--muted);font-size:13px}
+.approval-result-spinner{width:28px;height:28px}
+.approval-return{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.approval-return .pill{width:100%}
 .txn .masked-card{display:block;text-align:start}
 [dir=rtl] .txn .masked-card{text-align:right}
 .test-card-picker{width:100%;font-size:14px;display:flex;flex-direction:column;gap:4px}

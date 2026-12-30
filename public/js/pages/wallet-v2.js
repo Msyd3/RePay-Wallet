@@ -27,6 +27,7 @@ let vaultEnabled=false, vaultStatusLoaded=false, vaultStatusPromise=null;
 let vaultPayment=null, vaultPaymentError=false, vaultPaymentLoading=false, vaultPaymentTimer=null, vaultPollTimer=null;
 let vaultChallenge=null, vaultChallengeError=false, vaultChallengeLoading=false, vaultChallengeCode="";
 let vaultApprovalCvv="", vaultApprovalCvvError="", vaultApprovalPasskeyNote="", vaultApprovalCardError="", vaultApprovalBusy=false;
+let approvalBiometricNote=false,approvalReturnTimer=null;
 let oauthConsent=null,oauthConsentError="",oauthConsentLoading=false,oauthConsentBusy=false;
 let handoff=null,handoffError="",handoffLoading=false,handoffBusy=false,handoffPaused=false,handoffFrame="",handoffStream=null,handoffTyped="";
 let walletRequestCount=0,walletRequestIndicator=null,profileMutation=null,startupFailure=false;
@@ -503,6 +504,8 @@ function clearVaultPayment(){
   vaultApprovalCvv="";vaultApprovalCvvError="";vaultApprovalPasskeyNote="";vaultApprovalCardError="";vaultApprovalBusy=false;
   if(vaultPaymentTimer!==null){clearTimeout(vaultPaymentTimer);vaultPaymentTimer=null}
   if(vaultPollTimer!==null){clearTimeout(vaultPollTimer);vaultPollTimer=null}
+  if(approvalReturnTimer!==null){clearTimeout(approvalReturnTimer);approvalReturnTimer=null}
+  approvalBiometricNote=false;
 }
 function approvalVerifyPath(id){return "/approval/"+id+"/verify/"}
 function needsCustomerAction(payment){return payment?.status==="needs_customer_action"}
@@ -587,7 +590,7 @@ function pollVaultPayment(){
     walletRequest("/api/wallet/approvals/"+pendingTransfer).then(r=>{
       if(approvalDecision){
         if(r&&vaultPayment&&r.status&&r.status!=="pending")vaultPayment=Object.assign({},vaultPayment,r);
-        if(approvalDecision==="approve"&&!["filled","failed","denied","expired"].includes(vaultPayment?.status))pollVaultPayment();
+        if(approvalDecision==="approve"&&!["filled","failed","denied","expired","needs_customer_action"].includes(vaultPayment?.status))pollVaultPayment();
         if(page()==="approval")render();
         return;
       }
@@ -734,12 +737,12 @@ function cardListRow(c){
 }
 function cardsScreen(){
   const picker=cardPickerMode(),approvalId=picker?cardPickerReturnId():null;
-  root.append(nav("profile",!picker&&available()?()=>go("add-card"):null,false,picker&&approvalId?()=>{history.pushState({},"","/approval/?id="+approvalId+(approvalCardId()?"&cardId="+approvalCardId():""));render()}:()=>go("profile")),title(picker?t("اختر بطاقة","Choose a card"):t("البطاقات","Cards")));
+  const addCard=picker&&approvalId&&available()?()=>{history.pushState({},"","/cards/add/?return="+encodeURIComponent("/approval/"+approvalId+"/"));render();window.scrollTo(0,0)}:!picker&&available()?()=>go("add-card"):null;
+  root.append(nav("profile",addCard,false,picker&&approvalId?()=>{history.pushState({},"","/approval/?id="+approvalId+(approvalCardId()?"&cardId="+approvalCardId():""));render()}:()=>go("profile")),title(picker?t("اختر بطاقة","Choose a card"):t("البطاقات","Cards")));
   if(!cardListStatus())return;
   const list=savedCards||[];
   if(list.length)root.append(group(...list.map(cardListRow)));
   else root.append(el("div","empty",t("لا توجد بطاقات بعد","No cards yet")));
-  if(picker&&approvalId){const add=btn(t("إضافة بطاقة","Add card"),()=>{history.pushState({},"","/cards/add/?return="+encodeURIComponent("/approval/"+approvalId+"/"));render();window.scrollTo(0,0)},"card-list-row card-add-return");add.setAttribute("aria-label",t("إضافة بطاقة","Add card"));root.append(group(add))}
 }
 function removeCard(c){
   confirm(t("حذف البطاقة؟","Delete card?"),cardDisplayName(c)+" •••• "+c.last4,t("حذف البطاقة","Delete card"),async()=>{
@@ -1136,11 +1139,12 @@ function vaultApproval(){
       }
       vaultPayment=Object.assign({},vaultPayment,result);
       if(result?.status==="expired"&&decision!=="approve"){leaveApproval("/expired/");return}
-      if(needsCustomerAction(result)||needsCustomerAction(vaultPayment)){openCustomerAction(needsCustomerAction(result)?result:vaultPayment);return}
       if(result?.status==="needs_cvv"){vaultPayment.requiresCvv=true;approvalDecision=null;vaultApprovalCvvError=approvalCvvMessage(approvalPayBrand());render();return}
       approvalDecision=decision;
+      approvalBiometricNote=decision==="approve";
       try{navigator.vibrate?.(30)}catch{}
-      if(decision==="approve"&&!['filled','failed','denied','expired'].includes(vaultPayment.status))pollVaultPayment();
+      if(decision==="approve"&&!['filled','failed','denied','expired','needs_customer_action'].includes(vaultPayment.status))pollVaultPayment();
+      scheduleAgentReturn();
       render();
     }catch(e){
       if(e?.status===404||e?.status===410||e?.code==="expired"){leaveApproval("/expired/");return}
@@ -1160,23 +1164,83 @@ function vaultApproval(){
     return;
   }
   source.dataset.decided="1";
-  root.append(source,approvalResult());
+  root.append(source,approvalResult(),approvalReturn());
 }
 function approvalFailureText(payment){
   const label=payment?.failureReasonLabel;
   const localized=label&&typeof label[lang]==="string"?label[lang].trim():"";
-  return localized||t("تعذر إكمال الدفع","Payment could not be completed");
+  return localized||handoffReasonLabel(payment?.failureReason)||"";
+}
+function approvalAgentKey(payment){
+  const key=String(payment?.agentKey||"").trim().toLowerCase();
+  if(key)return key;
+  const name=String(payment?.agentName||"").trim().toLowerCase();
+  if(name==="claude")return "claude";
+  if(name==="chatgpt"||name==="openai")return "chatgpt";
+  return "";
+}
+function approvalAgentLink(payment){
+  const key=approvalAgentKey(payment);
+  if(key==="claude")return "https://claude.ai/";
+  if(key==="chatgpt")return "https://chatgpt.com/";
+  return "";
+}
+function approvalCanGoBack(){
+  const referrer=typeof document.referrer==="string"?document.referrer.trim():"";
+  return !!referrer||(typeof history.length==="number"&&history.length>1);
+}
+function returnToAgent(){
+  try{window.close?.()}catch{}
+  if(window.closed)return;
+  if(approvalCanGoBack()){history.back();return}
+  const link=approvalAgentLink(vaultPayment);
+  if(link)location.assign(link);
+}
+function scheduleAgentReturn(){
+  if(approvalReturnTimer!==null)clearTimeout(approvalReturnTimer);
+  approvalReturnTimer=setTimeout(()=>{approvalReturnTimer=null;if(page()==="approval"&&approvalDecision)returnToAgent()},1200);
+}
+function approvalActionHref(payment){
+  const action=typeof payment?.actionUrl==="string"?payment.actionUrl.trim():"";
+  if(/^https:\/\/wallet\.repay\.sa\//.test(action)||action.startsWith("/"))return action;
+  if(payment?.id&&/^[a-f0-9]{32}$/.test(payment.id)&&(/^merchant_/.test(payment.failureReason||"")||payment.status==="needs_customer_action"))return "/handoff/?id="+payment.id;
+  return "";
 }
 function approvalResult(){
-  const denied=approvalDecision==="deny"||vaultPayment?.status==="denied";
-  const failed=vaultPayment?.status==="failed"||vaultPayment?.status==="expired";
-  const paid=vaultPayment?.status==="filled";
-  const box=el("div","approval-result"+(denied||failed?" denied":""));
+  const status=vaultPayment?.status||"";
+  const denied=approvalDecision==="deny"||status==="denied";
+  const failed=status==="failed"||status==="expired";
+  const paid=status==="filled";
+  const action=status==="needs_customer_action";
+  const box=el("div","approval-result"+(denied||failed?" denied":"")+(paid?" paid":"")+(action?" action":""));
   box.dataset.approvalResult="1";
-  const title=denied?t("تم الرفض","Payment denied"):t("تمت الموافقة بالبصمة","Approved with fingerprint");
-  const status=denied?t("تم الرفض","Payment denied"):failed?approvalFailureText(vaultPayment):paid?t("تم الدفع","Paid"):t("جارٍ الدفع","Payment in progress");
-  append(box,el("span","approval-result-mark",denied||failed?"!":"✓"),el("strong","",title),el("p","muted approval-result-status",status));
+  if(approvalBiometricNote&&approvalDecision==="approve"&&!denied&&!failed)box.append(el("p","approval-biometric-note",t("تمت الموافقة بالبصمة","Approved with fingerprint")));
+  if(paid)append(box,el("span","approval-result-mark","✓"),el("strong","",t("تم الدفع","Paid")));
+  else if(denied)append(box,el("span","approval-result-mark","!"),el("strong","",t("تم الرفض","Payment denied")));
+  else if(failed){
+    append(box,el("span","approval-result-mark","!"),el("strong","",t("تعذر إكمال الدفع","Payment could not be completed")));
+    const reason=approvalFailureText(vaultPayment);
+    if(reason)box.append(el("p","muted approval-result-status",reason));
+    if(status==="failed"&&!vaultPayment?.paymentReference)box.append(el("p","muted approval-result-note",t("لم يتم خصم أي مبلغ","No amount was charged")));
+  }else if(action){
+    const reason=approvalFailureText(vaultPayment)||t("يلزم إكمال خطوة في المتجر","A store step still needs to be completed");
+    append(box,el("strong","",reason));
+    const href=approvalActionHref(vaultPayment);
+    if(href)box.append(primary(t("متابعة","Continue"),()=>location.assign(href)));
+  }else{
+    const spin=loadingLogo();
+    spin.classList.add("approval-result-spinner");
+    append(box,spin,el("strong","",t("جارٍ إكمال الدفع","Completing payment")));
+  }
   return box;
+}
+function approvalReturn(){
+  const wrap=el("div","approval-return");
+  const name=approvalText(vaultPayment?.agentName)||t("الوكيل","the agent");
+  const link=approvalAgentLink(vaultPayment);
+  if(approvalCanGoBack()||link){const back=primary(t("الرجوع إلى "+name,"Return to "+name),returnToAgent);back.dir=lang==="ar"?"rtl":"ltr";wrap.append(back)}
+  else{const note=el("p","approval-return-note",t("ارجع للمحادثة مع الوكيل","Return to the conversation with the agent"));note.dir=lang==="ar"?"rtl":"ltr";wrap.append(note)}
+  return wrap;
 }
 function approval(){
   if(pendingTransfer){
