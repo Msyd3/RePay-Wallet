@@ -1362,7 +1362,16 @@ test('oauth consent requires login, shows the request, and follows the decision 
   assert.match(page.root.textContent,/Grok يطلب الربط بمحفظتك/);
   assert.match(page.root.textContent,/grok.com/);
   assert.match(page.root.textContent,/يشوف نوع بطاقاتك وآخر 4 أرقام فقط/);
-  assert.match(page.root.textContent,/أرقام بطاقاتك لا تتم مشاركتها أبدًا/);
+  assert.match(page.root.textContent,/يطلب دفع وتوافق عليه أنت كل مرة/);
+  assert.match(page.root.textContent,/PCI DSS/);
+  assert.match(page.root.textContent,/معلومات البطاقة آمنة، ولن يتم مشاركتها مع أي طرف/);
+  assert.match(page.root.textContent,/جميع البيانات محمية/);
+  assert.match(page.root.textContent,/نؤكد على عدم بيع معلومات بطاقتك/);
+  assert.doesNotMatch(page.root.textContent,/أرقام بطاقاتك لا تتم مشاركتها أبدًا/);
+  assert.equal(page.root.querySelectorAll('.oauth-consent-point').length,6);
+  assert.equal(page.root.querySelector('.oauth-consent-logo img').src,'/assets/repay-logo.png');
+  assert.equal(page.root.querySelectorAll('.oauth-consent-logo img')[1].src,'/assets/agents/grok.svg');
+  assert.ok(page.root.querySelector('.oauth-consent-actions'));
   assert.equal(page.root.querySelector('.approval-actions').children[0].textContent,'رفض');
   assert.equal(page.root.querySelector('.approval-actions').children[1].textContent,'سماح');
   page.root.querySelector('.approval-actions .primary').click();
@@ -1378,6 +1387,26 @@ test('oauth consent requires login, shows the request, and follows the decision 
   },search:'?request='+requestId});
   await settled();await settled();await settled();
   assert.match(expired.root.textContent,/expired or is unavailable/);
+
+  const claude=runtime('ar','/oauth/consent/',{api:async(path)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User'};
+    if(path==='/api/wallet/oauth/requests/'+requestId)return {...request,clientName:'Claude',agentKey:'claude',redirectHost:'claude.ai'};
+    throw Error('unexpected '+path);
+  },search:'?request='+requestId});
+  await settled();await settled();await settled();
+  assert.equal(claude.root.querySelectorAll('.oauth-consent-logo img')[1].src,'/assets/agents/claude-color.svg');
+
+  const unknown=runtime('en','/oauth/consent/',{api:async(path)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User'};
+    if(path==='/api/wallet/oauth/requests/'+requestId)return {...request,clientName:'Helper Bot',agentKey:'helper',agentVerified:false,redirectHost:'helper.example'};
+    throw Error('unexpected '+path);
+  },search:'?request='+requestId});
+  await settled();await settled();await settled();
+  assert.equal(unknown.root.querySelectorAll('.oauth-consent-logo img').length,1);
+  assert.ok(unknown.root.querySelector('.oauth-consent-logo-generic'));
+  assert.match(unknown.root.textContent,/We confirm that your card information is never sold/);
 });
 test('unauthenticated direct agent route redirects to login',async()=>{
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};throw Object.assign(Error("Not signed in"),{status:401})};
@@ -1998,7 +2027,9 @@ test('approval layout keeps agent merchant and product rows and hides null value
   assert.equal(hidden.root.querySelector('.vault-approval-source').dataset.agent,'');
   assert.equal(hidden.root.querySelector('.vault-approval-source').dataset.merchant,'');
   assert.equal(hidden.root.querySelector('.vault-approval-source').dataset.product,'');
-  assert.equal(shown.root.querySelector('.approval-change-card').textContent,'تغيير البطاقة');
+  assert.equal(shown.root.querySelector('.approval-change-card').textContent,'');
+  assert.equal(shown.root.querySelector('.approval-change-card').getAttribute('aria-label'),'تغيير البطاقة');
+  assert.ok(shown.root.querySelector('.approval-change-card svg'));
 });
 
 test('approval card picker returns the chosen card and sends cardId only on approve',async()=>{

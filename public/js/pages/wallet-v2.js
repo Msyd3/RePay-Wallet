@@ -226,6 +226,17 @@ function settingsIcon(name){
   }
   span.append(svg);return span;
 }
+function strokeIcon(paths,cls=""){
+  const span=el("span",cls);span.setAttribute("aria-hidden","true");
+  const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");
+  svg.setAttribute("viewBox","0 0 24 24");svg.setAttribute("aria-hidden","true");
+  for(const [tag,attrs] of paths){
+    const node=document.createElementNS(ns,tag);
+    for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);
+    svg.append(node);
+  }
+  span.append(svg);return span;
+}
 function settingsRow(label,value,action,icon,verified=false){
   const r=row(label,value,action);r.classList.add("settings-row");
   const labelBox=append(el("div","settings-label"),settingsIcon(icon),r.querySelector("strong"));
@@ -367,6 +378,47 @@ function agentsScreen(){
     root.append(list);
   }
 }
+const consentAgentLogos={chatgpt:"openai",openai:"openai",claude:"claude-color","claude-color":"claude-color",gemini:"gemini-color","gemini-color":"gemini-color",grok:"grok",muse:"muse-color","muse-color":"muse-color"};
+const consentPointIcons={
+  card:[["rect",{x:2.5,y:5,width:19,height:14,rx:3}],["path",{d:"M2.5 10h19M15.5 15.5h3.5"}]],
+  approve:[["path",{d:"M5 12.5l4.2 4.2L19 7"}]],
+  shield:[["path",{d:"M12 3.2l7.2 2.6v5.4c0 4.4-2.9 7.5-7.2 9.1-4.3-1.6-7.2-4.7-7.2-9.1V5.8z"}]],
+  lock:[["rect",{x:5,y:11,width:14,height:9.5,rx:2.8}],["path",{d:"M8 11V8a4 4 0 0 1 8 0v3"}]],
+  check:[["circle",{cx:12,cy:12,r:8.2}],["path",{d:"M8.4 12.2l2.4 2.4 4.8-5"}]],
+  ban:[["circle",{cx:12,cy:12,r:8.2}],["path",{d:"M7.4 7.4l9.2 9.2"}]]
+};
+function consentAgentLogo(request){
+  if(!request||request.agentVerified===false)return null;
+  const key=String(request.agentKey||request.clientName||"").trim().toLowerCase();
+  return consentAgentLogos[key]||null;
+}
+function oauthConsentLogos(request){
+  const row=el("div","oauth-consent-logos");
+  const repay=append(el("span","oauth-consent-logo"),image("/assets/repay-logo.png","","RePay"));
+  const link=strokeIcon([["path",{d:"M10 13a5 5 0 0 0 7.1.1l1.8-1.8a5 5 0 0 0-7.1-7.1L10.5 5.5"}],["path",{d:"M14 11a5 5 0 0 0-7.1-.1L5.1 12.7a5 5 0 0 0 7.1 7.1L13.5 18.5"}]],"oauth-consent-link");
+  const logo=consentAgentLogo(request);
+  const agent=el("span","oauth-consent-logo"+(logo?"":" oauth-consent-logo-generic"));
+  if(logo)agent.append(image("/assets/agents/"+logo+".svg","",request.clientName||""));
+  else agent.append(strokeIcon([["circle",{cx:12,cy:8,r:3.2}],["path",{d:"M5.5 19c.8-3.4 3.3-5.2 6.5-5.2s5.7 1.8 6.5 5.2"}],["path",{d:"M16.8 4.8h2.4M18 3.6v2.4"}]],"oauth-consent-generic"));
+  append(row,repay,link,agent);
+  return row;
+}
+function oauthConsentPoints(){
+  const points=[
+    ["card",t("يشوف نوع بطاقاتك وآخر 4 أرقام فقط","Sees only your card type and last 4 digits")],
+    ["approve",t("يطلب دفع وتوافق عليه أنت كل مرة","Requests a payment that you approve each time")],
+    ["shield",t("نعالج بيانات البطاقات البنكية وفقًا لمعيار أمان بيانات صناعة بطاقات الدفع (PCI DSS)","We process bank card data according to the Payment Card Industry Data Security Standard (PCI DSS)")],
+    ["lock",t("معلومات البطاقة آمنة، ولن يتم مشاركتها مع أي طرف","Card information is secure and will not be shared with any party")],
+    ["check",t("جميع البيانات محمية","All data is protected")],
+    ["ban",t("نؤكد على عدم بيع معلومات بطاقتك","We confirm that your card information is never sold")]
+  ];
+  const list=el("section","oauth-consent-points");
+  for(const [icon,label] of points){
+    const card=append(el("article","oauth-consent-point"),strokeIcon(consentPointIcons[icon],"oauth-consent-point-icon"),el("p","",label));
+    list.append(card);
+  }
+  return list;
+}
 function oauthConsentScreen(){
   const requestId=oauthRequestId();
   if(!requestId){root.append(nav("profile"),title(t("طلب الربط","Connection request")),note(t("انتهت صلاحية الطلب أو لم يعد متاحًا","This request expired or is unavailable")));return}
@@ -380,19 +432,19 @@ function oauthConsentScreen(){
       oauthConsent=r;
     }).catch(e=>{oauthConsentError=e?.status===404||e?.status===410||e?.code==="expired"?"expired":"error"}).finally(()=>{oauthConsentLoading=false;if(page()==="oauth-consent")render()});
   }
-  const panel=append(el("div","oauth-consent"),image("/assets/wallet-figma/approval-shield.svg","oauth-consent-icon",""));
+  const panel=el("div","oauth-consent");
+  const scroll=el("div","oauth-consent-scroll");
+  panel.append(scroll);
   root.append(panel);
   if(!oauthConsent){
-    panel.append(note(oauthConsentError==="expired"?t("انتهت صلاحية الطلب أو لم يعد متاحًا","This request expired or is unavailable"):oauthConsentError?t("تعذر تحميل طلب الربط، حاول من جديد","Could not load this connection request, try again"):t("جارٍ تحميل طلب الربط…","Loading connection request…")));
+    scroll.append(note(oauthConsentError==="expired"?t("انتهت صلاحية الطلب أو لم يعد متاحًا","This request expired or is unavailable"):oauthConsentError?t("تعذر تحميل طلب الربط، حاول من جديد","Could not load this connection request, try again"):t("جارٍ تحميل طلب الربط…","Loading connection request…")));
     return;
   }
   const name=oauthConsent.clientName;
-  panel.append(title(t(name+" يطلب الربط بمحفظتك",name+" wants to connect to your wallet")));
+  scroll.append(oauthConsentLogos(oauthConsent),title(t(name+" يطلب الربط بمحفظتك",name+" wants to connect to your wallet")));
   const details=append(el("section","oauth-consent-details"),
     append(el("div","oauth-consent-row"),el("strong","",t("الوكيل","Agent")),el("span","",name)),
     append(el("div","oauth-consent-row"),el("strong","",t("الموقع","Site")),el("span","",oauthConsent.redirectHost)));
-  const powers=el("ul","oauth-consent-powers");
-  powers.append(el("li","",t("يشوف نوع بطاقاتك وآخر 4 أرقام فقط","Sees only your card type and last 4 digits")),el("li","",t("يطلب دفع وتوافق عليه أنت كل مرة","Requests a payment that you approve each time")));
   const decide=async decision=>{
     if(oauthConsentBusy)return;
     oauthConsentBusy=true;
@@ -405,7 +457,8 @@ function oauthConsentScreen(){
       toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر تسجيل القرار","Unable to record decision"));
     }finally{oauthConsentBusy=false}
   };
-  panel.append(details,powers,note(t("أرقام بطاقاتك لا تتم مشاركتها أبدًا","Your card numbers are never shared")),append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>decide("deny")),primary(t("سماح","Allow"),()=>decide("allow"))));
+  scroll.append(details,oauthConsentPoints());
+  panel.append(append(el("div","approval-actions oauth-consent-actions"),secondary(t("رفض","Deny"),()=>decide("deny")),primary(t("سماح","Allow"),()=>decide("allow"))));
 }
 const fixtures=[{id:"visa",brand:"Visa",last4:"4242"},{id:"mada",brand:"mada",last4:"0002"},{id:"mastercard",brand:"Mastercard",last4:"4444"}];
 // Only these published test PANs may be added. The PAN itself never
@@ -1036,7 +1089,9 @@ function vaultApproval(){
   if(!cardBlocked&&vaultApprovalCardError===apiErrorMessage({code:"card_not_allowed"}))vaultApprovalCardError="";
   const cardErrorText=vaultApprovalCardError||(cardBlocked?apiErrorMessage({code:"card_not_allowed"}):"");
   const cardMessage=el("p","approval-card-message",cardErrorText);cardMessage.hidden=!cardErrorText;
-  const changeCard=btn(t("تغيير البطاقة","Change card"),()=>{history.pushState({},"","/cards/?select=1&return="+encodeURIComponent("/approval/"+pendingTransfer+"/"));render();window.scrollTo(0,0)},"approval-change-card");
+  const changeCard=btn("",()=>{history.pushState({},"","/cards/?select=1&return="+encodeURIComponent("/approval/"+pendingTransfer+"/"));render();window.scrollTo(0,0)},"approval-change-card");
+  changeCard.setAttribute("aria-label",t("تغيير البطاقة","Change card"));
+  changeCard.append(strokeIcon([["path",{d:"M7 7h11"}],["path",{d:"M15 4l3 3-3 3"}],["path",{d:"M17 17H6"}],["path",{d:"M9 14l-3 3 3 3"}]],"approval-change-icon"));
   const clearCvv=()=>{vaultApprovalCvv="";cvv.i.value=""};
   const showCvvError=text=>{vaultApprovalCvvError=text;message.hidden=false;message.textContent=text;paintApprovalCvvNote()};
   const showPasskeyError=()=>{showApprovalPasskeyNote(t("لم يتم التحقق، حاول مرة ثانية","Verification failed, try again"))};

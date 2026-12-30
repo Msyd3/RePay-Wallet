@@ -162,7 +162,7 @@
         if(badgeMark&&!known){const icon=document.createElement("img");icon.src="/assets/wallet-figma/fc1017414bca29e4.svg";icon.alt="";icon.className="approval-card-fallback";badgeMark.replaceChildren(icon);badgeMark.classList.add("approval-card-fallback-wrap")}
         else if(badgeMark&&source.dataset.brand){const mark=badgeMark.querySelector("p");if(mark)mark.textContent=source.dataset.brand==="Mastercard"?"MC":source.dataset.brand==="mada"?(lang==="ar"?"مدى":"mada"):"VISA"}
         const payment=q(f,"Payment method"),changeSrc=old.querySelector(".approval-change-card");
-        if(payment&&changeSrc&&!payment.querySelector(".approval-change-card")){const change=document.createElement("button");change.type="button";change.className="approval-change-card";change.textContent=changeSrc.textContent;payment.append(change);bind(change,changeSrc)}
+        if(payment&&changeSrc&&!payment.querySelector(".approval-change-card")){const change=changeSrc.cloneNode(true);payment.classList.add("approval-card-row");payment.prepend(change);bind(change,changeSrc)}
         const details=q(f,"Transaction details"),card=payment||q(f,"Saved card");
         if(card){
           for(const stale of [...f.querySelectorAll("[data-approval-details], [data-approval-detail]")])stale.remove();
