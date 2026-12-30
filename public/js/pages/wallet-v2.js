@@ -264,20 +264,27 @@ function parsePasskey(item){
   return {id,createdAt:item.createdAt,lastUsedAt:typeof item.lastUsedAt==="string"&&Number.isFinite(Date.parse(item.lastUsedAt))?item.lastUsedAt:"",label:typeof item.label==="string"?item.label.trim():""};
 }
 function passkeySetting(){
-  const label=t("البصمة / Face ID","Fingerprint / Face ID");
+  const label=t("التحقق بالجهاز","Device verification");
   const row=settingsRow(label,"",null,"passkey");
   row.classList.add("passkey-setting");
   const known=Array.isArray(passkeys),enabled=known&&passkeys.length>0;
   const toggle=btn("",()=>{
     if(!known||passkeyBusy)return;
-    // Registration must be confirmed by the authenticator and server. Never
-    // pretend the switch is off or remove the last required payment passkey.
-    if(enabled){showPasskeys();return}
+    // The switch reflects whether the account has a verified passkey. An
+    // additional device can enroll directly even when another key exists.
+    // Payment verification is mandatory: never toggle it off locally.
     void registerPasskey();
   },"card-switch");
   toggle.setAttribute("role","switch");toggle.setAttribute("aria-label",label);
   toggle.setAttribute("aria-checked",String(enabled));toggle.disabled=!known||passkeyBusy;
+  toggle.setAttribute("aria-description",enabled?t("اضغط لإضافة جهاز آخر؛ التحقق مطلوب للموافقة على الدفع","Press to add another device; payment verification is required"):t("فعّل التحقق بوسيلة الأمان المتاحة على جهازك","Set up verification using your device’s available security method"));
   toggle.append(el("span","switch-knob"));
+  if(enabled){
+    const manage=btn(t("الأجهزة","Devices"),showPasskeys,"passkey-manage");
+    manage.setAttribute("aria-label",t("إدارة أجهزة التحقق","Manage verification devices"));
+    manage.disabled=passkeyBusy;
+    row.querySelector(".value").append(manage);
+  }
   row.append(toggle);
   return row;
 }
@@ -300,37 +307,44 @@ function showPasskeys(){
     line.classList.add("passkey-row");
     if((passkeys||[]).length>1){
       const remove=btn("",()=>deletePasskey(item),"icon-btn passkey-delete");
-      remove.setAttribute("aria-label",t("حذف البصمة","Delete passkey"));
+      remove.setAttribute("aria-label",t("حذف جهاز التحقق","Remove verification device"));
       remove.append(strokeIcon([["path",{d:"M5 7h14"}],["path",{d:"M9 7V5h6v2"}],["path",{d:"M8 7l.8 12h6.4L16 7"}]],"passkey-delete-icon"));
       line.append(remove);
     }
     return line;
   });
-  const list=rows.length?group(...rows):el("p","muted",t("لا توجد بصمة مسجّلة","No passkey is registered"));
-  const action=primary(passkeys?.length?t("تسجيل البصمة من جديد","Register fingerprint again"):t("تفعيل البصمة","Turn on fingerprint"),registerPasskey);
-  action.disabled=passkeyBusy;
-  sheet(t("البصمة","Fingerprint"),passkeys?.length?t("البصمة مطلوبة للموافقة على الدفع، ويمكنك إدارة بصمات أجهزتك","Fingerprint verification is required for payment approval. You can manage your registered devices"):"",[list,action],{native:true});
+  const list=rows.length?group(...rows):el("p","muted",t("لا توجد أجهزة مسجّلة","No verification devices registered"));
+  sheet(t("أجهزة التحقق","Verification devices"),passkeys?.length?t("التحقق بالجهاز مطلوب للموافقة على الدفع","Device verification is required for payment approval"):"",[list],{native:true});
   modal?.querySelector("h2")?.setAttribute("dir",lang==="ar"?"rtl":"ltr");
 }
 async function registerPasskey(){
   if(passkeyBusy)return;
   const credentials=navigator.credentials;
-  if(typeof credentials?.create!=="function"){toast(t("التحقق بالبصمة غير متاح الآن، حاول مرة ثانية","Fingerprint verification is unavailable, try again"));return}
+  if(typeof credentials?.create!=="function"){toast(t("التحقق بالجهاز غير متاح في هذا المتصفح. جرّب متصفحًا أو جهازًا يدعم مفاتيح المرور","Device verification is unavailable in this browser. Try a browser or device that supports passkeys"));return}
   passkeyBusy=true;
   const account=profile;if(page()==="profile"&&!modal)render();
   try{
-    const options=await walletRequest("/api/wallet/passkeys/register/options",{method:"POST",data:{replaceExisting:true}});
+    // Add a credential without replacing any earlier device. The server requires
+    // user verification and supplies the exclude list and challenge.
+    const options=await walletRequest("/api/wallet/passkeys/register/options",{method:"POST",data:{}});
+    if(profile!==account||page()!=="profile")return;
     let created;
     try{created=await credentials.create({publicKey:decodeCreationOptions(options)})}
-    catch(error){if(approvalWebAuthnCancel(error)||error?.name==="InvalidStateError"){toast(t("لم يتم التحقق، حاول مرة ثانية","Verification failed, try again"));return}throw error}
+    catch(error){
+      if(profile!==account)return;
+      if(error?.name==="InvalidStateError"){toast(t("وسيلة التحقق المختارة مسجّلة مسبقًا. استخدم جهازًا آخر إذا رغبت بإضافته","The selected verification method is already registered. Use another device if you want to add it"));return}
+      if(approvalWebAuthnCancel(error)){toast(t("لم يتم التحقق، حاول مرة ثانية","Verification failed, try again"));return}
+      if(error?.name==="NotSupportedError"||error?.name==="SecurityError"){toast(t("لا يدعم هذا المتصفح التحقق بالجهاز. جرّب متصفحًا آخر","This browser does not support device verification. Try another browser"));return}
+      throw error
+    }
     if(!created||profile!==account){if(profile===account)toast(t("لم يتم التحقق، حاول مرة ثانية","Verification failed, try again"));return}
-    const verified=await walletRequest("/api/wallet/passkeys/register/verify",{method:"POST",data:{credential:credentialJson(created),replaceExisting:true}});
+    const verified=await walletRequest("/api/wallet/passkeys/register/verify",{method:"POST",data:{credential:credentialJson(created)}});
     if(profile!==account)return;
     if(verified?.ok!==true)throw Error();
-    toast(t("تم تسجيل البصمة","Fingerprint registered"));
-    passkeys=null;passkeysError=false;closeSheet(false);loadPasskeys(true);
+    toast(t("تم تفعيل التحقق بالجهاز","Device verification enabled"));
+    passkeys=null;passkeysError=false;loadPasskeys(true);
   }catch(error){
-    toast(error?.code||error?.status?apiErrorMessage(error):t("تعذر تسجيل البصمة، حاول من جديد","Could not register the fingerprint, try again"));
+    toast(error?.code||error?.status?apiErrorMessage(error):t("تعذر تفعيل التحقق بالجهاز، حاول من جديد","Could not enable device verification, try again"));
   }finally{passkeyBusy=false;if(profile===account&&page()==="profile"&&!modal)render()}
 }
 async function deletePasskey(item){

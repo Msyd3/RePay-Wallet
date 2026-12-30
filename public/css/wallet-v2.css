@@ -89,6 +89,7 @@ button.txn{width:100%;min-height:var(--btn-touch);text-align:start}
 .verified-check{width:20px;height:20px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-family:Arial,sans-serif;font-size:12px;font-weight:700;line-height:1;flex:none}
 .settings-icon{width:22px;height:22px;flex:0 0 22px;display:block;color:#1d1d1f}
 .settings-icon svg{width:22px;height:22px;display:block;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+.passkey-manage{font-size:13px;color:#666;white-space:nowrap;min-height:44px;padding-inline:4px}
 .passkey-row{gap:8px}
 .passkey-delete{width:44px;height:44px;flex:0 0 44px;color:var(--red)}
 .passkey-delete-icon,.passkey-delete-icon svg{width:20px;height:20px;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}

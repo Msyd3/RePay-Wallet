@@ -2361,60 +2361,95 @@ test('approval failed and denied results hide the decision controls',async()=>{
   assert.equal(denied.root.querySelector('input'),null);
   assert.equal(denied.root.querySelector('.approval-actions'),null);
 });
-test('profile passkey row opens the sheet, registers with replaceExisting, and deletes only when more than one remains',async()=>{
+for(const device of ['iPhone Face ID','Android fingerprint','Windows Hello','device PIN'])test('profile enables '+device+' directly through WebAuthn without a sheet or replacing existing devices',async()=>{
   const calls=[];
   let keys=[{id:'cred_iphone_1',createdAt:'2026-12-20T12:00:00.000Z',lastUsedAt:'2026-12-29T09:00:00.000Z',label:'iPhone'},{id:'cred_mac_0002',createdAt:'2026-12-21T12:00:00.000Z',lastUsedAt:null,label:null}];
-  const created={id:'cred-new',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,attestationObject:new Uint8Array([7]).buffer,getTransports:()=>[]},getClientExtensionResults:()=>({})};
+  if(device==='iPhone Face ID')keys=[];
+  const previousKeys=keys.map(key=>key.id);
+  const created={id:'cred_new_0001',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,attestationObject:new Uint8Array([7]).buffer,getTransports:()=>['internal']},getClientExtensionResults:()=>({})};
+  let completeVerification;
   const api=async(path,options)=>{
     calls.push([path,options?.method||'GET',options?.data]);
     if(path==='/api/session')return {csrfToken:'test'};
     if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
     if(path==='/api/wallet/passkeys')return keys;
-    if(path==='/api/wallet/passkeys/register/options'&&options?.method==='POST')return {challenge:'AQIDBA',rp:{id:'wallet.repay.sa'},user:{id:'AQID',name:'9665',displayName:'RePay'}};
-    if(path==='/api/wallet/passkeys/register/verify'&&options?.method==='POST'){keys=[{id:'cred_new_0001',createdAt:'2026-12-30T12:00:00.000Z',lastUsedAt:null,label:'iPhone'}];return {ok:true}}
+    if(path==='/api/wallet/passkeys/register/options'&&options?.method==='POST')return {challenge:'AQIDBA',rp:{id:'wallet.repay.sa'},user:{id:'AQID',name:'9665',displayName:'RePay'},authenticatorSelection:{userVerification:'required',residentKey:'preferred'},excludeCredentials:previousKeys.length?[{type:'public-key',id:'AQID'}]:[]};
+    if(path==='/api/wallet/passkeys/register/verify'&&options?.method==='POST'){
+      return new Promise(resolve=>{completeVerification=()=>{keys=[...keys,{id:created.id,createdAt:'2026-12-30T12:00:00.000Z',lastUsedAt:null,label:device}];resolve({ok:true})}});
+    }
     if(path==='/api/wallet/passkeys/cred_mac_0002'&&options?.method==='DELETE'){keys=keys.filter(item=>item.id!=='cred_mac_0002');return {}}
     throw Error('unexpected '+path);
   };
-  const page=runtime('ar','/',{api,credentials:{create:async()=>created}});
+  let createCount=0;
+  const page=runtime('ar','/',{api,credentials:{create:async({publicKey})=>{
+    createCount++;
+    assert.equal(publicKey.authenticatorSelection.userVerification,'required');
+    assert.equal(publicKey.authenticatorSelection.authenticatorAttachment,undefined,'do not restrict browser to a specific authenticator type');
+    assert.equal(publicKey.excludeCredentials.length,previousKeys.length?1:0);
+    assert.equal(page.overlay.children.length,0,'native browser prompt, not a RePay sheet');
+    return created;
+  }}});
   await settled();await settled();await settled();
-  const row=page.root.querySelectorAll('.settings-row').find(item=>item.textContent.includes('البصمة / Face ID'));
-  assert.ok(row);
-  assert.equal(row.querySelector('[role=switch]').getAttribute('aria-checked'),'true');
+  const row=page.root.querySelector('.passkey-setting');
+  assert.equal(row.querySelector('strong').textContent,'التحقق بالجهاز');
+  assert.equal(row.querySelector('[role=switch]').getAttribute('aria-checked'),String(previousKeys.length>0));
   const allRows=page.root.querySelectorAll('.settings-row');assert.equal(allRows[allRows.indexOf(row)+1].querySelector('strong').textContent,'اللغة');
   row.querySelector('[role=switch]').click();
-  assert.match(page.overlay.textContent,/iPhone/);
-  assert.match(page.overlay.textContent,/هذا الجهاز/);
-  assert.equal(page.overlay.querySelectorAll('.passkey-delete').length,2);
-  page.overlay.querySelectorAll('.passkey-delete')[1].click();
   await settled();await settled();
-  assert.equal(calls.some(call=>call[0]==='/api/wallet/passkeys/cred_mac_0002'&&call[1]==='DELETE'),true);
-  page.root.querySelector('.passkey-setting [role=switch]').click();
-  assert.equal(page.overlay.querySelectorAll('.passkey-delete').length,0);
-  assert.equal(page.overlay.querySelector('.primary').textContent,'تسجيل البصمة من جديد');
-  page.overlay.querySelector('.primary').click();
+  assert.equal(createCount,1);
+  assert.equal(page.overlay.children.length,0);
+  assert.equal(page.root.querySelector('.passkey-setting [role=switch]').getAttribute('aria-checked'),String(previousKeys.length>0),'do not enable before server confirmation');
+  assert.equal(page.root.querySelector('.passkey-setting [role=switch]').disabled,true,'prevent concurrent registrations');
+  completeVerification();
   await settled();await settled();await settled();
   const options=calls.find(call=>call[0]==='/api/wallet/passkeys/register/options');
   const verify=calls.find(call=>call[0]==='/api/wallet/passkeys/register/verify');
-  assert.equal(options[2].replaceExisting,true);
-  assert.equal(verify[2].replaceExisting,true);
-  assert.equal(page.document.querySelector('.toast').textContent,'تم تسجيل البصمة');
+  assert.equal(options[2].replaceExisting,undefined);
+  assert.equal(verify[2].replaceExisting,undefined);
+  assert.equal(verify[2].credential.id,created.id);
+  assert.deepEqual(keys.map(key=>key.id),[...previousKeys,created.id]);
+  assert.equal(page.root.querySelector('.passkey-setting [role=switch]').getAttribute('aria-checked'),'true');
+  assert.equal(page.document.querySelector('.toast').textContent,'تم تفعيل التحقق بالجهاز');
+  assert.equal(page.overlay.children.length,0);
+  // Device removal stays separately accessible, never part of activation.
+  page.root.querySelector('.passkey-manage').click();
+  assert.match(page.overlay.textContent,/أجهزة التحقق/);
+  assert.equal(page.overlay.querySelectorAll('.passkey-delete').length,previousKeys.length?3:0);
+  if(previousKeys.length){
+    page.overlay.querySelectorAll('.passkey-delete')[1].click();
+    await settled();await settled();
+    assert.equal(calls.some(call=>call[0]==='/api/wallet/passkeys/cred_mac_0002'&&call[1]==='DELETE'),true);
+  }
 });
-test('passkey switch stays off when registration is cancelled',async()=>{
-  const api=async(path)=>{
+for(const outcome of ['cancel','unsupported','server-reject','duplicate','no-api'])test('device verification switch fails safely: '+outcome,async()=>{
+  const calls=[];
+  const keys=outcome==='duplicate'?[{id:'cred_existing',createdAt:'2026-12-20T12:00:00.000Z'}]:[];
+  const api=async(path,options)=>{
+    calls.push([path,options?.method||'GET',options?.data]);
     if(path==='/api/session')return {csrfToken:'test'};
     if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
-    if(path==='/api/wallet/passkeys')return [];
-    if(path==='/api/wallet/passkeys/register/options')return {challenge:'AQIDBA',user:{id:'AQID',name:'9665',displayName:'RePay'}};
+    if(path==='/api/wallet/passkeys')return keys;
+    if(path==='/api/wallet/passkeys/register/options')return {challenge:'AQIDBA',user:{id:'AQID',name:'9665',displayName:'RePay'},authenticatorSelection:{userVerification:'required'}};
+    if(path==='/api/wallet/passkeys/register/verify')return {ok:false};
     throw Error('unexpected '+path);
   };
-  const page=runtime('en','/',{api,credentials:{create:async()=>{const error=Error('cancel');error.name='NotAllowedError';throw error}}});
+  const created={id:'test-new',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,attestationObject:new Uint8Array([7]).buffer,getTransports:()=>[]}};
+  const page=runtime('en','/',{api,credentials:outcome==='no-api'?undefined:{create:async()=>{
+    if(outcome==='server-reject')return created;
+    const error=Error(outcome);error.name=outcome==='duplicate'?'InvalidStateError':outcome==='unsupported'?'NotSupportedError':'NotAllowedError';throw error;
+  }}});
   await settled();await settled();await settled();
-  const row=page.root.querySelectorAll('.settings-row').find(item=>item.textContent.includes('Fingerprint / Face ID'));
-  assert.equal(row.querySelector('[role=switch]').getAttribute('aria-checked'),'false');
+  const row=page.root.querySelector('.passkey-setting');
+  assert.equal(row.querySelector('strong').textContent,'Device verification');
+  assert.equal(row.querySelector('[role=switch]').getAttribute('aria-checked'),String(keys.length>0));
   row.querySelector('[role=switch]').click();
   await settled();await settled();
-  assert.equal(page.document.querySelector('.toast').textContent,'Verification failed, try again');
-  assert.equal(page.root.querySelector('.passkey-setting [role=switch]').getAttribute('aria-checked'),'false');
+  const expected={cancel:'Verification failed, try again',unsupported:'This browser does not support device verification. Try another browser','server-reject':'Could not enable device verification, try again',duplicate:'The selected verification method is already registered. Use another device if you want to add it','no-api':'Device verification is unavailable in this browser. Try a browser or device that supports passkeys'};
+  assert.equal(page.document.querySelector('.toast').textContent,expected[outcome]);
+  assert.equal(page.root.querySelector('.passkey-setting [role=switch]').getAttribute('aria-checked'),String(keys.length>0));
+  assert.equal(page.overlay.children.length,0);
+  assert.equal(calls.some(call=>call[0]==='/api/wallet/passkeys/register/verify'),outcome==='server-reject');
+  assert.equal(calls.some(call=>call[1]==='DELETE'),false);
 });
 for(const lang of ['ar','en'])test(lang+' transactions empty payments stay empty',async()=>{
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/payments?limit=20')return {payments:[],nextCursor:null};throw Error('unexpected '+path)};
