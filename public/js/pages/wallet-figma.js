@@ -193,6 +193,8 @@
       const approvalNote=[...f.querySelectorAll("p")].find(p=>/رقم بطاقتك الفعلي|Your real card number/.test(p.textContent));
       if(approvalNote){approvalNote.dataset.approvalNote="1";approvalNote.dataset.approvalNoteDefault=approvalNote.textContent;if(cvvMessage?.textContent)approvalNote.textContent=cvvMessage.textContent;else if(cardMessage?.textContent)approvalNote.textContent=cardMessage.textContent;else if(passkeyMessage?.textContent)approvalNote.textContent=passkeyMessage.textContent}
       const approve=q(f,"Approve"),deny=q(f,"Deny"),decided=old.querySelector(".vault-approval-source")?.dataset.decided==="1";
+      const result=old.querySelector(".approval-result");
+      if(result&&actions)actions.parentElement.insertBefore(result,actions);
       if(decided){for(const node of [approve,deny])if(node){node.setAttribute("aria-disabled","true");node.tabIndex=-1}}
       else{bind(approve,old.querySelector(".approval-actions .primary"));bind(deny,old.querySelector(".approval-actions button"))}
     }

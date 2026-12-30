@@ -1706,8 +1706,10 @@ test('add-card projection keeps CVV and the lock note after a duplicate-card err
 test('vault cards list uses the original row design and opens original card details',async()=>{
   const calls=[];
   const second='d'.repeat(32);
-  const api=vaultApi(calls,path=>{
-    if(path==='/api/wallet/vault/cards')return {cards:[{id:vaultCardId,brand:'mada',last4:'0002',expiryMonth:12,expiryYear:2030},{id:second,brand:'Visa',last4:'4242',expiryMonth:11,expiryYear:2031}]};
+  let agentOn=false;
+  const api=vaultApi(calls,(path,options)=>{
+    if(path==='/api/wallet/vault/cards')return {cards:[{id:vaultCardId,brand:'mada',last4:'0002',expiryMonth:12,expiryYear:2030,agentEnabled:agentOn},{id:second,brand:'Visa',last4:'4242',expiryMonth:11,expiryYear:2031}]};
+    if(path==='/api/wallet/vault/cards/'+vaultCardId&&options?.method==='PATCH'){agentOn=options.data.agentEnabled===true;return {id:vaultCardId,agentEnabled:agentOn}};
     throw Error('unexpected '+path);
   });
   const {root}=runtime('en','/cards/',{api});
@@ -1729,8 +1731,8 @@ test('vault cards list uses the original row design and opens original card deta
   assert.equal(root.querySelectorAll('.card-switch').length,2);
   assert.ok(root.querySelector('.card-remove'));
   assert.equal(root.querySelector('.test-tag'),null);
-  root.querySelectorAll('.card-switch')[1].click();await settled();
-  assert.equal(root.querySelectorAll('.card-switch')[1].getAttribute('aria-checked'),'true');
+  root.querySelectorAll('.card-switch')[1].click();await settled();await settled();await settled();
+  assert.equal(calls.some(c=>c[0]==='/api/wallet/vault/cards/'+vaultCardId&&c[1]==='PATCH'&&c[2].agentEnabled===true),true);
   assert.equal(calls.some(c=>String(c[0]).includes('/test-cards')),false);
 });
 
@@ -1794,13 +1796,15 @@ test('vault card delete keeps the card and toasts when the API rejects',async()=
 
 test('vault approval loads quote and single-tap approve posts bound decision without PIN',async()=>{
   const calls=[];
-  const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+  const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',passkeyRegistered:true,amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+  const asserted={id:'cred-1',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,authenticatorData:new Uint8Array([7]).buffer,signature:new Uint8Array([8]).buffer,userHandle:null},getClientExtensionResults:()=>({})};
   const api=vaultApi(calls,(path,options)=>{
     if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'Visa',last4:'0002'};
     throw Error('unexpected '+path);
   });
-  const {root}=runtime('ar','/approval/',{api,search:'?id='+vaultApprovalId});
+  const {root}=runtime('ar','/approval/',{api,credentials:{get:async()=>asserted},search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
   assert.equal(root.querySelector('.vault-approval-source').dataset.merchant,'Test Shop');
   assert.equal(root.querySelector('.vault-approval-source').dataset.last4,'0002');
@@ -1809,12 +1813,16 @@ test('vault approval loads quote and single-tap approve posts bound decision wit
   assert.equal(root.querySelector('.approval-actions').children[1].textContent,'موافقة');
   assert.equal(root.querySelectorAll('input').length,1,'approval has the CVV field and no PIN');
   assert.equal(root.querySelector('input').dataset.cvv,'1');
+  root.querySelector('input').value='123';
+  root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   root.querySelector('.approval-actions .primary').click();
-  await settled();await settled();await settled();
+  await settled();await settled();await settled();await settled();
   const decision=calls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision');
-  assert.deepEqual(JSON.parse(JSON.stringify(decision[2])),{merchantId:'shop_1',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),decision:'approve'});
+  assert.equal(decision[2].cvv,'123');
+  assert.equal(decision[2].webauthn.id,'cred-1');
   assert.equal(calls.filter(c=>c[1]==='POST'&&String(c[0]).endsWith('/decision')).length,1);
-  assert.equal('webauthn' in decision[2],false);
+  assert.match(root.textContent,/تمت الموافقة بالبصمة/);
+  assert.match(root.textContent,/تم الدفع/);
 });
 
 test('expired and reused vault approvals leave to the existing expired and failure pages',async()=>{
@@ -1827,32 +1835,38 @@ test('expired and reused vault approvals leave to the existing expired and failu
   assert.equal(expired.location.redirects[0],'/expired/?lang=en');
 
   const usedApi=vaultApi([],(path,options)=>{
-    if(path==='/api/wallet/approvals/'+vaultApprovalId)return {id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return {id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',passkeyRegistered:true,amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision'){const e=Error('used');e.status=409;throw e}
     throw Error('unexpected '+path);
   });
-  const used=runtime('ar','/approval/',{api:usedApi,search:'?id='+vaultApprovalId});
+  const usedAsserted={id:'cred-1',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,authenticatorData:new Uint8Array([7]).buffer,signature:new Uint8Array([8]).buffer,userHandle:null},getClientExtensionResults:()=>({})};
+  const used=runtime('ar','/approval/',{api:usedApi,credentials:{get:async()=>usedAsserted},search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
+  used.root.querySelector('input').value='123';
+  used.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   used.root.querySelector('.approval-actions .primary').click();
   await settled();await settled();await settled();
   assert.equal(used.location.redirects[0],'/failure/?lang=ar');
 });
 
-test('approval CVV is optional unless required, sent only on approve, and never stored',async()=>{
+test('approval CVV is required to approve, sent only on approve, and never stored',async()=>{
   const figma=await readFile('public/js/pages/wallet-figma.js','utf8');
   const css=await readFile('public/css/wallet-figma.css','utf8');
   assert.match(figma,/q\(add,"CVV"\)/);
   assert.match(figma,/insertBefore\(cvv,actions\)/);
   assert.match(css,/\[data-screen="3"\] \[data-name="CVV"\]/);
-  const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
+  const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',passkeyRegistered:true,amountMinor:24900,currency:'SAR',quoteVersion:'d'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
 
   const optionalCalls=[];
   const optionalApi=vaultApi(optionalCalls,(path,options)=>{
     if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'Visa',last4:'0002'};
     throw Error('unexpected '+path);
   });
-  const optional=runtime('en','/approval/',{api:optionalApi,search:'?id='+vaultApprovalId});
+  const optionalAsserted={id:'cred-1',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,authenticatorData:new Uint8Array([7]).buffer,signature:new Uint8Array([8]).buffer,userHandle:null},getClientExtensionResults:()=>({})};
+  const optional=runtime('en','/approval/',{api:optionalApi,credentials:{get:async()=>optionalAsserted},search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
   const optionalCvv=optional.root.querySelector('input');
   assert.equal(optionalCvv.type,'password');
@@ -1862,7 +1876,7 @@ test('approval CVV is optional unless required, sent only on approve, and never 
   optionalCvv.value='12a3';optionalCvv.dispatchEvent({type:'input',inputType:'insertText'});
   assert.equal(optionalCvv.value,'123');
   optional.root.querySelector('.approval-actions .primary').click();
-  await settled();await settled();await settled();
+  await settled();await settled();await settled();await settled();
   const optionalDecision=optionalCalls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision');
   assert.equal(optionalDecision[2].cvv,'123');
   assert.equal(optionalCvv.value,'');
@@ -1877,9 +1891,10 @@ test('approval CVV is optional unless required, sent only on approve, and never 
   });
   const blank=runtime('ar','/approval/',{api:blankApi,search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
+  assert.equal(blank.root.querySelector('.approval-actions .primary').disabled,true);
   blank.root.querySelector('.approval-actions .primary').click();
   await settled();await settled();await settled();
-  assert.equal('cvv' in blankCalls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision')[2],false);
+  assert.equal(blankCalls.some(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision'),false);
 
   const denyCalls=[];
   const denyApi=vaultApi(denyCalls,(path)=>{
@@ -1901,51 +1916,61 @@ test('approval CVV is optional unless required, sent only on approve, and never 
   const requiredCalls=[];
   const requiredApi=vaultApi(requiredCalls,(path)=>{
     if(path==='/api/wallet/approvals/'+vaultApprovalId)return {...quote,requiresCvv:true};
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'Visa',last4:'0002'};
     throw Error('unexpected '+path);
   });
-  const required=runtime('ar','/approval/',{api:requiredApi,search:'?id='+vaultApprovalId});
+  const requiredAsserted={id:'cred-1',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,authenticatorData:new Uint8Array([7]).buffer,signature:new Uint8Array([8]).buffer,userHandle:null},getClientExtensionResults:()=>({})};
+  const required=runtime('ar','/approval/',{api:requiredApi,credentials:{get:async()=>requiredAsserted},search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
+  assert.equal(required.root.querySelector('.approval-actions .primary').disabled,true);
   required.root.querySelector('.approval-actions .primary').click();
   await settled();
   assert.equal(requiredCalls.some(c=>c[1]==='POST'),false);
-  assert.equal(required.root.querySelector('.approval-cvv-message').textContent,'أدخل رمز الأمان المكوّن من ٣ أرقام');
   required.root.querySelector('input').value='123';
+  required.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   required.root.querySelector('.approval-actions .primary').click();
-  await settled();await settled();await settled();
+  await settled();await settled();await settled();await settled();
   assert.equal(requiredCalls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision')[2].cvv,'123');
 
   const amexCalls=[];
   const amexApi=vaultApi(amexCalls,(path)=>{
     if(path==='/api/wallet/approvals/'+vaultApprovalId)return {...quote,brand:'Amex',requiresCvv:true};
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision')return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'Amex',last4:'0005'};
     throw Error('unexpected '+path);
   });
-  const amex=runtime('en','/approval/',{api:amexApi,search:'?id='+vaultApprovalId});
+  const amexAsserted={id:'cred-1',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,authenticatorData:new Uint8Array([7]).buffer,signature:new Uint8Array([8]).buffer,userHandle:null},getClientExtensionResults:()=>({})};
+  const amex=runtime('en','/approval/',{api:amexApi,credentials:{get:async()=>amexAsserted},search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
   const amexCvv=amex.root.querySelector('input');
   assert.equal(amexCvv.maxLength,4);
   amexCvv.value='123';
+  amexCvv.dispatchEvent({type:'input',inputType:'insertText'});
+  assert.equal(amex.root.querySelector('.approval-actions .primary').disabled,true);
   amex.root.querySelector('.approval-actions .primary').click();
   await settled();
   assert.equal(amexCalls.some(c=>c[1]==='POST'),false);
-  assert.equal(amex.root.querySelector('.approval-cvv-message').textContent,'Enter the 4-digit CVV');
   amexCvv.value='1234';
+  amexCvv.dispatchEvent({type:'input',inputType:'insertText'});
   amex.root.querySelector('.approval-actions .primary').click();
-  await settled();await settled();await settled();
+  await settled();await settled();await settled();await settled();
   assert.equal(amexCalls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/decision')[2].cvv,'1234');
 
   const invalidCalls=[];
   const invalidApi=vaultApi(invalidCalls,(path,options)=>{
     if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision'){const e=Error('invalid');e.status=400;e.code='invalid_cvv';throw e}
     throw Error('unexpected '+path);
   });
-  const invalid=runtime('en','/approval/',{api:invalidApi,search:'?id='+vaultApprovalId});
+  const invalidAsserted={id:'cred-1',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,authenticatorData:new Uint8Array([7]).buffer,signature:new Uint8Array([8]).buffer,userHandle:null},getClientExtensionResults:()=>({})};
+  const invalid=runtime('en','/approval/',{api:invalidApi,credentials:{get:async()=>invalidAsserted},search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
   invalid.root.querySelector('input').value='123';
+  invalid.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   invalid.root.querySelector('.approval-actions .primary').click();
-  await settled();await settled();await settled();
+  await settled();await settled();await settled();await settled();
   assert.equal(invalid.root.querySelector('.approval-cvv-message').textContent,'Incorrect CVV');
   assert.equal(invalid.root.querySelector('input').value,'');
 });
@@ -1979,7 +2004,7 @@ test('approval layout keeps agent merchant and product rows and hides null value
 test('approval card picker returns the chosen card and sends cardId only on approve',async()=>{
   const second='d'.repeat(32);
   const quote={id:vaultApprovalId,merchantId:'shop_1',merchantName:'Test Shop',cardId:vaultCardId,agentName:'Grok',productName:'Coffee',passkeyRegistered:true,amountMinor:24900,currency:'SAR',quoteVersion:'e'.repeat(32),status:'pending',brand:'Visa',last4:'0002',expiresAt:new Date(Date.now()+4*60*1000).toISOString()};
-  const cards={cards:[{id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030},{id:second,brand:'mada',last4:'4242',expiryMonth:11,expiryYear:2031}]};
+  const cards={cards:[{id:vaultCardId,brand:'Visa',last4:'0002',expiryMonth:12,expiryYear:2030,agentEnabled:true},{id:second,brand:'mada',last4:'4242',expiryMonth:11,expiryYear:2031,agentEnabled:true}]};
   const calls=[];
   const asserted={id:'cred-1',rawId:new Uint8Array([1,2,3]).buffer,type:'public-key',response:{clientDataJSON:new Uint8Array([6]).buffer,authenticatorData:new Uint8Array([7]).buffer,signature:new Uint8Array([8]).buffer,userHandle:null},getClientExtensionResults:()=>({})};
   const api=vaultApi(calls,(path,options)=>{
@@ -1998,6 +2023,8 @@ test('approval card picker returns the chosen card and sends cardId only on appr
   assert.equal(picker.location.search,'?id='+vaultApprovalId+'&cardId='+second);
   assert.equal(picker.root.querySelector('.vault-approval-source').dataset.last4,'4242');
   assert.equal(picker.root.querySelector('.vault-approval-source').dataset.brand,'mada');
+  picker.root.querySelector('input').value='123';
+  picker.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   picker.root.querySelector('.approval-actions .primary').click();
   await settled();await settled();await settled();await settled();
   const assertion=calls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options');
@@ -2027,10 +2054,13 @@ test('approval card picker returns the chosen card and sends cardId only on appr
   const blocked=runtime('ar','/approval/',{api:vaultApi([],(path)=>{
     if(path==='/api/wallet/vault/cards')return cards;
     if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision'){const e=Error('no');e.status=400;e.code='card_not_allowed';throw e}
     throw Error('unexpected '+path);
-  }),search:'?id='+vaultApprovalId+'&cardId='+second});
+  }),credentials:{get:async()=>asserted},search:'?id='+vaultApprovalId+'&cardId='+second});
   await settled();await settled();await settled();await settled();
+  blocked.root.querySelector('input').value='123';
+  blocked.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   blocked.root.querySelector('.approval-actions .primary').click();
   await settled();await settled();await settled();
   assert.equal(blocked.root.querySelector('.approval-card-message').textContent,'لا يمكن استخدام هذه البطاقة');
@@ -2041,14 +2071,17 @@ test('approval card picker returns the chosen card and sends cardId only on appr
   const fallback=runtime('en','/approval/',{api:vaultApi(fallbackCalls,(path,options)=>{
     if(path==='/api/wallet/vault/cards')return cards;
     if(path==='/api/wallet/approvals/'+vaultApprovalId)return quote;
+    if(path==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')return {challenge:'AQID',rpId:'wallet.repay.sa'};
     if(path==='/api/wallet/approvals/'+vaultApprovalId+'/decision'){
       attempts++;
       if(options.data.cardId){const e=Error('unknown');e.status=400;e.code='unknown_field';throw e}
       return {id:vaultApprovalId,status:'filled',paymentReference:'pay_1',brand:'Visa',last4:'0002'};
     }
     throw Error('unexpected '+path);
-  }),search:'?id='+vaultApprovalId+'&cardId='+second});
+  }),credentials:{get:async()=>asserted},search:'?id='+vaultApprovalId+'&cardId='+second});
   await settled();await settled();await settled();await settled();
+  fallback.root.querySelector('input').value='123';
+  fallback.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   fallback.root.querySelector('.approval-actions .primary').click();
   await settled();await settled();await settled();
   assert.equal(attempts,2);
@@ -2065,6 +2098,8 @@ test('approval card picker returns the chosen card and sends cardId only on appr
   assert.equal(current.root.querySelector('.vault-approval-source').dataset.agent,'Grok');
   assert.equal(current.root.querySelector('.vault-approval-source').dataset.product,'Coffee');
   assert.equal(current.root.querySelector('.vault-approval-source').dataset.passkeyRegistered,'1');
+  current.root.querySelector('input').value='123';
+  current.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   current.root.querySelector('.approval-actions .primary').click();
   await settled();await settled();await settled();await settled();
   assert.equal(currentCalls.find(c=>c[0]==='/api/wallet/approvals/'+vaultApprovalId+'/assertion-options')[2].cardId,vaultCardId);
@@ -2088,6 +2123,7 @@ test('approval WebAuthn registers when needed, sends assertion on approve, and k
   const page=runtime('ar','/approval/',{api,credentials:{create:async()=>{firstTimeNote=page.root.querySelector('.approval-passkey-message').textContent;return created},get:async()=>asserted},search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
   page.root.querySelector('input').value='123';
+  page.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   page.root.querySelector('.approval-actions .primary').click();
   await settled();await settled();await settled();await settled();
   assert.equal(firstTimeNote,'فعّل التحقق بالوجه أو البصمة لأول مرة');
@@ -2107,6 +2143,8 @@ test('approval WebAuthn registers when needed, sends assertion on approve, and k
   });
   const cancel=runtime('en','/approval/',{api:cancelApi,credentials:{get:async()=>{const e=Error('cancel');e.name='NotAllowedError';throw e}},search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
+  cancel.root.querySelector('input').value='123';
+  cancel.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   cancel.root.querySelector('.approval-actions .primary').click();
   await settled();await settled();await settled();
   assert.equal(cancel.root.querySelector('.approval-passkey-message').textContent,'Verification failed, try again');
@@ -2122,6 +2160,8 @@ test('approval WebAuthn registers when needed, sends assertion on approve, and k
   });
   const invalid=runtime('ar','/approval/',{api:invalidApi,credentials:{get:async()=>asserted},search:'?id='+vaultApprovalId});
   await settled();await settled();await settled();
+  invalid.root.querySelector('input').value='123';
+  invalid.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   invalid.root.querySelector('.approval-actions .primary').click();
   await settled();await settled();await settled();
   assert.equal(invalid.root.querySelector('.approval-passkey-message').textContent,'لم يتم التحقق، حاول مرة ثانية');

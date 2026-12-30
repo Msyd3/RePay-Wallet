@@ -160,6 +160,7 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
     if(url.pathname==="/api/wallet/vault/cards"&&opts.method==="GET")return json({cards:[{id,brand:"Visa",last4:"0002",expiryMonth:12,expiryYear:2030}]});
     if(url.pathname==="/api/wallet/vault/cards"&&opts.method==="POST")return json({id,brand:"Visa",last4:"0002",expiryMonth:12,expiryYear:2030});
     if(url.pathname==="/api/wallet/vault/cards/"+id&&opts.method==="DELETE")return json({},204);
+    if(url.pathname==="/api/wallet/vault/cards/"+id&&opts.method==="PATCH")return json({id,agentEnabled:true});
     if(url.pathname==="/api/wallet/approvals/"+id)return json({id,merchantId:"shop",merchantName:"Test Shop",amountMinor:24900,currency:"SAR",quoteVersion:C,status:"pending",brand:"Visa",last4:"0002"});
     if(url.pathname==="/api/wallet/approvals/"+id+"/decision")return json({id,status:"filled",paymentReference:"pay_1",brand:"Visa",last4:"0002"});
     if(url.pathname==="/api/wallet/approvals/"+id+"/challenge"&&opts.method==="GET")return json({type:"otp",prompt:"Enter the bank code",fields:[]});
@@ -205,6 +206,8 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   await assert.rejects(r.api("/api/wallet/vault/cards",{method:"DELETE"}));
   await assert.rejects(r.api("/api/wallet/vault/cards/"+id,{method:"GET"}));
   await assert.rejects(r.api("/api/wallet/vault/cards/"+id,{method:"POST"}));
+  await r.api("/api/wallet/vault/cards/"+id,{method:"PATCH",data:{agentEnabled:true,cvv:"123"}});
+  assert.deepEqual(JSON.parse(calls.find(c=>c.path==="/api/wallet/vault/cards/"+id&&c.method==="PATCH").body),{agentEnabled:true});
   assert.equal(Object.keys(await r.api("/api/wallet/vault/cards/"+id,{method:"DELETE"})).length,0);
   await assert.rejects(r.api("/api/wallet/approvals/"+id,{method:"POST"}));
   await assert.rejects(r.api("/api/wallet/approvals/"+id+"/decision"));
