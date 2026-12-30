@@ -399,3 +399,14 @@ button,input,select,textarea,a,label{touch-action:manipulation}
 .avatar-edit{width:var(--btn-touch);height:var(--btn-touch)}
 .test-card-picker .fixture-choice,.card-list-row,.settings-row,.subs-service-row,.agent-tile{min-height:var(--btn-touch)}
 .lang-choice{min-height:var(--btn-md-h)}
+.wallet[data-screen="handoff"]{height:100dvh;min-height:100dvh;max-height:100dvh;padding:12px 16px 0;overflow:hidden;gap:8px}
+.handoff-header{display:flex;align-items:center;gap:10px;min-height:44px}
+.handoff-logo{width:32px;height:32px;object-fit:contain}
+.handoff-copy{display:flex;flex-direction:column;min-width:0;gap:2px}
+.handoff-host{font-size:16px;font-weight:700;direction:ltr;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.handoff-reason{font-size:14px;color:var(--muted);font-weight:500}
+.handoff-stage{position:relative;flex:1;min-height:0;display:flex;align-items:flex-start;justify-content:center;background:var(--surface);border-radius:18px;overflow:auto;touch-action:none}
+.handoff-frame{display:block;width:100%;height:auto;object-fit:contain;background:#fff}
+.handoff-loading,.handoff-paused{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;font-weight:700;background:#fff}
+.handoff-text{flex:0 0 auto}
+.handoff-done{position:sticky;bottom:0;margin-top:auto;margin-bottom:calc(24px + env(safe-area-inset-bottom))}
