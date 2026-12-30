@@ -15,14 +15,15 @@
 | GET | `/api/transactions/{id}` | تفاصيل العملية والحالة الموضحة أدناه |
 | POST | `/api/transactions/{id}/cancel` | `{status:"cancelled"}` بعد التحقق من صلاحية الإلغاء |
 | GET | `/api/wallet/vault/status` | `{enabled,storesCvv:false,mcp}`؛ حفظ البطاقة يظهر فقط عندما `enabled` تكون true |
-| GET | `/api/wallet/vault/cards` | `{cards:[{id,brand,last4,expiryMonth,expiryYear}]}` بطاقات مخفية فقط |
+| GET | `/api/wallet/vault/cards` | `{cards:[{id,brand,last4,expiryMonth,expiryYear,agentEnabled?}]}` بطاقات مخفية فقط. غياب `agentEnabled` يُعامل كـ false |
+| PATCH | `/api/wallet/vault/cards/{id}` | `{agentEnabled:boolean}` → `{id,brand,last4,expiryMonth,expiryYear,agentEnabled}`. 403 بدون CSRF، 404 لبطاقة غير موجودة، 400 `{error:"invalid_agent_enabled"}` |
 | POST | `/api/wallet/vault/cards` | `{cardholderName,number,expiry:"MM/YY"}` → `{id,brand,last4,expiryMonth,expiryYear}`. لا يُرسل CVV ولا يُعاد رقم البطاقة كاملًا |
 | DELETE | `/api/wallet/vault/cards/{id}` | 204 عند الحذف؛ 404 إذا لم تكن البطاقة لهذا الحساب |
-| GET | `/api/wallet/approvals/{id}` | `{id,merchantId,merchantName,cardId,brand,last4,agentName,productName,passkeyRegistered,amountMinor,currency,quoteVersion,status,expiresAt,requiresCvv?}` |
+| GET | `/api/wallet/approvals/{id}` | `{id,merchantId,merchantName,cardId,brand,last4,agentEnabled,agentName,productName,passkeyRegistered,amountMinor,currency,quoteVersion,status,expiresAt,requiresCvv?}` |
 | POST | `/api/wallet/passkeys/register/options` | خيارات WebAuthn JSON (`challenge` و`user.id` بترميز base64url) |
 | POST | `/api/wallet/passkeys/register/verify` | `{credential}` → `{ok:true}` |
 | POST | `/api/wallet/approvals/{id}/assertion-options` | اختياري `{cardId}`. إن حُذف يُربط التحدي ببطاقة الدفع الحالية. 404 يعني أن الخادم لم ينشر التحقق بعد |
-| POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny",cvv?,cardId?,webauthn}` للموافقة. `cardId` يجب أن يطابق البطاقة المربوطة في assertion-options. الرفض لا يرسل `cvv` أو `cardId` أو `webauthn`. أخطاء 400: `webauthn_required` و`webauthn_invalid` و`card_not_allowed` |
+| POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny",cvv,cardId?,webauthn}` للموافقة. CVV مطلوب دائمًا: 3 أرقام، أو 4 لـ Amex. `cardId` يجب أن يطابق البطاقة المربوطة في assertion-options، والبطاقة يجب أن تكون مفعّلة لشراء الوكيل. الرفض لا يرسل `cvv` أو `cardId` أو `webauthn`. الموافقة لا تتم دون تحقق WebAuthn. أخطاء 400: `webauthn_required` و`webauthn_invalid` و`{error:"card_not_allowed"}` و`{status:"invalid_cvv"}` |
 | GET | `/api/wallet/agents/connections` | `[{id,clientName,createdAt,lastUsedAt}]`. 404 إذا لم يُنشر الربط بعد |
 | GET | `/api/wallet/payments?limit=&cursor=` | `{payments:[{id,createdAt,updatedAt,status,failureReason,failureReasonLabel:{ar,en} or null,agentName,agentVerified,agentKey,merchantName,merchantHost,productName,amountMinor,currency,cardBrand,cardLast4,paymentReference,approvalUrl}],nextCursor}`. الحالات: `pending`, `needs_cvv`, `needs_customer_action`, `filled`, `failed`, `denied`, `expired`. 404 يُبقي سجل العمليات غير متاح |
 | GET | `/api/wallet/payments/{id}` | نفس كائن العملية |

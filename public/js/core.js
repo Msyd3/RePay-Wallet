@@ -68,7 +68,7 @@ window.RePay = (() => {
     if (Number.isInteger(data.expiryYear)) payload.expiryYear = data.expiryYear;
     return payload;
   };
-  const requestBody = (path, method, data) => path === vaultCardPath && method === "POST" ? vaultCardBody(data) : data;
+  const requestBody = (path, method, data) => path === vaultCardPath && method === "POST" ? vaultCardBody(data) : /^\/api\/wallet\/vault\/cards\/[a-f0-9]{32}$/.test(path) && method === "PATCH" ? {agentEnabled: data?.agentEnabled === true} : data;
   const sessionLifetimeMs = 30*24*60*60*1000;
   const storageKey = "repay-wallet-session";
   let access = null, csrf = null, bootstrap = null, verified = false, restricted = false, deadline = 0, sessionTimer = null;
@@ -163,7 +163,7 @@ window.RePay = (() => {
       if(/^\/api\/wallet\/test-cards\/[a-f0-9]{32}\/name$/.test(route)&&method!=="PATCH")throw Error("Invalid card name method");
       if(route==="/api/wallet/vault/status"&&method!=="GET")throw Error("Invalid vault status method");
       if(route==="/api/wallet/vault/cards"&&!["GET","POST"].includes(method))throw Error("Invalid vault cards method");
-      if(/^\/api\/wallet\/vault\/cards\/[a-f0-9]{32}$/.test(route)&&method!=="DELETE")throw Error("Invalid vault card delete method");
+      if(/^\/api\/wallet\/vault\/cards\/[a-f0-9]{32}$/.test(route)&&!["DELETE","PATCH"].includes(method))throw Error("Invalid vault card method");
       if(route==="/api/wallet/vault/agent-grant"&&method!=="POST")throw Error("Invalid agent grant method");
       if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}$/.test(route)&&method!=="GET")throw Error("Invalid approval method");
       if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}\/decision$/.test(route)&&method!=="POST")throw Error("Invalid approval decision method");

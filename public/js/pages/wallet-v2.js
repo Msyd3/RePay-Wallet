@@ -62,7 +62,8 @@ function apiErrorMessage(e){
     case "card_already_registered":return t("البطاقة مسجلة مسبقاً","This card is already registered");
     case "invalid_code":return t("رمز التحقق غير صحيح","Incorrect verification code");
     case "invalid_cvv":return t("رمز الأمان غير صحيح","Incorrect CVV");
-    case "card_not_allowed":return t("لا يمكن استخدام هذه البطاقة","This card cannot be used");
+    case "card_not_allowed":return t("فعّل الشراء عبر الوكيل لهذه البطاقة ثم حاول مرة ثانية","Enable agent purchases for this card, then try again");
+    case "invalid_agent_enabled":return t("تعذر تحديث شراء الوكيل، حاول من جديد","Could not update agent purchases, try again");
     case "expired":return t("انتهت صلاحية الرمز، اطلب رمزًا جديدًا","Code expired, request a new one");
     case "too_many_attempts":return t("محاولات كثيرة، اطلب رمزًا جديدًا","Too many attempts, request a new code");
     case "invalid_challenge":return t("طلب التحقق لم يعد صالحًا، اطلب رمزًا جديدًا","Verification request expired, request a new code");
@@ -426,7 +427,8 @@ function parseVaultCards(r){
   const cards=r.cards.map(c=>{
     if(!c||!/^[a-f0-9]{32}$/.test(c.id)||!/^[0-9]{4}$/.test(String(c.last4||"")))throw Error();
     if("number" in c||"pan" in c||"cvv" in c||"cvc" in c)throw Error();
-    return {id:c.id,brand:typeof c.brand==="string"?c.brand:"",last4:String(c.last4),expiryMonth:c.expiryMonth,expiryYear:c.expiryYear,isPrimary:false,agentEnabled:false,isTest:false,nickname:null,vault:true};
+    if("agentEnabled" in c&&typeof c.agentEnabled!=="boolean")throw Error();
+    return {id:c.id,brand:typeof c.brand==="string"?c.brand:"",last4:String(c.last4),expiryMonth:c.expiryMonth,expiryYear:c.expiryYear,isPrimary:false,agentEnabled:c.agentEnabled===true,isTest:false,nickname:null,vault:true};
   });
   if(new Set(cards.map(c=>c.id)).size!==cards.length)throw Error();
   if(cards[0])cards[0].isPrimary=true;
@@ -447,7 +449,17 @@ function clearVaultPayment(){
 function approvalVerifyPath(id){return "/approval/"+id+"/verify/"}
 function needsCustomerAction(payment){return payment?.status==="needs_customer_action"}
 function approvalOpen(payment){return payment?.status==="pending"||payment?.status==="needs_cvv"}
-function approvalCvvRequired(payment){return payment?.requiresCvv===true||payment?.status==="needs_cvv"}
+function approvalCvvRequired(){return true}
+function approvalPayBrand(){return selectedApprovalCard()?.brand||vaultPayment?.brand||""}
+function approvalCardDisabled(){
+  const chosen=selectedApprovalCard();
+  if(chosen)return chosen.agentEnabled!==true;
+  if(approvalCardId())return false;
+  if(vaultPayment&&typeof vaultPayment.agentEnabled==="boolean")return vaultPayment.agentEnabled!==true;
+  const bound=validCardId(vaultPayment?.cardId);
+  const card=bound&&savedCards?savedCards.find(item=>item.id===bound):null;
+  return card?card.agentEnabled!==true:false;
+}
 function approvalCvvLength(brand){return String(brand||"").toLowerCase()==="amex"?4:3}
 function approvalCvvDigits(value){return RePay.digits(value).replace(/\D/g,"").slice(0,4)}
 function validApprovalCvv(value,brand){const digits=approvalCvvDigits(value);return digits.length===approvalCvvLength(brand)}
@@ -478,11 +490,11 @@ async function approvalWebAuthn(){
     showApprovalPasskeyNote(t("فعّل التحقق بالوجه أو البصمة لأول مرة","Turn on face or fingerprint verification for the first time"));
     let options;
     try{options=await walletRequest("/api/wallet/passkeys/register/options",{method:"POST",data:{}})}
-    catch(error){if(approvalBackendMissing(error)){showApprovalPasskeyNote("");return null}throw error}
+    catch(error){if(approvalBackendMissing(error)){showApprovalPasskeyNote(t("التحقق بالبصمة غير متاح الآن، حاول مرة ثانية","Fingerprint verification is unavailable, try again"));throw approvalWebAuthnFail()}throw error}
     if(typeof credentials?.create!=="function")throw approvalWebAuthnFail();
     let created;
     try{created=await credentials.create({publicKey:decodeCreationOptions(options)})}
-    catch(error){if(approvalWebAuthnCancel(error))throw approvalWebAuthnFail();throw error}
+    catch(error){throw approvalWebAuthnFail()}
     if(!created)throw approvalWebAuthnFail();
     let verified;
     try{verified=await walletRequest("/api/wallet/passkeys/register/verify",{method:"POST",data:{credential:credentialJson(created)}})}
@@ -493,11 +505,11 @@ async function approvalWebAuthn(){
   let request;
   const cardId=approvalBoundCardId();
   try{request=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/assertion-options",{method:"POST",data:cardId?{cardId}:{}})}
-  catch(error){if(approvalBackendMissing(error)){showApprovalPasskeyNote("");return null}throw error}
+  catch(error){if(approvalBackendMissing(error)){showApprovalPasskeyNote(t("التحقق بالبصمة غير متاح الآن، حاول مرة ثانية","Fingerprint verification is unavailable, try again"));throw approvalWebAuthnFail()}throw error}
   if(typeof credentials?.get!=="function")throw approvalWebAuthnFail();
   let assertion;
   try{assertion=await credentials.get({publicKey:decodeRequestOptions(request)})}
-  catch(error){if(approvalWebAuthnCancel(error))throw approvalWebAuthnFail();throw error}
+  catch(error){throw approvalWebAuthnFail()}
   if(!assertion)throw approvalWebAuthnFail();
   return credentialJson(assertion);
 }
@@ -515,6 +527,12 @@ function pollVaultPayment(){
     vaultPollTimer=null;
     if(page()!=="approval"||!pendingTransfer)return;
     walletRequest("/api/wallet/approvals/"+pendingTransfer).then(r=>{
+      if(approvalDecision){
+        if(r&&vaultPayment&&r.status&&r.status!=="pending")vaultPayment=Object.assign({},vaultPayment,r);
+        if(approvalDecision==="approve"&&!["filled","failed","denied","expired"].includes(vaultPayment?.status))pollVaultPayment();
+        if(page()==="approval")render();
+        return;
+      }
       if(r?.status==="expired"){leaveApproval("/expired/");return}
       if(r?.status==="failed"){leaveApproval("/failure/");return}
       if(needsCustomerAction(r)){openCustomerAction(r);return}
@@ -562,13 +580,18 @@ function cardMutating(){return cardSaving||cardLoading}
 async function updateCard(c,operation,enabled){
   if(!profile||cardMutating())return;
   if(c.vault){
-    savedCards=(savedCards||[]).map(card=>{
-      if(operation==="primary")return {...card,isPrimary:card.id===c.id};
-      if(card.id!==c.id)return card;
-      if(operation==="agent")return {...card,agentEnabled:enabled===true};
-      return card;
-    });
-    render();return;
+    if(operation!=="agent"){
+      savedCards=(savedCards||[]).map(card=>operation==="primary"?{...card,isPrimary:card.id===c.id}:card);
+      render();return;
+    }
+    const account=profile;cardSaving=true;render();
+    try{
+      await walletRequest("/api/wallet/vault/cards/"+c.id,{method:"PATCH",data:{agentEnabled:enabled===true}});
+      if(profile!==account)return;
+      savedCards=null;cardLoadError=false;
+    }catch(e){if(profile===account)toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر تحديث البطاقة، حاول من جديد","Could not update the card, try again"))}
+    finally{cardSaving=false;if(profile===account&&["cards","card-detail","approval"].includes(page()))render()}
+    return;
   }
   const account=profile;cardSaving=true;render();
   try{
@@ -631,20 +654,24 @@ function networkLogo(brand){
   if(["visa","mastercard","mada"].includes(key))return image("/assets/networks/"+key+".svg","network-logo","");
   return image("/assets/wallet-figma/fc1017414bca29e4.svg","network-logo card-brand-fallback","");
 }
+function approvalAddCardReturn(){const id=cardPickerReturnId()||(/^\/approval\/([a-f0-9]{32})\/?$/.exec(new URLSearchParams(location.search).get("return")||"")||[])[1]||null;return id}
 function cardListRow(c){
+  const picker=cardPickerMode(),blocked=picker&&c.agentEnabled!==true;
   const b=btn("",()=>{
-    if(cardPickerMode()){
+    if(picker){
+      if(blocked)return;
       const approvalId=cardPickerReturnId();
       if(approvalId){history.pushState({},"","/approval/?id="+approvalId+"&cardId="+c.id);render();window.scrollTo(0,0)}
       return;
     }
     beginCardDetails(c);
-  },"card-list-row");
+  },"card-list-row"+(blocked?" card-list-disabled":""));
   b.dataset.cardId=c.id;b.dataset.brand=c.brand;b.dataset.last4=c.last4;
+  b.disabled=blocked;
   b.setAttribute("aria-label",cardDisplayName(c)+(c.nickname?" · "+cardName(c):"")+" •••• "+c.last4);
   const art=append(el("span","card-brand-icon"),networkLogo(c.brand));
-  const text=append(el("div","stack card-list-copy"),el("strong","",cardDisplayName(c)),c.nickname?el("small","card-network-label",cardName(c)):null,el("small","masked-card","•••• "+c.last4));
-  append(b,art,text,c.isPrimary?el("span","primary-tag",t("أساسية","Primary")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null,el("span","row-chevron"));
+  const text=append(el("div","stack card-list-copy"),el("strong","",cardDisplayName(c)),c.nickname?el("small","card-network-label",cardName(c)):null,el("small","masked-card","•••• "+c.last4),blocked?el("small","card-agent-hint",t("فعّل الشراء عبر الوكيل لاستخدام هذه البطاقة","Enable agent purchases to use this card")):null);
+  append(b,art,text,c.isPrimary?el("span","primary-tag",t("أساسية","Primary")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null,blocked?null:el("span","row-chevron"));
   return b;
 }
 function cardsScreen(){
@@ -654,6 +681,7 @@ function cardsScreen(){
   const list=savedCards||[];
   if(list.length)root.append(group(...list.map(cardListRow)));
   else root.append(el("div","empty",t("لا توجد بطاقات بعد","No cards yet")));
+  if(picker&&approvalId){const add=btn(t("إضافة بطاقة","Add card"),()=>{history.pushState({},"","/cards/add/?return="+encodeURIComponent("/approval/"+approvalId+"/"));render();window.scrollTo(0,0)},"card-list-row card-add-return");add.setAttribute("aria-label",t("إضافة بطاقة","Add card"));root.append(group(add))}
 }
 function removeCard(c){
   confirm(t("حذف البطاقة؟","Delete card?"),cardDisplayName(c)+" •••• "+c.last4,t("حذف البطاقة","Delete card"),async()=>{
@@ -702,7 +730,7 @@ function cardDetailScreen(){
   const summary=append(el("div","card-detail-hero"),art,el("h2","",cardDisplayName(c)),c.nickname?el("p","muted card-network-label",cardName(c)):null,isPrimary?el("span","primary-tag",t("البطاقة الأساسية","Primary card")):null,c.isTest?el("span","test-tag",t("تجريبية","Test")):null);
   const remove=btn(t("حذف البطاقة","Remove card"),()=>removeCard(c),"card-remove");remove.append(el("span","row-chevron"));remove.disabled=cardMutating();
   const primarySetting=toggleRow(t("البطاقة الأساسية","Primary card"),t("البطاقة المفضلة عند الدفع","Preferred payment card"),isPrimary,value=>{if(value)updateCard(c,"primary")},isPrimary||cardMutating());
-  const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("تفضيل تجريبي فقط، لا يصرّح بالدفع","Test preference only, not payment authorization"),c.agentEnabled===true,value=>updateCard(c,"agent",value),cardMutating());
+  const agentSetting=toggleRow(t("تفعيل الشراء عبر الوكيل","Enable agent purchases"),t("يسمح للوكلاء المرتبطين بطلب الدفع بهذه البطاقة، وكل عملية تحتاج موافقتك بالبصمة","Lets linked agents request payment with this card. Every payment still needs your fingerprint approval"),c.agentEnabled===true,value=>updateCard(c,"agent",value),cardMutating());
   const nameSetting=settingsRow(t("اسم البطاقة","Card name"),c.nickname||"",()=>editCardNickname(c),"card");
   nameSetting.classList.add("card-name-setting");nameSetting.disabled=cardMutating();
   root.append(summary,group(nameSetting,primarySetting,agentSetting,remove));
@@ -893,7 +921,10 @@ function addVaultCard(){
       number.i.value="";expiry.i.value="";name.i.value="";cvv.i.value="";
       if(profile!==account)return;
       if(!result||!/^[a-f0-9]{32}$/.test(result.id)||!/^[0-9]{4}$/.test(String(result.last4||""))||typeof result.brand!=="string")throw Error("Invalid card response");
-      savedCards=null;cardLoadError=false;go("cards",true);
+      savedCards=null;cardLoadError=false;
+      const back=approvalAddCardReturn();
+      if(back){history.replaceState({},"","/approval/?id="+back+"&cardId="+result.id);render();window.scrollTo(0,0)}
+      else go("cards",true);
     }catch(e){
       number.i.value="";cvv.i.value="";
       if(profile!==account)return;
@@ -907,7 +938,8 @@ function addVaultCard(){
   root.append(name.i,number.i,expiry.i,cvv.i,lockNote,save);
 }
 function addCard(){
-  root.append(nav("cards"),title(t("إضافة بطاقة","Add card")));
+  const back=approvalAddCardReturn();
+  root.append(nav("cards",null,false,back?()=>{history.pushState({},"","/cards/?select=1&return="+encodeURIComponent("/approval/"+back+"/"));render()}:()=>go("cards")),title(t("إضافة بطاقة","Add card")));
   if(!available()){root.append(note(t("سجل الدخول لإضافة بطاقة","Sign in to add a card")),primary(t("تسجيل الدخول","Sign in"),()=>go("login")));return}
   if(!vaultStatusLoaded){ensureVaultStatus().then(()=>{if(page()==="add-card")render()});return}
   if(vaultEnabled){addVaultCard();return}
@@ -927,7 +959,10 @@ function addCard(){
       const result=await walletRequest("/api/wallet/test-cards",{method:"POST",data:{fixture:fixture.id}});
       if(profile!==account)return;
       if(["duplicate","already_exists","already_added","card_exists"].includes(result?.status)){toast(t("هذه البطاقة مضافة من قبل","This card is already added"));return}
-      savedCards=null;cardLoadError=false;go("cards",true);
+      savedCards=null;cardLoadError=false;
+      const back=approvalAddCardReturn();
+      if(back){history.replaceState({},"","/approval/?id="+back+(result?.id?"&cardId="+result.id:""));render();window.scrollTo(0,0)}
+      else go("cards",true);
       toast(t("تمت إضافة البطاقة التجريبية","Test card added"));
     }catch(e){
       if(profile!==account)return;
@@ -976,7 +1011,7 @@ function vaultApproval(){
   }
   if(!vaultPayment){root.append(nav("profile"),title(t("الموافقة على الدفع","Payment approval")),note(vaultPaymentError?t("تعذر تحميل طلب الدفع، حاول من جديد","Could not load this payment request, try again"):t("جارٍ تحميل تفاصيل الطلب…","Loading request…")));return}
   if(vaultPayment.status==="expired"){leaveApproval("/expired/");return}
-  if(vaultPayment.status==="failed"){leaveApproval("/failure/");return}
+  if(vaultPayment.status==="failed"&&approvalDecision!=="approve"){leaveApproval("/failure/");return}
   if(needsCustomerAction(vaultPayment)){openCustomerAction(vaultPayment);return}
   if(approvalCardId()&&savedCards===null&&!cardLoadError&&!cardLoading)fetchCards();
   const chosen=selectedApprovalCard();
@@ -989,15 +1024,18 @@ function vaultApproval(){
   source.dataset.brandLabel=approvalBrandLabel(source.dataset.brand);
   source.dataset.last4=String(chosen?.last4||vaultPayment.last4||"");
   if(chosen)source.dataset.cardId=chosen.id;
-  source.dataset.requiresCvv=approvalCvvRequired(vaultPayment)?"1":"0";
+  source.dataset.requiresCvv="1";
   source.dataset.passkeyRegistered=vaultPayment.passkeyRegistered===true?"1":"0";
   const cvv=field("","","password");
-  cvv.i.autocomplete="off";cvv.i.inputMode="numeric";cvv.i.maxLength=approvalCvvLength(chosen?.brand||vaultPayment.brand);cvv.i.dir="ltr";cvv.i.hidden=true;cvv.i.dataset.cvv="1";
+  cvv.i.autocomplete="off";cvv.i.inputMode="numeric";cvv.i.maxLength=approvalCvvLength(approvalPayBrand());cvv.i.dir="ltr";cvv.i.hidden=true;cvv.i.dataset.cvv="1";
   cvv.i.value=vaultApprovalCvv;cvv.i.setAttribute("aria-label",t("رمز الأمان","CVV"));
   cvv.i.addEventListener("input",()=>{cvv.i.value=approvalCvvDigits(cvv.i.value).slice(0,cvv.i.maxLength);vaultApprovalCvv=cvv.i.value;if(vaultApprovalCvvError){vaultApprovalCvvError="";message.hidden=true;message.textContent="";paintApprovalCvvNote()}});
   const message=el("p","approval-cvv-message",vaultApprovalCvvError);message.hidden=!vaultApprovalCvvError;
   const passkeyMessage=el("p","approval-passkey-message",vaultApprovalPasskeyNote);passkeyMessage.hidden=!vaultApprovalPasskeyNote;
-  const cardMessage=el("p","approval-card-message",vaultApprovalCardError);cardMessage.hidden=!vaultApprovalCardError;
+  const cardBlocked=approvalOpen(vaultPayment)&&!approvalDecision&&approvalCardDisabled();
+  if(!cardBlocked&&vaultApprovalCardError===apiErrorMessage({code:"card_not_allowed"}))vaultApprovalCardError="";
+  const cardErrorText=vaultApprovalCardError||(cardBlocked?apiErrorMessage({code:"card_not_allowed"}):"");
+  const cardMessage=el("p","approval-card-message",cardErrorText);cardMessage.hidden=!cardErrorText;
   const changeCard=btn(t("تغيير البطاقة","Change card"),()=>{history.pushState({},"","/cards/?select=1&return="+encodeURIComponent("/approval/"+pendingTransfer+"/"));render();window.scrollTo(0,0)},"approval-change-card");
   const clearCvv=()=>{vaultApprovalCvv="";cvv.i.value=""};
   const showCvvError=text=>{vaultApprovalCvvError=text;message.hidden=false;message.textContent=text;paintApprovalCvvNote()};
@@ -1005,10 +1043,8 @@ function vaultApproval(){
   const decide=async decision=>{
     if(approvalDecision||vaultApprovalBusy)return;
     const code=approvalCvvDigits(cvv.i.value).slice(0,cvv.i.maxLength);
-    if(decision==="approve"){
-      if(approvalCvvRequired(vaultPayment)&&!validApprovalCvv(code,vaultPayment.brand)){showCvvError(approvalCvvMessage(vaultPayment.brand));return}
-      if(code&&!validApprovalCvv(code,vaultPayment.brand)){showCvvError(approvalCvvMessage(vaultPayment.brand));return}
-    }
+    if(decision==="approve"&&approvalCardDisabled()){vaultApprovalCardError=apiErrorMessage({code:"card_not_allowed"});cardMessage.hidden=false;cardMessage.textContent=vaultApprovalCardError;paintApprovalCvvNote();return}
+    if(decision==="approve"&&!validApprovalCvv(code,approvalPayBrand())){showCvvError(approvalCvvMessage(approvalPayBrand()));return}
     vaultApprovalBusy=true;
     try{
       let webauthn=null;
@@ -1020,24 +1056,24 @@ function vaultApproval(){
         }
       }
       const data={merchantId:vaultPayment.merchantId,amountMinor:vaultPayment.amountMinor,currency:vaultPayment.currency,quoteVersion:vaultPayment.quoteVersion,decision};
-      if(decision==="approve"&&code)data.cvv=code;
-      if(decision==="approve"&&webauthn)data.webauthn=webauthn;
+      if(decision==="approve")data.cvv=code;
+      if(decision==="approve")data.webauthn=webauthn;
       const cardId=decision==="approve"?approvalBoundCardId():null;
       if(cardId)data.cardId=cardId;
       clearCvv();
       let result;
       try{result=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/decision",{method:"POST",data})}
       catch(error){
-        if(cardId&&!webauthn&&unknownDecisionField(error)){delete data.cardId;result=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/decision",{method:"POST",data})}
+        if(cardId&&unknownDecisionField(error)){delete data.cardId;result=await walletRequest("/api/wallet/approvals/"+pendingTransfer+"/decision",{method:"POST",data})}
         else throw error;
       }
       vaultPayment=Object.assign({},vaultPayment,result);
-      if(result?.status==="failed"){leaveApproval("/failure/");return}
-      if(result?.status==="expired"){leaveApproval("/expired/");return}
+      if(result?.status==="expired"&&decision!=="approve"){leaveApproval("/expired/");return}
       if(needsCustomerAction(result)||needsCustomerAction(vaultPayment)){openCustomerAction(needsCustomerAction(result)?result:vaultPayment);return}
-      if(result?.status==="needs_cvv"){vaultPayment.requiresCvv=true;approvalDecision=null;vaultApprovalCvvError=approvalCvvMessage(vaultPayment.brand);render();return}
+      if(result?.status==="needs_cvv"){vaultPayment.requiresCvv=true;approvalDecision=null;vaultApprovalCvvError=approvalCvvMessage(approvalPayBrand());render();return}
       approvalDecision=decision;
-      if(vaultPayment.status==="pending")pollVaultPayment();
+      try{navigator.vibrate?.(30)}catch{}
+      if(decision==="approve"&&!['filled','failed','denied','expired'].includes(vaultPayment.status))pollVaultPayment();
       render();
     }catch(e){
       if(e?.status===404||e?.status===410||e?.code==="expired"){leaveApproval("/expired/");return}
@@ -1048,9 +1084,32 @@ function vaultApproval(){
       toast(e?.code||e?.status?apiErrorMessage(e):t("تعذر تسجيل القرار","Unable to record decision"));
     }finally{vaultApprovalBusy=false;if(approvalDecision)clearCvv()}
   };
-  if(approvalOpen(vaultPayment)&&!approvalDecision)append(source,cvv.i,message,passkeyMessage,cardMessage,changeCard,append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>decide("deny")),primary(t("موافقة","Approve"),()=>decide("approve"))));
-  else source.dataset.decided="1";
-  root.append(source);
+  if(approvalOpen(vaultPayment)&&!approvalDecision){
+    const approve=primary(t("موافقة","Approve"),()=>decide("approve"));
+    approve.disabled=!validApprovalCvv(vaultApprovalCvv,approvalPayBrand());
+    cvv.i.addEventListener("input",()=>{approve.disabled=!validApprovalCvv(cvv.i.value,approvalPayBrand());const projected=document.querySelector('[data-name="Approve"]');if(projected){projected.setAttribute("aria-disabled",String(approve.disabled));projected.tabIndex=approve.disabled?-1:0}});
+    append(source,cvv.i,message,passkeyMessage,cardMessage,changeCard,append(el("div","approval-actions"),secondary(t("رفض","Deny"),()=>decide("deny")),approve));
+    root.append(source);
+    return;
+  }
+  source.dataset.decided="1";
+  root.append(source,approvalResult());
+}
+function approvalFailureText(payment){
+  const label=payment?.failureReasonLabel;
+  const localized=label&&typeof label[lang]==="string"?label[lang].trim():"";
+  return localized||t("تعذر إكمال الدفع","Payment could not be completed");
+}
+function approvalResult(){
+  const denied=approvalDecision==="deny"||vaultPayment?.status==="denied";
+  const failed=vaultPayment?.status==="failed"||vaultPayment?.status==="expired";
+  const paid=vaultPayment?.status==="filled";
+  const box=el("div","approval-result"+(denied||failed?" denied":""));
+  box.dataset.approvalResult="1";
+  const title=denied?t("تم الرفض","Payment denied"):t("تمت الموافقة بالبصمة","Approved with fingerprint");
+  const status=denied?t("تم الرفض","Payment denied"):failed?approvalFailureText(vaultPayment):paid?t("تم الدفع","Paid"):t("جارٍ الدفع","Payment in progress");
+  append(box,el("span","approval-result-mark",denied||failed?"!":"✓"),el("strong","",title),el("p","muted approval-result-status",status));
+  return box;
 }
 function approval(){
   if(pendingTransfer){
