@@ -17,6 +17,9 @@ When the vault flag is off, the public-beta test-card picker stays in place.
 ## Agent linking
 The `/agents/` page shows the MCP URL `https://mcp.repay.sa/mcp` and opens each agent's connector page. Connected agents come from `GET /api/wallet/agents/connections` and can be removed with `DELETE /api/wallet/agents/connections/{id}`. If that list returns 404, the connected state stays hidden. OAuth consent is `/oauth/consent/?request={id}`: the wallet loads the request, and Allow or Deny posts the decision then follows `redirectUrl`.
 
+## Agent payments
+`/transactions/` loads `GET /api/wallet/payments?limit=&cursor=` and shows every agent payment, newest first, in the existing transaction rows. Each row shows the agent, merchant, product, SAR amount, card brand and last4, time, and status. Unsuccessful rows show `failureReasonLabel` for the current language. Tapping a completed row opens the existing details sheet and can refresh from `GET /api/wallet/payments/{id}`. A `pending` or `needs_cvv` row opens `approvalUrl`. If the payments list returns 404, the page keeps the previous unavailable message. An empty list shows the empty state.
+
 ## Local RePay-POC
 1. Check out `Msyd3/RePay-POC` branch `cursor/card-vault-ai-autofill-9a6f`.
 2. Set `RePay__WalletAuthEnabled=true`, `RePay__WalletCardVaultEnabled=true`, `RePay__WalletSplitFrontendEnabled=true`, a base64 32-byte `RePay__WalletCardVaultKey`, and optionally `RePay__WalletMcpEnabled=true`.

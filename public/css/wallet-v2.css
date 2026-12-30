@@ -34,6 +34,17 @@
 .network-logo{object-fit:contain;width:64px;height:38px}
 .txn .amount{color:#1d1d1f}
 .txn .amount img{filter:none}
+.txn-list{display:flex;flex-direction:column;gap:12px}
+button.txn{width:100%;min-height:var(--btn-touch);text-align:start}
+.txn-logo{width:44px;height:28px;flex:none;margin-top:2px}
+.txn-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.txn-status{font-size:12px;font-weight:500;padding:5px 9px;border-radius:7px;line-height:1.3;white-space:nowrap}
+.txn-status.success{background:#e7f6f3;color:#197d70}
+.txn-status.failed,.txn-status.rejected{background:#ffe8e6;color:var(--red)}
+.txn-status.pending{background:#e6f3ff;color:#086cb4}
+.txn-fail{color:var(--red)}
+.txn .masked-card{display:block;text-align:start}
+[dir=rtl] .txn .masked-card{text-align:right}
 .test-card-picker{width:100%;font-size:14px;display:flex;flex-direction:column;gap:4px}
 .test-card-picker label{display:block}.test-card-picker select{margin-top:4px;color:#1d1d1f}
 .wallet.registration-form{min-height:100dvh;display:flex;justify-content:center;padding-block:24px}
