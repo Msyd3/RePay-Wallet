@@ -388,6 +388,8 @@ test("auth layout uses a small header mark, direction-aware heading and compact 
   assert.match(css,/\.wallet\.auth-native \.auth-heading\{[^}]*align-items:flex-start;text-align:start/);
   assert.match(css,/\.auth-panel>\.primary\+\.auth-switch-row[^}]*margin-block-start:calc\(4px - 18px\)/);
   assert.match(css,/\.auth-contact-pill\{[^}]*min-width:104px;padding:8px 20px[^}]*font-size:13px/);
+  assert.match(css,/\.auth-footer-links\{[^}]*align-items:center;flex-wrap:nowrap/);
+  assert.match(css,/\.auth-footer-links \.legal-link,\.auth-footer-links \.auth-language\{display:inline-flex;align-items:center/);
 });
 test("the sample code cannot verify a production account without server confirmation",async()=>{
   const calls=[];
