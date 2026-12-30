@@ -296,17 +296,30 @@ button,input,select,textarea,a,label{touch-action:manipulation}
 .agent-link-line{margin:0;text-align:center;font-size:16px;line-height:1.45;color:#1d1d1f}
 .agent-link-url{margin:0;width:100%;direction:ltr;text-align:left;font-size:16px;line-height:1.4;color:#1d1d1f;background:var(--surface);border-radius:18px;padding:14px 16px;overflow-wrap:anywhere}
 .agent-link-copy{align-self:center;min-height:44px}
+.wallet[data-screen="oauth-consent"]{height:100dvh;min-height:100dvh;max-height:100dvh;padding-bottom:0;overflow:hidden}
 .oauth-consent .approval-actions{width:100%}
 .agent-connections{display:flex;flex-direction:column;gap:8px}
 .agent-connection{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--surface);border-radius:18px;padding:14px 16px}
-.oauth-consent{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
-.oauth-consent-icon{width:32px;height:32px;padding:20px;border-radius:36px;background:#f5f5f7;box-sizing:content-box}
+.oauth-consent{display:flex;flex-direction:column;align-items:stretch;gap:0;width:100%;flex:1;min-height:0}
+.oauth-consent-scroll{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%;flex:1;min-height:0;overflow:auto;padding-bottom:8px}
+.oauth-consent-logos{display:flex;align-items:center;justify-content:center;gap:12px;direction:ltr;padding-top:8px}
+.oauth-consent-logo{width:56px;height:56px;border-radius:18px;background:#f5f5f7;display:grid;place-items:center;flex:none}
+.oauth-consent-logo img{width:32px;height:32px;object-fit:contain}
+.oauth-consent-link,.oauth-consent-generic,.oauth-consent-point-icon{display:grid;place-items:center;color:#7a7a7a}
+.oauth-consent-link svg,.oauth-consent-generic svg,.oauth-consent-point-icon svg,.approval-change-icon svg{width:22px;height:22px;display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.oauth-consent-generic svg{width:26px;height:26px}
 .oauth-consent h1{text-align:center;font-size:22px}
 .oauth-consent-details{width:100%;background:#f5f5f7;border-radius:24px;padding:14px;display:flex;flex-direction:column;gap:10px}
 .oauth-consent-row{display:flex;flex-direction:column;gap:2px}
 .oauth-consent-row strong{font-size:16px}
 .oauth-consent-row span{color:#7a7a7a;font-size:14px}
-.oauth-consent-powers{margin:0;padding-inline-start:1.2em;display:flex;flex-direction:column;gap:6px;width:100%;font-size:15px;line-height:1.45}
+.oauth-consent-points{display:flex;flex-direction:column;gap:8px;width:100%}
+.oauth-consent-point{display:flex;align-items:flex-start;gap:10px;width:100%;background:#f5f5f7;border-radius:18px;padding:12px 14px}
+.oauth-consent-point-icon{width:22px;height:22px;flex:none;margin-top:1px;color:#1d1d1f}
+.oauth-consent-point p{font-size:15px;line-height:1.45;color:#1d1d1f}
+.oauth-consent-actions{position:sticky;bottom:0;padding:12px 0 calc(24px + env(safe-area-inset-bottom));background:#fff}
+.approval-change-card{width:var(--btn-icon);height:var(--btn-icon);min-width:var(--btn-touch);min-height:var(--btn-touch);display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:#fff;color:#1d1d1f}
+.approval-change-icon{display:grid;place-items:center}
 @media(max-width:360px){.agent-grid{gap:8px}.agent-tile{gap:8px;border-radius:16px}.agent-logo,.agent-new-icon{width:32px;height:32px}.agent-name{font-size:13px}}
 
 /* Compact one-step subscription form. All four fields share the same frame. */
@@ -380,7 +393,7 @@ button,input,select,textarea,a,label{touch-action:manipulation}
 .wallet.auth-native .auth-panel>.primary{border-radius:var(--btn-md-radius)}
 .approval-actions{gap:var(--btn-gap)}
 .approval-actions>*{min-height:var(--btn-lg-h);height:var(--btn-lg-h)}
-.icon-btn,.nav .icon-btn,.agent-disconnect,.sheet-header .sheet-close,.subs-cal-nav .icon-btn,.subs-sheet-close{width:var(--btn-icon);height:var(--btn-icon);min-width:var(--btn-touch);min-height:var(--btn-touch)}
+.icon-btn,.nav .icon-btn,.agent-disconnect,.sheet-header .sheet-close,.subs-cal-nav .icon-btn,.subs-sheet-close,.approval-change-card{width:var(--btn-icon);height:var(--btn-icon);min-width:var(--btn-touch);min-height:var(--btn-touch)}
 .link-button,.text-danger,.agent-link-copy,.auth-switch,.auth-footer-links .legal-link,.auth-footer-links .auth-language,.legal-link,.lang-choice,.phone-activate,.card-record .text-danger{min-height:var(--btn-touch);min-width:var(--btn-touch)}
 .phone-activate{padding:0 var(--btn-md-px);font-size:var(--btn-md-font)}
 .avatar-edit{width:var(--btn-touch);height:var(--btn-touch)}
