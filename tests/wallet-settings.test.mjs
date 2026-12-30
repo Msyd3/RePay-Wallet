@@ -149,8 +149,8 @@ for(const lang of ['ar','en'])test(lang+' subscriptions row sits under cards and
   const {root,location}=runtime(lang,'/',{api});await settled();await settled();
   const labels=root.querySelectorAll('.settings-row').map(row=>row.querySelector('strong').textContent);
   const expected=lang==='ar'?['البطاقات','العمليات','الاشتراكات']:['Cards','Transactions','Subscriptions'];
-  assert.deepEqual(labels.slice(5,8),expected);
-  const row=root.querySelectorAll('.settings-row')[7];
+  assert.deepEqual(labels.slice(4,7),expected);
+  const row=root.querySelectorAll('.settings-row')[6];
   assert.ok(row.querySelector('.icon-subscription'));
   row.click();
   assert.equal(location.pathname,'/subscriptions/');
@@ -251,7 +251,7 @@ test("production requires a real session instead of a dummy profile",async()=>{
   assert.doesNotMatch(root.textContent,/preview|demo/i);
 });
 
-for(const lang of ["ar","en"])test(lang+" login is default, and signup validates both names, required mobile and legal consent, then links the Saudi mobile",async()=>{
+for(const lang of ["ar","en"])test(lang+" login is default; signup validates name, email and legal consent; phone linking is separate",async()=>{
   const calls=[];
   let verified=false,registered=false;
   const api=async(path,options)=>{
@@ -277,19 +277,14 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   assert.deepEqual(root.querySelectorAll(".auth-footer .legal-link").map(a=>a.href),["/legal/privacy.pdf","/legal/terms.pdf"]);
   root.querySelector(".auth-switch").click();
   assert.equal(location.pathname,"/register/");
-  const [name,email,phone,consent]=root.querySelectorAll("input");
-  assert.equal(email.type,"email");assert.equal(email.required,true);assert.equal(phone.required,true);assert.equal(root.querySelectorAll(".auth-field").length,3);
-  assert.ok(root.textContent.includes(lang==="ar"?"رقم الجوال":"Mobile number"));assert.doesNotMatch(root.textContent,/اختياري|optional/i);
-  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");assert.equal(phone.placeholder,"");const country=root.querySelector(".auth-country-select");assert.ok(country);assert.equal(country.textContent.replace(/\s+/g," ").trim(),"🇸🇦 +966",'closed country box shows only flag and dial code');assert.ok(root.querySelectorAll(".auth-country-option").length>150,'tapping opens the full country list');assert.equal(root.querySelector(".auth-country-list").hidden,true);country.click();assert.equal(root.querySelector(".auth-country-list").hidden,false,'country list opens on tap');country.click();
-  // Phone is required: valid name/email/consent alone cannot continue.
-  name.value="سالم أحمد";email.value="person@example.com";consent.checked=true;
-  for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());consent.handlers.change?.forEach(fn=>fn());
-  assert.equal(root.querySelector(".primary").disabled,true);
-  root.querySelector(".primary").click();await settled();
-  assert.equal(calls.filter(x=>x[0].includes("/otp/request")).length,0);
-  consent.checked=false;
-  phone.value="٠٥١٢٣٤٥٦٧٨٩١";phone.handlers.input.forEach(f=>f());assert.equal(phone.value,"0512345678");assert.equal(phone.maxLength,10);
-  assert.equal(consent.checked,false);
+  const [name,email,consent]=root.querySelectorAll("input");
+  assert.equal(root.querySelectorAll(".auth-field").length,2);
+  assert.equal(email.type,"email");assert.equal(email.required,true);
+  assert.equal(root.querySelector('input[type="tel"]'),null);
+  assert.equal(root.querySelector(".auth-country-select"),null);
+  assert.equal(root.querySelector(".auth-country-code"),null);
+  assert.equal(name.placeholder,"");assert.equal(email.placeholder,"");
+  name.value="سالم أحمد";email.value="person@example.com";consent.checked=false;
   assert.equal(root.querySelectorAll(".consent-row .legal-link").length,2);
   assert.equal(root.querySelectorAll(".consent-row .legal-link")[0].href,"/legal/privacy.pdf");
   email.value="person@Example.com";
@@ -301,34 +296,22 @@ for(const lang of ["ar","en"])test(lang+" login is default, and signup validates
   assert.equal(calls.filter(x=>x[0].includes("/otp/request")).length,0);
   consent.checked=true;
   for(const bad of ["", "person", "person@example", "person..name@example.com", "person@-example.com"]){email.value=bad;root.querySelector(".primary").click();await settled();assert.equal(calls.filter(x=>x[0].includes("/otp/request")).length,0)}
-  email.value="person@Example.com";for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());consent.handlers.change?.forEach(fn=>fn());root.querySelector(".primary").click();await settled();
+  email.value="person@Example.com";for(const f of [name,email])f.handlers.input?.forEach(fn=>fn());consent.handlers.change?.forEach(fn=>fn());root.querySelector(".primary").click();await settled();
   assert.equal(location.pathname,"/otp/");
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0].includes("/otp/request"))[1])),{email:"person@example.com",phone:"+966512345678",signup:true,language:lang});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0].includes("/otp/request"))[1])),{email:"person@example.com",signup:true,language:lang});
   const code=root.querySelector("input");code.value="١٢٣٤٥٦٧";code.handlers.input[0]();assert.equal(code.value,"123456");
   root.querySelector(".primary").click();await settled();await settled();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==="/api/auth/register")[1])),{fullName:"سالم أحمد",email:"person@example.com",acceptedTerms:true,legalVersion:"test-document-version",phone:"+966512345678"});
-  // Registration done: the Saudi mobile is linked next by SMS code.
-  assert.equal(location.pathname,"/otp/");
-  assert.deepEqual(calls.filter(x=>x[0]==="/api/profile/phone/request").map(x=>JSON.parse(JSON.stringify(x[1]))),[{phone:"+966512345678"}]);
-  assert.match(root.querySelector(".auth-heading .muted").textContent,/05••••••78/);
-  const resendBtn=root.querySelector(".link-button");
-  assert.equal(resendBtn.disabled,true,"resend disabled during one-minute countdown");
-  assert.match(resendBtn.textContent,lang==="ar"?/إعادة الإرسال بعد 1:00|إعادة الإرسال بعد 0:59/:/Resend in 1:00|Resend in 0:59/);
-  resendBtn.click();await settled();
-  assert.equal(calls.filter(x=>x[0]==="/api/profile/phone/request").length,1,"countdown blocks an instant resend");
-  const linkCode=root.querySelector("input");linkCode.value="654321";linkCode.handlers.input?.forEach(f=>f());
-  root.querySelector(".primary").click();await settled();await settled();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==="/api/profile/phone/verify")[1])),{challengeId:"phone-link",code:"654321"});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(x=>x[0]==="/api/auth/register")[1])),{fullName:"سالم أحمد",email:"person@example.com",acceptedTerms:true,legalVersion:"test-document-version"});
   assert.equal(location.pathname,"/");
-  assert.equal(document.querySelector(".toast").textContent,lang==="ar"?"تم ربط رقم جوالك":"Your mobile number is linked");
-  assert.ok(root.textContent.includes("0512345678"));
+  assert.equal(calls.filter(x=>x[0]==="/api/profile/phone/request").length,0);
+  assert.ok(root.textContent.includes(lang==="ar"?"غير مربوط":"Not linked"));
   assert.equal(document.querySelector(".auth-loading-overlay"),null);
 });
 test("consent checkbox is tappable, unchecked by default, and blocks Continue with a toast",async()=>{
   const calls=[];
   const {root,document,overlay,location}=runtime("en","/register/",{preview:false,api:async path=>{calls.push(path);if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/auth/otp/request")return {status:"sent",challengeId:"test"};throw Object.assign(Error("Not signed in"),{status:401})}});
   await settled();
-  const [name,email,phone,consent]=root.querySelectorAll("input");
+  const [name,email,consent]=root.querySelectorAll("input");
   assert.equal(consent.disabled,false);
   assert.equal(consent.checked,false);
   assert.equal(root.querySelector(".auth-legal-note"),null);
@@ -336,8 +319,8 @@ test("consent checkbox is tappable, unchecked by default, and blocks Continue wi
   // Opening a policy link must not toggle the checkbox.
   root.querySelectorAll(".consent-row .legal-link")[0].click();
   assert.equal(consent.checked,false);
-  name.value="Sami Ahmed";email.value="person@example.com";phone.value="0512345678";
-  for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());
+  name.value="Sami Ahmed";email.value="person@example.com";
+  for(const f of [name,email])f.handlers.input?.forEach(fn=>fn());
   assert.equal(root.querySelector(".primary").disabled,false);
   root.querySelector(".primary").click();await settled();
   assert.equal(document.querySelector(".toast").textContent,"Accept the privacy policy and terms to continue");
@@ -351,9 +334,9 @@ test("consent checkbox is tappable, unchecked by default, and blocks Continue wi
 for(const lang of ["ar","en"])test(lang+" backend phone_required shows the exact toast",async()=>{
   const {root,document,location}=runtime(lang,"/register/",{preview:false,api:async path=>{if(path==="/api/session")return {csrfToken:"test"};if(path==="/api/auth/otp/request"){const e=Error("rejected");e.code="phone_required";e.field="phone";e.status=400;throw e}throw Object.assign(Error("Not signed in"),{status:401})}});
   await settled();
-  const [name,email,phone,consent]=root.querySelectorAll("input");
-  name.value="Sami Ahmed";email.value="person@example.com";phone.value="0512345678";consent.checked=true;
-  for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());consent.handlers.change?.forEach(fn=>fn());
+  const [name,email,consent]=root.querySelectorAll("input");
+  name.value="Sami Ahmed";email.value="person@example.com";consent.checked=true;
+  for(const f of [name,email])f.handlers.input?.forEach(fn=>fn());consent.handlers.change?.forEach(fn=>fn());
   root.querySelector(".primary").click();await settled();
   assert.equal(location.pathname,"/register/");
   assert.equal(document.querySelector(".toast").textContent,lang==="ar"?"أدخل رقم الجوال":"Enter your mobile number");
@@ -463,9 +446,9 @@ test('signup checks while filling whether the account is already registered',asy
     if(path==='/api/auth/check')return {registered:true};
     throw Error('Unexpected API')};
   const {root,timers,location,document}=runtime('ar','/register/',{preview:false,api,legalVersion:'test-document-version'});await settled();
-  const [name,email,phone,consent]=root.querySelectorAll('input');
-  name.value='سالم أحمد';email.value='person@example.com';phone.value='0512345678';consent.checked=true;
-  for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());
+  const [name,email,consent]=root.querySelectorAll('input');
+  name.value='سالم أحمد';email.value='person@example.com';consent.checked=true;
+  for(const f of [name,email])f.handlers.input?.forEach(fn=>fn());
   consent.handlers.change?.forEach(fn=>fn());
   for(const fn of timers.splice(0))await fn();
   await settled();
@@ -475,7 +458,7 @@ test('signup checks while filling whether the account is already registered',asy
   assert.equal(root.querySelector('.primary').disabled,false);
   root.querySelector('.primary').click();await settled();
   assert.equal(location.pathname,'/login/','duplicate signup goes straight to login');
-  assert.equal(root.querySelector('input').value,'+966512345678','login prefilled');
+  assert.equal(root.querySelector('input').value,'person@example.com','login prefilled');
   assert.equal(document.querySelector('.toast'),null,'no notification on redirect');
 });
 
@@ -587,7 +570,7 @@ test('login and signup keep footer while OTP has none',async()=>{
   assert.ok(signup.root.querySelector('.auth-footer .auth-contact-pill'));
 });
 for(const lang of ['ar','en'])test(lang+' login with unregistered email or phone goes straight to signup prefilled, no notification',async()=>{
-  for(const [value,field,prefill] of [['nobody@example.com','email','nobody@example.com'],['0512345678','phone','0512345678']]){
+  for(const [value,field,prefill] of [['nobody@example.com','email','nobody@example.com'],['0512345678','phone',null]]){
     const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')throw Object.assign(Error("Not signed in"),{status:401});
       if(path==='/api/auth/otp/request')return {status:'not_registered',field};throw Error('Unexpected API')};
     const {root,location,document}=runtime(lang,'/login/',{preview:false,api});await settled();
@@ -597,7 +580,7 @@ for(const lang of ['ar','en'])test(lang+' login with unregistered email or phone
     assert.equal(document.querySelector('.toast'),null,'no notification at all');
     assert.equal(root.querySelector('.auth-availability'),null,'no inline text below fields');
     const inputs=root.querySelectorAll('input');
-    assert.ok(inputs.some(i=>i.value===prefill),'signup prefilled with typed identifier');
+    if(prefill)assert.ok(inputs.some(i=>i.value===prefill),'email prefilled');else assert.ok(inputs.every(i=>i.value!==value),'phone not carried into signup');
   }
 });
 test('signup submit already registered goes straight to login prefilled, no notification',async()=>{
@@ -605,9 +588,9 @@ test('signup submit already registered goes straight to login prefilled, no noti
     if(path==='/api/auth/check')return {registered:false,available:true};
     if(path==='/api/auth/otp/request')return {status:'already_registered',field:'email'};throw Error('Unexpected API')};
   const {root,location,document}=runtime('ar','/register/',{preview:false,api,legalVersion:'test-document-version'});await settled();
-  const [name,email,phone,consent]=root.querySelectorAll('input');
-  name.value='سالم أحمد';email.value='person@example.com';phone.value='0512345678';consent.checked=true;
-  for(const f of [name,email,phone])f.handlers.input?.forEach(fn=>fn());
+  const [name,email,consent]=root.querySelectorAll('input');
+  name.value='سالم أحمد';email.value='person@example.com';consent.checked=true;
+  for(const f of [name,email])f.handlers.input?.forEach(fn=>fn());
   consent.handlers.change?.forEach(fn=>fn());
   root.querySelector('.primary').click();await settled();await settled();
   assert.equal(location.pathname,'/login/');
@@ -663,53 +646,45 @@ function signupApi(calls,overrides={}){
     throw Error('unexpected '+path);
   };
 }
-function fillSignup(root,{name='Sami Ahmed',email='person@example.com',phone='',country=null}={}){
-  const [nameInput,emailInput,phoneInput,consent]=root.querySelectorAll('input');
-  if(country){root.querySelector('.auth-country-select').click();root.querySelectorAll('.auth-country-option').find(o=>o.dataset.iso===country).click()}
-  nameInput.value=name;emailInput.value=email;phoneInput.value=phone;consent.checked=true;
-  for(const f of [nameInput,emailInput,phoneInput])f.handlers.input?.forEach(fn=>fn());
+function fillSignup(root,{name='Sami Ahmed',email='person@example.com'}={}){
+  const [nameInput,emailInput,consent]=root.querySelectorAll('input');
+  nameInput.value=name;emailInput.value=email;consent.checked=true;
+  for(const f of [nameInput,emailInput])f.handlers.input?.forEach(fn=>fn());
   consent.handlers.change?.forEach(fn=>fn());
-  return {nameInput,emailInput,phoneInput,consent};
+  return {nameInput,emailInput,consent};
 }
 async function submitAndVerify(root){
   root.querySelector('.primary').click();await settled();await settled();
   const code=root.querySelector('input');code.value='123456';code.handlers.input?.forEach(f=>f());
   root.querySelector('.primary').click();await settled();await settled();await settled();
 }
-test('signup without a phone cannot continue; a valid phone is sent and saved pending',async()=>{
+test('email-only signup opens profile with no phone; adding Saudi phone then uses SMS',async()=>{
   const calls=[];
-  const {root,location}=runtime('en','/register/',{preview:false,api:signupApi(calls)});
-  await settled();
-  const {phoneInput}=fillSignup(root,{phone:'0512'});
-  assert.equal(root.querySelector('.primary').disabled,true,'typed phone must be valid');
-  phoneInput.value='';phoneInput.handlers.input?.forEach(f=>f());
-  assert.equal(root.querySelector('.primary').disabled,true,'empty phone cannot continue');
-  root.querySelector('.primary').click();await settled();
-  assert.equal(calls.some(c=>c[0]==='/api/auth/otp/request'),false,'no code requested without a phone');
-  assert.equal(location.pathname,'/register/');
-  phoneInput.value='0512345678';phoneInput.handlers.input?.forEach(f=>f());
-  assert.equal(root.querySelector('.primary').disabled,false,'valid phone enables continue');
+  const {root,overlay,location,document}=runtime('en','/register/',{preview:false,api:signupApi(calls)});
+  await settled();fillSignup(root);
+  assert.equal(root.querySelector('.primary').disabled,false);
   await submitAndVerify(root);
-  const request=calls.find(c=>c[0]==='/api/auth/otp/request')[1];
-  assert.deepEqual(JSON.parse(JSON.stringify(request)),{email:'person@example.com',phone:'+966512345678',signup:true,language:'en'});
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/auth/register')[1])),{fullName:'Sami Ahmed',email:'person@example.com',acceptedTerms:true,legalVersion:'1.0',phone:'+966512345678'});
-  assert.equal(location.pathname,'/otp/','Saudi activation by SMS follows registration');
-});
-test('non-Saudi phone at signup defers linking with a toast, account stays email-only',async()=>{
-  const calls=[];
-  const {root,location,document}=runtime('ar','/register/',{preview:false,api:signupApi(calls)});
-  await settled();
-  fillSignup(root,{name:'سالم أحمد',phone:'501234567',country:'AE'});
-  await submitAndVerify(root);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/auth/otp/request')[1])),{email:'person@example.com',phone:'+971501234567',signup:true,language:'ar'});
-  assert.equal(calls.some(c=>c[0]==='/api/profile/phone/request'),false,'no SMS attempt for non-Saudi');
   assert.equal(location.pathname,'/');
-  assert.equal(document.querySelector('.toast').textContent,'ربط الرقم غير متاح حاليا');
-  assert.ok(root.textContent.includes('+971501234567'),'pending non-Saudi number is saved and shown');
-  assert.equal(root.querySelector('.phone-activate'),null,'no activation for non-Saudi');
-  assert.ok(root.querySelector('.phone-description').textContent.includes('غير متاح'));
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/auth/otp/request')[1])),{email:'person@example.com',signup:true,language:'en'});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/auth/register')[1])),{fullName:'Sami Ahmed',email:'person@example.com',acceptedTerms:true,legalVersion:'1.0'});
+  assert.equal(calls.some(c=>c[0]==='/api/profile/phone/request'),false);
+  root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('Phone')).click();
+  const country=overlay.querySelector('.auth-country-code');
+  assert.equal(country.textContent,'🇸🇦 +966');assert.equal(country.tagName.toLowerCase(),'span');
+  assert.equal(overlay.querySelector('.auth-country-list'),null);
+  const input=overlay.querySelector('input');input.value='٠٥١٢٣٤٥٦٧٨';input.handlers.input?.forEach(fn=>fn());
+  assert.equal(input.value,'0512345678');
+  overlay.querySelector('.primary').click();await settled();await settled();
+  assert.equal(location.pathname,'/otp/');
+  assert.deepEqual(calls.filter(c=>c[0]==='/api/profile/phone/request').map(c=>c[1].phone),['+966512345678']);
+  const code=root.querySelector('input');code.value='654321';code.handlers.input?.forEach(fn=>fn());
+  root.querySelector('.primary').click();await settled();await settled();
+  assert.equal(location.pathname,'/');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c=>c[0]==='/api/profile/phone/verify')[1])),{challengeId:'phone-link',code:'654321'});
+  assert.ok(root.querySelector('.verified-check'));
+  assert.equal(document.querySelector('.toast').textContent,'Your mobile number is linked');
 });
-test('verified email is locked in completeRegistration and pending phone survives a retry',async()=>{
+test('verified email is locked in completion retry, no phone requested',async()=>{
   const calls=[];let attempts=0;
   const api=signupApi(calls,{register:mark=>{
     attempts++;
@@ -717,61 +692,28 @@ test('verified email is locked in completeRegistration and pending phone survive
     mark();return {fullName:'Sami Ahmed',email:'person@example.com',phone:null,registrationRequired:false};
   }});
   const {root,location,document}=runtime('en','/register/',{preview:false,api});
-  await settled();
-  fillSignup(root,{phone:'0512345678'});
-  await submitAndVerify(root);
-  assert.equal(location.pathname,'/register/','completion form after mismatch');
+  await settled();fillSignup(root);await submitAndVerify(root);
+  assert.equal(location.pathname,'/register/');
   assert.equal(document.querySelector('.toast').textContent,'Email does not match the verified email');
-  const [name,email,phone,consent]=root.querySelectorAll('input');
-  assert.equal(email.readOnly,true);
-  assert.equal(email.value,'person@example.com');
-  assert.equal(phone.value,'05••••••78');
-  assert.equal(phone.readOnly,true);
-  assert.equal(name.readOnly,false,'name stays editable');
-  assert.equal(name.value,'Sami Ahmed','name survives the failed registration');
-  email.value='other@example.com';
-  consent.checked=true;consent.handlers.change?.forEach(f=>f());
+  const [name,email,consent]=root.querySelectorAll('input');
+  assert.equal(email.readOnly,true);assert.equal(email.value,'person@example.com');
+  assert.equal(name.readOnly,false);assert.equal(name.value,'Sami Ahmed');
+  assert.equal(root.querySelectorAll('.auth-field').length,2);
+  email.value='other@example.com';consent.checked=true;consent.handlers.change?.forEach(fn=>fn());
   root.querySelector('.primary').click();await settled();await settled();await settled();
   const registers=calls.filter(c=>c[0]==='/api/auth/register');
-  assert.equal(registers.length,2);
-  assert.equal(registers[1][1].email,'person@example.com','locked email is sent exactly');
-  assert.equal(location.pathname,'/otp/','phone linking starts after the retry');
-  assert.deepEqual(calls.filter(c=>c[0]==='/api/profile/phone/request').map(c=>c[1].phone),['+966512345678']);
-  const code=root.querySelector('input');code.value='123456';code.handlers.input?.forEach(f=>f());
-  root.querySelector('.primary').click();await settled();await settled();
-  assert.equal(location.pathname,'/');
-  assert.equal(document.querySelector('.toast').textContent,'Your mobile number is linked');
+  assert.equal(registers.length,2);assert.equal(registers[1][1].email,'person@example.com');
+  assert.equal(location.pathname,'/');assert.equal(calls.some(c=>c[0]==='/api/profile/phone/request'),false);
 });
-test('phone link request failure toasts the reason and the account still works email-only',async()=>{
-  for(const [failure,expected] of [
-    [()=>{const e=Error('x');e.code='already_registered';e.field='phone';e.status=409;throw e},'This mobile number is already registered'],
-    [()=>({status:'phone_verification_unavailable'}),'Mobile linking is not available for this number yet'],
-  ]){
-    const calls=[];
-    const {root,location,document}=runtime('en','/register/',{preview:false,api:signupApi(calls,{phoneRequest:failure})});
-    await settled();
-    fillSignup(root,{phone:'0512345678'});
-    await submitAndVerify(root);
-    assert.equal(location.pathname,'/');
-    assert.ok(root.querySelector('.profile-header'));
-    assert.ok(root.textContent.includes('0512345678'),'pending Saudi number shown in its field');
-    assert.ok(root.querySelector('.phone-activate'),'activation pill shown');
-    assert.equal(document.querySelector('.toast').textContent,expected);
-  }
-});
-test('backing out of phone linking defers it and keeps the email-only account',async()=>{
+test('phone-link request error leaves existing email account and add sheet intact',async()=>{
   const calls=[];
-  const {root,location,document}=runtime('en','/register/',{preview:false,api:signupApi(calls)});
-  await settled();
-  fillSignup(root,{phone:'0512345678'});
-  await submitAndVerify(root);
-  assert.equal(location.pathname,'/otp/');
-  root.querySelector('.back').click();await settled();
-  assert.equal(location.pathname,'/');
-  assert.equal(document.querySelector('.toast').textContent,'You can link your mobile later');
-  assert.ok(root.textContent.includes('0512345678'),'pending number kept after deferring');
-  assert.ok(root.querySelector('.phone-activate'));
-  assert.equal(calls.some(c=>c[0]==='/api/profile/phone/verify'),false);
+  const api=signupApi(calls,{phoneRequest:()=>{const e=Error('x');e.code='already_registered';e.field='phone';e.status=409;throw e}});
+  const {root,overlay,location,document}=runtime('en','/register/',{preview:false,api});
+  await settled();fillSignup(root);await submitAndVerify(root);
+  root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('Phone')).click();
+  overlay.querySelector('input').value='0512345678';overlay.querySelector('.primary').click();await settled();
+  assert.equal(location.pathname,'/');assert.ok(overlay.textContent.includes('Add mobile number'));
+  assert.equal(document.querySelector('.toast').textContent,'This mobile number is already registered');
 });
 test('stale duplicate-check response is ignored in favour of the latest input',async()=>{
   const resolvers=[];
@@ -783,8 +725,8 @@ test('stale duplicate-check response is ignored in favour of the latest input',a
   };
   const {root,location,timers}=runtime('en','/register/',{preview:false,api});
   await settled();
-  const [name,email,phone,consent]=root.querySelectorAll('input');
-  name.value='Sami Ahmed';phone.value='0512345678';consent.checked=true;
+  const [name,email,consent]=root.querySelectorAll('input');
+  name.value='Sami Ahmed';consent.checked=true;
   email.value='first@example.com';email.handlers.input.forEach(f=>f());
   for(const fn of timers.splice(0))fn();
   assert.equal(resolvers.length,1);
@@ -815,8 +757,7 @@ test('profile with null phone shows Not linked and edit email still works',async
   assert.equal(location.pathname,'/otp/');
   assert.ok(calls.includes('/api/profile/email/request'));
 });
-test('profile with no phone can add one: Saudi gets SMS OTP, non-Saudi saved pending, duplicate rejected',async()=>{
-  // Saudi: add from profile -> verification page.
+test('profile with no phone can add a Saudi number only, duplicate rejected',async()=>{
   {
     const calls=[];
     const api=async(path,options)=>{calls.push([path,options?.data]);
@@ -824,49 +765,24 @@ test('profile with no phone can add one: Saudi gets SMS OTP, non-Saudi saved pen
       if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',phone:null,phoneVerified:false,pendingPhone:null,registrationRequired:false};
       if(path==='/api/profile/phone/request')return {status:'sent',challengeId:'phone-link'};
       throw Error('unexpected '+path)};
-    const {root,overlay,location}=runtime('ar','/',{preview:false,api});
+    const {root,overlay,location,document}=runtime('ar','/',{preview:false,api});
     await settled();await settled();
     root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('رقم الجوال')).click();
-    assert.ok(overlay.textContent.includes('إضافة رقم جوال'),'add-phone sheet opens');
-    assert.ok(!overlay.textContent.includes('بنرسل لك رمز تحقق'),'no description text in sheet');
-    const countryBox=overlay.querySelector('.auth-country-select');assert.ok(countryBox,'country selector present');
-    assert.equal(countryBox.textContent.replace(/\s+/g,' ').trim(),'🇸🇦 +966','closed box is flag and dial code only');
-    assert.equal(overlay.querySelector('.auth-country-list').hidden,true);
-    countryBox.getBoundingClientRect=()=>({left:300,right:404,top:700,bottom:754});
-    countryBox.click();assert.equal(overlay.querySelector('.auth-country-list').hidden,false,'list opens on tap');
-    const listStyle=overlay.querySelector('.auth-country-list').style;
-    assert.ok(parseInt(listStyle.left)+parseInt(listStyle.width)<=390-16,'country list clamped inside viewport, not clipped');
-    assert.ok(listStyle.bottom&&listStyle.top==='auto','country list opens upward when no room below');
-    assert.ok(overlay.querySelectorAll('.auth-country-option').length>150);
-    countryBox.click();
-    const sheetActions=overlay.querySelector('.sheet-actions');assert.ok(sheetActions,'buttons side by side');
+    assert.ok(overlay.textContent.includes('إضافة رقم جوال'));
+    assert.ok(!overlay.textContent.includes('بنرسل لك رمز تحقق'));
+    assert.equal(overlay.querySelector('.auth-country-code').textContent,'🇸🇦 +966');
+    assert.equal(overlay.querySelector('.auth-country-select'),null);
+    assert.equal(overlay.querySelector('.auth-country-list'),null);
+    const sheetActions=overlay.querySelector('.sheet-actions');assert.ok(sheetActions);
     assert.deepEqual(sheetActions.children.map(b=>b.textContent),['متابعة','إلغاء']);
+    overlay.querySelector('input').value='+971501234567';
+    overlay.querySelector('.primary').click();await settled();
+    assert.equal(calls.some(c=>c[0]==='/api/profile/phone/request'),false);
+    assert.equal(document.querySelector('.toast').textContent,'صيغة رقم الجوال غير صحيحة');
     overlay.querySelector('input').value='0512345678';
     overlay.querySelector('.primary').click();await settled();await settled();
     assert.deepEqual(calls.filter(c=>c[0]==='/api/profile/phone/request').map(c=>c[1].phone),['+966512345678']);
-    assert.equal(location.pathname,'/otp/','Saudi add opens SMS verification page');
-  }
-  // Non-Saudi: saved pending, no OTP page, unavailable toast, number shown.
-  {
-    let saved=false;const calls=[];
-    const api=async(path,options)=>{calls.push([path,options?.data]);
-      if(path==='/api/session')return {csrfToken:'test'};
-      if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',phone:saved?'9715 XXXX 5678':null,phoneVerified:false,pendingPhone:saved?'+971512345678':null,registrationRequired:false};
-      if(path==='/api/profile/phone/request'){saved=true;return {status:'pending_saved',phoneVerificationRequired:false,reason:'phone_verification_unavailable'}}
-      throw Error('unexpected '+path)};
-    const {root,overlay,location,document}=runtime('en','/',{preview:false,api});
-    await settled();await settled();
-    root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('Phone')).click();
-    overlay.querySelector('.auth-country-select').click();
-    overlay.querySelectorAll('.auth-country-option').find(o=>o.dataset.iso==='AE').click();
-    assert.equal(overlay.querySelector('.auth-country-select').textContent.replace(/\s+/g,' ').trim(),'🇦🇪 +971');
-    overlay.querySelector('input').value='512345678';
-    overlay.querySelector('.primary').click();await settled();await settled();
-    assert.deepEqual(calls.filter(c=>c[0]==='/api/profile/phone/request').map(c=>c[1].phone),['+971512345678']);
-    assert.notEqual(location.pathname,'/otp/','no SMS verification for non-Saudi');
-    assert.equal(document.querySelector('.toast').textContent,'Mobile linking is not available for this number yet');
-    assert.ok(root.textContent.includes('+971512345678'),'saved pending number shown in profile');
-    assert.equal(root.querySelector('.phone-activate'),null,'no activation for non-Saudi');
+    assert.equal(location.pathname,'/otp/');
   }
   // Duplicate (incl. pending on another account): exact toast, stays in sheet.
   {
@@ -884,6 +800,18 @@ test('profile with no phone can add one: Saudi gets SMS OTP, non-Saudi saved pen
     assert.notEqual(location.pathname,'/otp/','duplicate sends no code');
     assert.ok(overlay.textContent.includes('إضافة رقم جوال'),'sheet stays open on duplicate');
   }
+});
+test('historical international pending phone remains visible but can be replaced with Saudi number',async()=>{
+  const api=async path=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',phone:null,phoneVerified:false,pendingPhone:'+971512345678',registrationRequired:false};
+    throw Error('unexpected '+path);
+  };
+  const {root,overlay}=runtime('en','/',{preview:false,api});await settled();await settled();
+  assert.ok(root.textContent.includes('+971512345678'));
+  assert.equal(root.querySelector('.phone-description'),null);
+  root.querySelectorAll('.settings-row').find(r=>r.textContent.includes('Phone')).click();
+  assert.equal(overlay.querySelector('.auth-country-code').textContent,'🇸🇦 +966');
 });
 test('one shared toast is the only notification mechanism site-wide',async()=>{
   const cssFiles=['public/css/toast.css','public/css/wallet-v2.css','public/css/styles.css','public/css/wallet-figma.css'];
@@ -1018,18 +946,18 @@ test('OTP layout: logo top center, smaller subtitle, verify lower',async()=>{
   assert.match(css,/\.wallet\[data-screen="otp"\]>\.pill\.primary\{margin-top:20px\}/);
 });
 
-test('settings rows use uploaded-style inline SVG icons and country list is fixed',async()=>{
+test('settings rows use uploaded-style inline SVG icons and country code is fixed',async()=>{
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Test User',email:'person@example.com',emailVerified:true,phone:'0512 XXXX 5678',phoneVerified:true,pendingPhone:null,registrationRequired:false};throw Error('unexpected '+path)};
   const {root,overlay,document}=runtime('ar','/',{preview:false,api});
   await settled();await settled();
-  assert.deepEqual(root.querySelectorAll('.settings-icon').map(i=>i.dataset.icon),['person','mail','phone','passkey','agents','card','list','subscription','globe','lock','document']);
+  assert.deepEqual(root.querySelectorAll('.settings-icon').map(i=>i.dataset.icon),['person','mail','phone','agents','card','list','subscription','passkey','globe','lock','document']);
   // Real SVG DOM nodes, not CSS mask data-URIs: page CSP img-src 'self'
   // blocks data: masks, which kept new icons from rendering live.
   for(const icon of root.querySelectorAll('.settings-icon'))assert.ok(icon.querySelector('svg'),'svg node for '+icon.dataset.icon);
   assert.ok(!cssSource.includes('mask-image:url("data:'),'no CSP-blocked mask data URIs');
   assert.match(cssSource,/\.settings-icon svg\{[^}]*stroke-width:2\.1/,'thick rounded stroke');
-  assert.match(cssSource,/\.auth-country-list\{position:fixed/,'country list fixed, escapes sheet clipping');
-  assert.match(cssSource,/width:min\(320px,calc\(100vw - 32px\)\)/,'country list width capped to viewport');
+  assert.match(cssSource,/\.auth-country-code\{[^}]*flex:none/,'Saudi code fixed');
+  assert.doesNotMatch(cssSource,/\.auth-country-list/,'no country list');
   // Verified email/phone: blue check badge instead of chevron.
   for(const label of ['البريد الإلكتروني','رقم الجوال']){
     const row=root.querySelectorAll('.settings-row').find(r=>r.textContent.includes(label));
@@ -1279,10 +1207,10 @@ for(const lang of ['ar','en'])test(lang+' AI agent catalog above cards has local
   const api=async(path)=>{calls.push(path);if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/agents/connections'){const e=Error('missing');e.status=404;throw e}throw Error('unexpected '+path)};
   const {root,location,document,overlay}=runtime(lang,'/',{api});await settled();await settled();
   const rows=root.querySelectorAll('.settings-row');
-  assert.equal(rows[4].querySelector('strong').textContent,lang==='ar'?'وكلاء الذكاء الاصطناعي':'AI Agents');
-  assert.ok(rows[4].querySelector('.icon-agents'));
-  assert.equal(rows[5].querySelector('strong').textContent,lang==='ar'?'البطاقات':'Cards');
-  rows[4].click();await settled();await settled();assert.equal(location.pathname,'/agents/');
+  assert.equal(rows[3].querySelector('strong').textContent,lang==='ar'?'وكلاء الذكاء الاصطناعي':'AI Agents');
+  assert.ok(rows[3].querySelector('.icon-agents'));
+  assert.equal(rows[4].querySelector('strong').textContent,lang==='ar'?'البطاقات':'Cards');
+  rows[3].click();await settled();await settled();assert.equal(location.pathname,'/agents/');
   const tiles=root.querySelectorAll('.agent-tile');
   assert.deepEqual(tiles.map(t=>t.querySelector('.agent-name').textContent),['ChatGPT','Claude','Muse','Gemini','Grok','Other']);
   for(const tile of tiles){
@@ -2451,15 +2379,16 @@ test('profile passkey row opens the sheet, registers with replaceExisting, and d
   await settled();await settled();await settled();
   const row=page.root.querySelectorAll('.settings-row').find(item=>item.textContent.includes('البصمة / Face ID'));
   assert.ok(row);
-  assert.match(row.textContent,/مفعّلة · آخر استخدام/);
-  row.click();
+  assert.equal(row.querySelector('[role=switch]').getAttribute('aria-checked'),'true');
+  const allRows=page.root.querySelectorAll('.settings-row');assert.equal(allRows[allRows.indexOf(row)+1].querySelector('strong').textContent,'اللغة');
+  row.querySelector('[role=switch]').click();
   assert.match(page.overlay.textContent,/iPhone/);
   assert.match(page.overlay.textContent,/هذا الجهاز/);
   assert.equal(page.overlay.querySelectorAll('.passkey-delete').length,2);
   page.overlay.querySelectorAll('.passkey-delete')[1].click();
   await settled();await settled();
   assert.equal(calls.some(call=>call[0]==='/api/wallet/passkeys/cred_mac_0002'&&call[1]==='DELETE'),true);
-  page.root.querySelectorAll('.settings-row').find(item=>item.textContent.includes('البصمة / Face ID')).click();
+  page.root.querySelector('.passkey-setting [role=switch]').click();
   assert.equal(page.overlay.querySelectorAll('.passkey-delete').length,0);
   assert.equal(page.overlay.querySelector('.primary').textContent,'تسجيل البصمة من جديد');
   page.overlay.querySelector('.primary').click();
@@ -2470,7 +2399,7 @@ test('profile passkey row opens the sheet, registers with replaceExisting, and d
   assert.equal(verify[2].replaceExisting,true);
   assert.equal(page.document.querySelector('.toast').textContent,'تم تسجيل البصمة');
 });
-test('passkey registration cancel stays on the sheet',async()=>{
+test('passkey switch stays off when registration is cancelled',async()=>{
   const api=async(path)=>{
     if(path==='/api/session')return {csrfToken:'test'};
     if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
@@ -2481,13 +2410,11 @@ test('passkey registration cancel stays on the sheet',async()=>{
   const page=runtime('en','/',{api,credentials:{create:async()=>{const error=Error('cancel');error.name='NotAllowedError';throw error}}});
   await settled();await settled();await settled();
   const row=page.root.querySelectorAll('.settings-row').find(item=>item.textContent.includes('Fingerprint / Face ID'));
-  assert.match(row.textContent,/Not enabled/);
-  row.click();
-  assert.equal(page.overlay.querySelector('.primary').textContent,'Turn on fingerprint');
-  page.overlay.querySelector('.primary').click();
+  assert.equal(row.querySelector('[role=switch]').getAttribute('aria-checked'),'false');
+  row.querySelector('[role=switch]').click();
   await settled();await settled();
   assert.equal(page.document.querySelector('.toast').textContent,'Verification failed, try again');
-  assert.ok(page.overlay.querySelector('.primary'));
+  assert.equal(page.root.querySelector('.passkey-setting [role=switch]').getAttribute('aria-checked'),'false');
 });
 for(const lang of ['ar','en'])test(lang+' transactions empty payments stay empty',async()=>{
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/payments?limit=20')return {payments:[],nextCursor:null};throw Error('unexpected '+path)};
