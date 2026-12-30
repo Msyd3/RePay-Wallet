@@ -27,6 +27,11 @@
 | GET | `/api/wallet/agents/connections` | `[{id,clientName,createdAt,lastUsedAt}]`. 404 إذا لم يُنشر الربط بعد |
 | GET | `/api/wallet/payments?limit=&cursor=` | `{payments:[{id,createdAt,updatedAt,status,failureReason,failureReasonLabel:{ar,en} or null,agentName,agentVerified,agentKey,merchantName,merchantHost,productName,amountMinor,currency,cardBrand,cardLast4,paymentReference,approvalUrl}],nextCursor}`. الحالات: `pending`, `needs_cvv`, `needs_customer_action`, `filled`, `failed`, `denied`, `expired`. 404 يُبقي سجل العمليات غير متاح |
 | GET | `/api/wallet/payments/{id}` | نفس كائن العملية |
+| GET | `/api/wallet/handoff/{id}` | `{id,status,reason,merchantHost,expiresAt,viewport:{width:390,height:844}}` |
+| GET | `/api/wallet/handoff/{id}/stream` | WebSocket: الخادم يرسل إطار JPEG أو `{type:"paused",reason:"card_entry"}`، والمحفظة ترسل tap أو scroll أو text |
+| GET | `/api/wallet/handoff/{id}/events` | SSE بنفس رسائل الإطار عند تعذر WebSocket |
+| POST | `/api/wallet/handoff/{id}/input` | `{type:"tap",x,y}` أو `{type:"scroll",deltaY}` أو `{type:"text",text}` مع CSRF |
+| POST | `/api/wallet/handoff/{id}/complete` | `{status:"needs_customer_action",reason}` أو `{status:"pending",approvalUrl}` |
 | DELETE | `/api/wallet/agents/connections/{id}` | فصل وكيل مربوط |
 | GET | `/api/wallet/oauth/requests/{id}` | `{requestId,clientName,clientUri?,logoUri?,redirectHost,scopes:['wallet.pay'],expiresAt}` |
 | POST | `/api/wallet/oauth/requests/{id}/decision` | `{decision:"allow"\|"deny"}` → `{redirectUrl}` |

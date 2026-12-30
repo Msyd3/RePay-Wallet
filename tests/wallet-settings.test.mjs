@@ -46,12 +46,12 @@ function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefin
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
   const storage=new Map(),session=new Map(),intervals=[];let clockOffset=0;const realNow=Date.now;const FakeDate=class extends Date{static now(){return realNow()+clockOffset}};
-  const context={document,location,history,URLSearchParams,atob,btoa,navigator:{language:deviceLanguage||(locale==='ar'?'ar-SA':'en-US'),languages:[deviceLanguage||(locale==='ar'?'ar-SA':'en-US')],credentials},localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?(storedLanguage===undefined?locale:storedLanguage):null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn,...(projectOtp?{RePayPixel:{project(rootEl,screen){if(screen!=='otp')return;const src=rootEl.querySelector('.link-button');if(!src)return;const wrap=document.createElement('div');wrap.dataset.name='Resend';const p=document.createElement('p');p.textContent=src.textContent;wrap.append(p);wrap.setAttribute('aria-disabled',String(src.disabled));wrap.tabIndex=src.disabled?-1:0;wrap.addEventListener('click',()=>{if(!src.disabled)src.click()});src.remove();rootEl.append(wrap)}}}:{})},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length},clearInterval(){},sessionStorage:{getItem:k=>session.has(k)?session.get(k):null,setItem:(k,v)=>session.set(k,String(v)),removeItem:k=>session.delete(k)},Date:FakeDate,console};
+  const context={document,location,history,URLSearchParams,atob,btoa,navigator:{language:deviceLanguage||(locale==='ar'?'ar-SA':'en-US'),languages:[deviceLanguage||(locale==='ar'?'ar-SA':'en-US')],credentials},localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?(storedLanguage===undefined?locale:storedLanguage):null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn,...(projectOtp?{RePayPixel:{project(rootEl,screen){if(screen!=='otp')return;const src=rootEl.querySelector('.link-button');if(!src)return;const wrap=document.createElement('div');wrap.dataset.name='Resend';const p=document.createElement('p');p.textContent=src.textContent;wrap.append(p);wrap.setAttribute('aria-disabled',String(src.disabled));wrap.tabIndex=src.disabled?-1:0;wrap.addEventListener('click',()=>{if(!src.disabled)src.click()});src.remove();rootEl.append(wrap)}}}:{})},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length},clearInterval(){},sessionStorage:{getItem:k=>session.has(k)?session.get(k):null,setItem:(k,v)=>session.set(k,String(v)),removeItem:k=>session.delete(k)},Date:FakeDate,console,queueMicrotask};
   vm.createContext(context);
   // Load the real core first so notifications use the shared RePay.toast;
   // only the API surface is mocked.
   vm.runInContext(coreSource,context);
-  context.RePay={...context.window.RePay,api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}};
+  context.RePay={...context.window.RePay,api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x},openHandoff:(id,onMessage)=>{queueMicrotask(()=>onMessage({type:'frame',mime:'image/jpeg',data:'/9j/AAAA',width:390,height:844}));return {send(){},close(){}}}};
   const runnable=legalVersion===undefined?source:source.replace(/const legalVersion = [^;]+;/,"const legalVersion = "+JSON.stringify(legalVersion)+";");vm.runInContext(subscriptionSource,context);vm.runInContext(runnable,context);
   return {root,overlay,history,document,location,storage,session,timers,intervals,advance:ms=>{clockOffset+=ms},now:()=>realNow()+clockOffset};
 }
@@ -2321,6 +2321,71 @@ for(const lang of ['ar','en'])test(lang+' transactions list agent payments and o
   await settled();await settled();
   assert.equal(location.pathname,'/approval/');
   assert.equal(location.search,'?id='+'a'.repeat(32));
+});
+const handoffId='b'.repeat(32);
+const handoffPayment={id:handoffId,createdAt:'2026-12-24T09:00:00.000Z',updatedAt:'2026-12-24T09:00:00.000Z',status:'needs_customer_action',failureReason:'merchant_login_required',failureReasonLabel:null,agentName:'Grok',agentVerified:true,agentKey:'grok',merchantName:'متجر النور',merchantHost:'noor.example',productName:'سماعات',amountMinor:24900,currency:'SAR',cardBrand:'Visa',cardLast4:'4242',paymentReference:null,approvalUrl:null};
+for(const lang of ['ar','en'])test(lang+' handoff requires sign-in and returns after login',async()=>{
+  const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};throw Object.assign(Error('no'),{status:401})};
+  const page=runtime(lang,'/handoff/',{api,search:'?id='+handoffId});
+  await settled();await settled();
+  assert.equal(page.location.pathname,'/login/');
+  assert.equal(page.session.get('repay-handoff-return'),handoffId);
+});
+for(const lang of ['ar','en'])test(lang+' handoff shows the store, reason, and continue result',async()=>{
+  const calls=[];
+  let complete={status:'needs_customer_action',reason:'merchant_details_required'};
+  const api=async(path,options)=>{
+    calls.push([path,options]);
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    if(path==='/api/wallet/handoff/'+handoffId)return {id:handoffId,status:'needs_customer_action',reason:'merchant_login_required',merchantHost:'noor.example',expiresAt:new Date(Date.now()+5*60*1000).toISOString(),viewport:{width:390,height:844}};
+    if(path==='/api/wallet/handoff/'+handoffId+'/complete'&&options?.method==='POST')return complete;
+    if(path==='/api/wallet/vault/status'){const error=Error('missing');error.status=404;throw error}
+    if(path==='/api/wallet/test-cards')return {backend:'legacy',cards:[]};
+    throw Error('unexpected '+path);
+  };
+  const page=runtime(lang,'/handoff/'+handoffId+'/',{api});
+  await settled();await settled();await settled();
+  assert.match(page.root.textContent,/noor\.example/);
+  assert.match(page.root.textContent,lang==='ar'?/يلزم تسجيل الدخول إلى المتجر/:/Store sign-in is required/);
+  assert.equal(page.root.querySelector('.handoff-done').textContent,lang==='ar'?'تم، كمّل':'Done, continue');
+  assert.ok(page.root.querySelector('.handoff-text'));
+  page.root.querySelector('.handoff-done').click();
+  await settled();await settled();
+  assert.match(page.root.textContent,lang==='ar'?/يلزم إدخال بيانات التوصيل في المتجر/:/Delivery details must be entered in the store/);
+  complete={status:'pending',approvalUrl:'https://wallet.repay.sa/approval/'+handoffId+'/'};
+  page.root.querySelector('.handoff-done').click();
+  await settled();await settled();
+  assert.equal(page.location.redirects.at(-1),'/approval/?id='+handoffId);
+});
+for(const lang of ['ar','en'])test(lang+' transactions open a store handoff and show its reason',async()=>{
+  const api=async(path)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    if(path==='/api/wallet/payments?limit=20')return {payments:[handoffPayment],nextCursor:null};
+    if(path==='/api/wallet/handoff/'+handoffId)return {id:handoffId,status:'needs_customer_action',reason:'merchant_login_required',merchantHost:'noor.example',expiresAt:new Date(Date.now()+5*60*1000).toISOString(),viewport:{width:390,height:844}};
+    if(path==='/api/wallet/vault/status'){const error=Error('missing');error.status=404;throw error}
+    if(path==='/api/wallet/test-cards')return {backend:'legacy',cards:[]};
+    throw Error('unexpected '+path);
+  };
+  const {root,location}=runtime(lang,'/transactions/',{api});
+  await settled();await settled();await settled();
+  assert.match(root.textContent,lang==='ar'?/يلزم تسجيل الدخول إلى المتجر/:/Store sign-in is required/);
+  root.querySelector('.txn').click();
+  await settled();await settled();
+  assert.equal(location.pathname,'/handoff/');
+  assert.equal(location.search,'?id='+handoffId);
+});
+test('expired handoff stays on the store screen',async()=>{
+  const api=async(path)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    if(path==='/api/wallet/handoff/'+handoffId){const error=Error('gone');error.status=404;throw error}
+    throw Error('unexpected '+path);
+  };
+  const {root}=runtime('ar','/handoff/',{api,search:'?id='+handoffId});
+  await settled();await settled();await settled();
+  assert.match(root.textContent,/انتهت صلاحية جلسة المتجر/);
 });
 for(const lang of ['ar','en'])test(lang+' transactions empty payments stay empty',async()=>{
   const api=async(path)=>{if(path==='/api/session')return {csrfToken:'test'};if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};if(path==='/api/wallet/payments?limit=20')return {payments:[],nextCursor:null};throw Error('unexpected '+path)};

@@ -171,6 +171,9 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
     if(url.pathname==="/api/wallet/vault/agent-grant")return json({grant:B,expiresInSeconds:43200});
     if(url.pathname==="/api/wallet/payments")return json({payments:[],nextCursor:null});
     if(url.pathname==="/api/wallet/payments/pay_1")return json({id:"pay_1",status:"filled",amountMinor:100,currency:"SAR"});
+    if(url.pathname==="/api/wallet/handoff/"+id)return json({id,status:"needs_customer_action",reason:"merchant_login_required",merchantHost:"shop.example",expiresAt:"2026-12-30T18:00:00.000Z",viewport:{width:390,height:844}});
+    if(url.pathname==="/api/wallet/handoff/"+id+"/input")return json({ok:true});
+    if(url.pathname==="/api/wallet/handoff/"+id+"/complete")return json({status:"pending",approvalUrl:"https://wallet.repay.sa/approval/"+id+"/"});
     throw Error("unexpected "+url.pathname);
   });
   assert.equal((await r.api("/api/wallet/vault/status")).enabled,true);
@@ -200,6 +203,12 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   await assert.rejects(r.api("/api/profile?limit=20"));
   assert.deepEqual(await r.api("/api/wallet/payments?limit=20&cursor=next_1"),{payments:[],nextCursor:null});
   assert.equal((await r.api("/api/wallet/payments/pay_1")).id,"pay_1");
+  assert.equal((await r.api("/api/wallet/handoff/"+id)).merchantHost,"shop.example");
+  assert.equal((await r.api("/api/wallet/handoff/"+id+"/input",{method:"POST",data:{type:"tap",x:10,y:20}})).ok,true);
+  assert.equal((await r.api("/api/wallet/handoff/"+id+"/complete",{method:"POST",data:{}})).status,"pending");
+  assert.equal(calls.find(c=>c.path==="/api/wallet/handoff/"+id+"/complete").headers["X-CSRF-Token"],C);
+  await assert.rejects(r.api("/api/wallet/handoff/"+id,{method:"POST",data:{}}));
+  await assert.rejects(r.api("/api/wallet/handoff/not-an-id"));
   assert.equal(calls.find(c=>c.path==="/api/wallet/payments").origin,"https://mcp.repay.sa");
   assert.equal((await r.api("/api/wallet/vault/agent-grant",{method:"POST",data:{}})).grant,B);
   await assert.rejects(r.api("/api/wallet/vault/status",{method:"POST"}));

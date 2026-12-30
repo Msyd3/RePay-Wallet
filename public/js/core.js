@@ -43,7 +43,7 @@ window.RePay = (() => {
   const split = location.origin === "https://wallet.repay.sa";
   const splitOrigin = "https://mcp.repay.sa";
   const tokenPattern = /^[0-9a-f]{64}$/;
-  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent)|\/[a-f0-9]{32}\/name)?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?|vault\/(?:status|cards(?:\/[a-f0-9]{32})?|agent-grant)|passkeys\/register\/(?:options|verify)|approvals\/[a-f0-9]{32}(?:\/(?:decision|challenge|assertion-options))?|agents\/connections(?:\/[A-Za-z0-9_-]{1,160})?|oauth\/requests\/[A-Za-z0-9_-]{1,160}(?:\/decision)?|payments(?:\/[A-Za-z0-9_-]{1,160})?))$/;
+  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent)|\/[a-f0-9]{32}\/name)?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?|vault\/(?:status|cards(?:\/[a-f0-9]{32})?|agent-grant)|passkeys\/register\/(?:options|verify)|approvals\/[a-f0-9]{32}(?:\/(?:decision|challenge|assertion-options))?|agents\/connections(?:\/[A-Za-z0-9_-]{1,160})?|oauth\/requests\/[A-Za-z0-9_-]{1,160}(?:\/decision)?|payments(?:\/[A-Za-z0-9_-]{1,160})?|handoff\/[a-f0-9]{32}(?:\/(?:stream|events|input|complete))?))$/;
   const splitDestination = path => {
     if (typeof path !== "string" || !path.startsWith("/api/") || path.includes("#") || path.includes("\\") || path.includes("..")) throw Error("Invalid wallet API destination");
     const url = new URL(path, splitOrigin);
@@ -175,6 +175,9 @@ window.RePay = (() => {
       if(/^\/api\/wallet\/oauth\/requests\/[A-Za-z0-9_-]{1,160}$/.test(route)&&method!=="GET")throw Error("Invalid oauth request method");
       if(/^\/api\/wallet\/oauth\/requests\/[A-Za-z0-9_-]{1,160}\/decision$/.test(route)&&method!=="POST")throw Error("Invalid oauth decision method");
       if((route==="/api/wallet/payments"||/^\/api\/wallet\/payments\/[A-Za-z0-9_-]{1,160}$/.test(route))&&method!=="GET")throw Error("Invalid payments method");
+      if(/^\/api\/wallet\/handoff\/[a-f0-9]{32}$/.test(route)&&method!=="GET")throw Error("Invalid handoff method");
+      if(/^\/api\/wallet\/handoff\/[a-f0-9]{32}\/(?:stream|events)$/.test(route)&&method!=="GET")throw Error("Invalid handoff stream method");
+      if(/^\/api\/wallet\/handoff\/[a-f0-9]{32}\/(?:input|complete)$/.test(route)&&method!=="POST")throw Error("Invalid handoff write method");
       if (route === "/api/session") {
         if (method !== "GET") throw Error("Invalid session method");
         return splitSession();
@@ -214,5 +217,73 @@ window.RePay = (() => {
     if (toastTimer !== null) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => node.remove(), Math.max(4000, Math.min(9000, text.length * 70)));
   }
-  return { digits, normalizeField, normalizeNumericInput, phone, validPhone, money, safeId, validateReceipt, api, clearChallenge, clearSession:reset, toast };
+  function handoffUrl(id, suffix) {
+    const path = "/api/wallet/handoff/" + id + suffix;
+    if (split) return splitDestination(path).href;
+    return new URL(path, location.origin).href;
+  }
+  async function handoffHeaders(accept) {
+    const headers = { Accept: accept, Origin: split ? "https://wallet.repay.sa" : location.origin };
+    if (split) {
+      checkExpiry();
+      await splitSession();
+      if (access) headers.Authorization = "Bearer " + access;
+    }
+    return headers;
+  }
+  function readSse(response, onMessage, signal) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    const pump = () => reader.read().then(({ done, value }) => {
+      if (done || signal.aborted) return;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop() || "";
+      for (const part of parts) {
+        const line = part.split("\n").find(item => item.startsWith("data:"));
+        if (!line) continue;
+        try { onMessage(JSON.parse(line.slice(5).trim())); } catch {}
+      }
+      return pump();
+    });
+    return pump();
+  }
+  function openHandoff(id, onMessage) {
+    if (!/^[a-f0-9]{32}$/.test(id || "")) throw Error("Invalid handoff");
+    const abort = new AbortController();
+    let socket = null, closed = false;
+    const send = input => {
+      if (closed || !input || typeof input !== "object") return Promise.resolve();
+      if (socket && socket.readyState === 1) { socket.send(JSON.stringify(input)); return Promise.resolve(); }
+      return api("/api/wallet/handoff/" + id + "/input", { method: "POST", data: input });
+    };
+    const close = () => { closed = true; abort.abort(); try { socket?.close(); } catch {} };
+    const startEvents = async () => {
+      const headers = await handoffHeaders("text/event-stream");
+      const response = await fetch(handoffUrl(id, "/events"), { method: "GET", headers, credentials: split ? "omit" : "same-origin", cache: "no-store", signal: abort.signal });
+      if (!response.ok) throw await apiError(response);
+      await readSse(response, onMessage, abort.signal);
+    };
+    const start = async () => {
+      try {
+        if (typeof WebSocket === "function") {
+          const url = handoffUrl(id, "/stream").replace(/^http/, "ws");
+          socket = new WebSocket(url);
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(Error("handoff socket")), 2500);
+            socket.addEventListener("open", () => { clearTimeout(timer); resolve(); });
+            socket.addEventListener("error", () => { clearTimeout(timer); reject(Error("handoff socket")); });
+          });
+          socket.addEventListener("message", event => { try { onMessage(JSON.parse(event.data)); } catch {} });
+          socket.addEventListener("close", () => { if (!closed) startEvents().catch(() => {}); });
+          return;
+        }
+      } catch { try { socket?.close(); } catch {} socket = null; }
+      await startEvents();
+    };
+    start().catch(error => { if (!closed) onMessage({ type: "error", error }); });
+    return { send, close };
+  }
+  return { digits, normalizeField, normalizeNumericInput, phone, validPhone, money, safeId, validateReceipt, api, openHandoff, clearChallenge, clearSession:reset, toast };
 })();
