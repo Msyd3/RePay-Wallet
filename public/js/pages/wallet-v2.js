@@ -29,6 +29,7 @@ let vaultChallenge=null, vaultChallengeError=false, vaultChallengeLoading=false,
 let vaultApprovalCvv="", vaultApprovalCvvError="", vaultApprovalPasskeyNote="", vaultApprovalCardError="", vaultApprovalBusy=false;
 let approvalBiometricNote=false,approvalReturnTimer=null;
 let oauthConsent=null,oauthConsentError="",oauthConsentLoading=false,oauthConsentBusy=false;
+let passkeys=null,passkeysLoading=false,passkeysError=false,passkeyBusy=false;
 let handoff=null,handoffError="",handoffLoading=false,handoffBusy=false,handoffPaused=false,handoffFrame="",handoffStream=null,handoffTyped="";
 let walletRequestCount=0,walletRequestIndicator=null,profileMutation=null,startupFailure=false;
 // One-minute resend countdown, matching the server cooldown. The
@@ -65,6 +66,7 @@ function apiErrorMessage(e){
     case "invalid_code":return t("رمز التحقق غير صحيح","Incorrect verification code");
     case "invalid_cvv":return t("رمز الأمان غير صحيح","Incorrect CVV");
     case "card_not_allowed":return t("فعّل الشراء عبر الوكيل لهذه البطاقة ثم حاول مرة ثانية","Enable agent purchases for this card, then try again");
+    case "last_passkey":return t("لا يمكن حذف آخر بصمة طالما الموافقة تتطلب البصمة","The last passkey cannot be deleted while approvals require it");
     case "invalid_agent_enabled":return t("تعذر تحديث شراء الوكيل، حاول من جديد","Could not update agent purchases, try again");
     case "expired":return t("انتهت صلاحية الرمز، اطلب رمزًا جديدًا","Code expired, request a new one");
     case "too_many_attempts":return t("محاولات كثيرة، اطلب رمزًا جديدًا","Too many attempts, request a new code");
@@ -219,6 +221,7 @@ const settingsIconPaths={
   subscription:[["path",{d:"M4 17.5L3 7l6 4.2L12 4.5l3 6.7L21 7l-1 10.5z"}],["path",{d:"M5 21h14"}]],
   globe:[["circle",{cx:12,cy:12,r:9}],["path",{d:"M12 3c2.6 2.6 3.9 5.7 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.7-3.9-9S9.4 5.6 12 3zM3.6 9h16.8M3.6 15h16.8"}]],
   lock:[["rect",{x:5,y:11,width:14,height:9.5,rx:2.8}],["path",{d:"M8 11V8a4 4 0 0 1 8 0v3"}],["circle",{cx:12,cy:15,r:1.3}],["path",{d:"M12 16.3v2"}]],
+  passkey:[["path",{d:"M12 3.5c-3.2 0-5.5 2.4-5.5 5.6 0 2.2 1 3.6 2.2 4.7"}],["path",{d:"M12 3.5c3.2 0 5.5 2.4 5.5 5.6 0 4.2-2.2 6.4-2.2 9.4"}],["path",{d:"M8.2 16.2c.4 2.2 1.6 3.8 3.8 4.3"}],["path",{d:"M9.4 12.2c.6 1.6 1.6 2.5 2.6 2.5s2-.9 2.6-2.5"}],["path",{d:"M12 8.2v2.2"}]],
   document:[["path",{d:"M6.5 3H14l4 4v14H6.5z"}],["path",{d:"M14 3v4h4M9.8 12h4.7M9.8 15.8h4.7M9.8 19.4h2.8"}]]
 };
 function settingsIcon(name){
@@ -253,6 +256,81 @@ function settingsRow(label,value,action,icon,verified=false){
   else if(action)append(r,el("span","row-chevron"));
   return r;
 }
+function passkeyId(value){return /^[A-Za-z0-9_=-]{8,1024}$/.test(value||"")?value:null}
+function parsePasskey(item){
+  if(!item||typeof item!=="object")return null;
+  const id=passkeyId(item.id);
+  if(!id||typeof item.createdAt!=="string"||!Number.isFinite(Date.parse(item.createdAt)))return null;
+  return {id,createdAt:item.createdAt,lastUsedAt:typeof item.lastUsedAt==="string"&&Number.isFinite(Date.parse(item.lastUsedAt))?item.lastUsedAt:"",label:typeof item.label==="string"?item.label.trim():""};
+}
+function passkeyStatus(){
+  if(!passkeys)return passkeysError?t("غير مفعّلة","Not enabled"):"";
+  if(!passkeys.length)return t("غير مفعّلة","Not enabled");
+  const used=passkeys.map(item=>item.lastUsedAt).filter(Boolean).sort().at(-1);
+  let when="";
+  if(used){try{when=new Intl.DateTimeFormat(lang==="ar"?"ar-SA-u-ca-gregory":"en-GB",{day:"numeric",month:"short",timeZone:"Asia/Riyadh"}).format(new Date(used))}catch{when=""}}
+  return when?t("مفعّلة · آخر استخدام ","Enabled · last used ")+when:t("مفعّلة","Enabled");
+}
+function loadPasskeys(force=false){
+  if(!profile||passkeysLoading||(!force&&(passkeys!==null||passkeysError)))return;
+  const account=profile;
+  passkeysLoading=true;
+  walletRequest("/api/wallet/passkeys").then(payload=>{
+    if(profile!==account)return;
+    if(!Array.isArray(payload)||payload.length>20)throw Error();
+    const next=payload.map(parsePasskey);
+    if(next.some(item=>!item))throw Error();
+    passkeys=next;passkeysError=false;
+  }).catch(()=>{if(profile===account){passkeys=null;passkeysError=true}}).finally(()=>{passkeysLoading=false;if(profile===account&&page()==="profile")render()});
+}
+function showPasskeys(){
+  if(!passkeys&&!passkeysError)loadPasskeys();
+  const rows=(passkeys||[]).map(item=>{
+    const line=row(item.label||t("هذا الجهاز","This device"),paymentWhen(item.createdAt));
+    line.classList.add("passkey-row");
+    if((passkeys||[]).length>1){
+      const remove=btn("",()=>deletePasskey(item),"icon-btn passkey-delete");
+      remove.setAttribute("aria-label",t("حذف البصمة","Delete passkey"));
+      remove.append(strokeIcon([["path",{d:"M5 7h14"}],["path",{d:"M9 7V5h6v2"}],["path",{d:"M8 7l.8 12h6.4L16 7"}]],"passkey-delete-icon"));
+      line.append(remove);
+    }
+    return line;
+  });
+  const list=rows.length?group(...rows):el("p","muted",t("لا توجد بصمة مسجّلة","No passkey is registered"));
+  const action=primary(passkeys?.length?t("تسجيل البصمة من جديد","Register fingerprint again"):t("تفعيل البصمة","Turn on fingerprint"),registerPasskey);
+  action.disabled=passkeyBusy;
+  sheet(t("البصمة","Fingerprint"),"",[list,action],{native:true});
+  modal?.querySelector("h2")?.setAttribute("dir",lang==="ar"?"rtl":"ltr");
+}
+async function registerPasskey(){
+  if(passkeyBusy)return;
+  const credentials=navigator.credentials;
+  if(typeof credentials?.create!=="function"){toast(t("التحقق بالبصمة غير متاح الآن، حاول مرة ثانية","Fingerprint verification is unavailable, try again"));return}
+  passkeyBusy=true;
+  try{
+    const options=await walletRequest("/api/wallet/passkeys/register/options",{method:"POST",data:{replaceExisting:true}});
+    let created;
+    try{created=await credentials.create({publicKey:decodeCreationOptions(options)})}
+    catch(error){if(approvalWebAuthnCancel(error)||error?.name==="InvalidStateError"){toast(t("لم يتم التحقق، حاول مرة ثانية","Verification failed, try again"));return}throw error}
+    if(!created){toast(t("لم يتم التحقق، حاول مرة ثانية","Verification failed, try again"));return}
+    const verified=await walletRequest("/api/wallet/passkeys/register/verify",{method:"POST",data:{credential:credentialJson(created),replaceExisting:true}});
+    if(verified&&verified.ok===false)throw Error();
+    toast(t("تم تسجيل البصمة","Fingerprint registered"));
+    passkeys=null;passkeysError=false;closeSheet(false);loadPasskeys(true);
+  }catch(error){
+    toast(error?.code||error?.status?apiErrorMessage(error):t("تعذر تسجيل البصمة، حاول من جديد","Could not register the fingerprint, try again"));
+  }finally{passkeyBusy=false}
+}
+async function deletePasskey(item){
+  if(passkeyBusy||!passkeys||passkeys.length<2)return;
+  passkeyBusy=true;
+  try{
+    await walletRequest("/api/wallet/passkeys/"+encodeURIComponent(item.id),{method:"DELETE"});
+    passkeys=passkeys.filter(entry=>entry.id!==item.id);
+    closeSheet(false);render();showPasskeys();
+  }catch(error){toast(error?.code||error?.status?apiErrorMessage(error):t("تعذر حذف البصمة، حاول من جديد","Could not delete the passkey, try again"))}
+  finally{passkeyBusy=false}
+}
 function profileScreen(){
   if(!profile){if(loading){root.append(note(t("جارٍ التحقق من الجلسة…","Checking session…")));return}go("login",true);return}
   const fullName=profile?.fullName||"—";
@@ -273,8 +351,9 @@ function profileScreen(){
   const pic=btn("",chooseAvatar,"identity");pic.setAttribute("aria-label",t("تغيير الصورة الشخصية","Change profile avatar"));pic.append(avatar(profile?.avatar?.id),el("span","avatar-edit","⋯"));
   const heading=append(el("header","profile-header"),pic);heading.setAttribute("aria-label",t("الملف الشخصي","Profile"));
   root.append(heading);
+  loadPasskeys();
   root.append(
-    group(settingsRow(t("الاسم","Name"),fullName,editName,"person"),settingsRow(t("البريد الإلكتروني","Email"),"\u2066"+email+"\u2069",editEmail,"mail",profile?.emailVerified===true),phoneRow),
+    group(settingsRow(t("الاسم","Name"),fullName,editName,"person"),settingsRow(t("البريد الإلكتروني","Email"),"\u2066"+email+"\u2069",editEmail,"mail",profile?.emailVerified===true),phoneRow,settingsRow(t("البصمة / Face ID","Fingerprint / Face ID"),passkeyStatus(),showPasskeys,"passkey")),
     group(settingsRow(t("وكلاء الذكاء الاصطناعي","AI Agents"),"",()=>go("agents"),"agents"),settingsRow(t("البطاقات","Cards"),"",()=>go("cards"),"card"),settingsRow(t("العمليات","Transactions"),"",()=>go("transactions"),"list"),settingsRow(t("الاشتراكات","Subscriptions"),"",()=>go("subscriptions"),"subscription")),
     group(settingsRow(t("اللغة","Language"),t("العربية","English"),showLanguage,"globe"),settingsRow(t("سياسة الخصوصية","Privacy policy"),"",()=>legal("privacy"),"lock"),settingsRow(t("الشروط والأحكام","Terms & conditions"),"",()=>legal("terms"),"document")),
     spacer());
@@ -1753,7 +1832,7 @@ function deadlineLabel(value){try{return new Intl.DateTimeFormat(lang==="ar"?"ar
 function clearAccountState(clearCredential=true){
   if(clearCredential)RePay.clearSession?.();
   profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;signupPrefill=null;phoneLink=null;emailChange=null;maskedOtpPhone=null;maskedOtpEmail=null;transferReview=null;transferError=false;approvalDecision=null;deletionPending=null;vaultEnabled=false;vaultStatusLoaded=false;  clearVaultPayment();
-  oauthConsent=null;oauthConsentError="";oauthConsentLoading=false;oauthConsentBusy=false;agentConnections=null;agentConnectionsLoaded=false;agentConnectionsMissing=false;resetPayments();stopHandoff();
+  oauthConsent=null;oauthConsentError="";oauthConsentLoading=false;oauthConsentBusy=false;passkeys=null;passkeysLoading=false;passkeysError=false;passkeyBusy=false;agentConnections=null;agentConnectionsLoaded=false;agentConnectionsMissing=false;resetPayments();stopHandoff();
   clearPersistedOtp();subscriptionController.reset();
 }
 async function signOutForDeletion(){

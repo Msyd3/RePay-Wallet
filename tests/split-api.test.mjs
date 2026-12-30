@@ -167,7 +167,9 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
     if(url.pathname==="/api/wallet/approvals/"+id+"/challenge"&&opts.method==="POST")return json({id,status:"filled"});
     if(url.pathname==="/api/wallet/approvals/"+id+"/assertion-options"&&opts.method==="POST")return json({challenge:"AQID",rpId:"wallet.repay.sa"});
     if(url.pathname==="/api/wallet/passkeys/register/options"&&opts.method==="POST")return json({challenge:"AQID"});
-    if(url.pathname==="/api/wallet/passkeys/register/verify"&&opts.method==="POST")return json({status:"registered"});
+    if(url.pathname==="/api/wallet/passkeys/register/verify"&&opts.method==="POST")return json({ok:true});
+    if(url.pathname==="/api/wallet/passkeys"&&opts.method==="GET")return json([{id:"cred_iphone_1",createdAt:"2026-12-30T12:00:00.000Z",lastUsedAt:null,label:"iPhone"}]);
+    if(url.pathname==="/api/wallet/passkeys/cred_iphone_1"&&opts.method==="DELETE")return json({},204);
     if(url.pathname==="/api/wallet/vault/agent-grant")return json({grant:B,expiresInSeconds:43200});
     if(url.pathname==="/api/wallet/payments")return json({payments:[],nextCursor:null});
     if(url.pathname==="/api/wallet/payments/pay_1")return json({id:"pay_1",status:"filled",amountMinor:100,currency:"SAR"});
@@ -191,7 +193,12 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   assert.equal((await r.api("/api/wallet/approvals/"+id+"/challenge",{method:"POST",data:{code:"123456"}})).status,"filled");
   assert.equal((await r.api("/api/wallet/approvals/"+id+"/assertion-options",{method:"POST",data:{}})).rpId,"wallet.repay.sa");
   assert.equal((await r.api("/api/wallet/passkeys/register/options",{method:"POST",data:{}})).challenge,"AQID");
-  assert.equal((await r.api("/api/wallet/passkeys/register/verify",{method:"POST",data:{credential:{id:"cred"}}})).status,"registered");
+  assert.equal((await r.api("/api/wallet/passkeys/register/verify",{method:"POST",data:{credential:{id:"cred"},replaceExisting:true}})).ok,true);
+  assert.equal((await r.api("/api/wallet/passkeys"))[0].label,"iPhone");
+  assert.equal(Object.keys(await r.api("/api/wallet/passkeys/cred_iphone_1",{method:"DELETE"})).length,0);
+  assert.equal(calls.find(c=>c.path==="/api/wallet/passkeys/cred_iphone_1").headers["X-CSRF-Token"],C);
+  await assert.rejects(r.api("/api/wallet/passkeys",{method:"POST",data:{}}));
+  await assert.rejects(r.api("/api/wallet/passkeys/../secret",{method:"DELETE"}));
   await assert.rejects(r.api("/api/wallet/approvals/"+id+"/challenge",{method:"DELETE"}));
   await assert.rejects(r.api("/api/wallet/approvals/"+id+"/assertion-options"));
   await assert.rejects(r.api("/api/wallet/passkeys/register/options"));
