@@ -146,8 +146,8 @@
 .legal-link[aria-disabled=true]{color:inherit;cursor:pointer}
 .auth-footer{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;align-self:end;flex:none;width:100%;padding-top:18px}
 .auth-contact-pill{display:inline-flex;align-items:center;justify-content:center;min-width:104px;padding:8px 20px;border-radius:999px;background:var(--auth-surface,#f3f3f5);color:var(--auth-ink,#1d1d1f);font-size:13px;font-weight:500;text-decoration:none}
-.auth-footer-links{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;column-gap:16px;row-gap:8px;font-size:12px;color:#68686b;line-height:1.4;text-align:center}
-.auth-footer-links .legal-link,.auth-footer-links .auth-language{color:inherit;padding:4px 0;font:inherit;text-decoration:none;white-space:nowrap}
+.auth-footer-links{display:flex;justify-content:center;align-items:center;flex-wrap:nowrap;column-gap:16px;row-gap:8px;font-size:12px;color:#68686b;line-height:1.4;text-align:center}
+.auth-footer-links .legal-link,.auth-footer-links .auth-language{display:inline-flex;align-items:center;justify-content:center;color:inherit;padding:0;font:inherit;line-height:1;text-decoration:none;white-space:nowrap;min-height:var(--btn-touch);height:var(--btn-touch)}
 .auth-footer-links .legal-link:hover,.auth-footer-links .auth-contact:hover{text-decoration:underline}
 /* A single small gray RePay mark, exactly centered on the viewport. */
 .repay-loading{display:grid;place-items:center;width:100%;margin:0}
