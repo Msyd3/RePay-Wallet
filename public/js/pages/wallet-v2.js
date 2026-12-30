@@ -62,7 +62,8 @@ function apiErrorMessage(e){
     case "card_already_registered":return t("البطاقة مسجلة مسبقاً","This card is already registered");
     case "invalid_code":return t("رمز التحقق غير صحيح","Incorrect verification code");
     case "invalid_cvv":return t("رمز الأمان غير صحيح","Incorrect CVV");
-    case "card_not_allowed":return t("لا يمكن استخدام هذه البطاقة","This card cannot be used");
+    case "card_not_allowed":return t("فعّل الشراء عبر الوكيل لهذه البطاقة ثم حاول مرة ثانية","Enable agent purchases for this card, then try again");
+    case "invalid_agent_enabled":return t("تعذر تحديث شراء الوكيل، حاول من جديد","Could not update agent purchases, try again");
     case "expired":return t("انتهت صلاحية الرمز، اطلب رمزًا جديدًا","Code expired, request a new one");
     case "too_many_attempts":return t("محاولات كثيرة، اطلب رمزًا جديدًا","Too many attempts, request a new code");
     case "invalid_challenge":return t("طلب التحقق لم يعد صالحًا، اطلب رمزًا جديدًا","Verification request expired, request a new code");
@@ -450,6 +451,15 @@ function needsCustomerAction(payment){return payment?.status==="needs_customer_a
 function approvalOpen(payment){return payment?.status==="pending"||payment?.status==="needs_cvv"}
 function approvalCvvRequired(){return true}
 function approvalPayBrand(){return selectedApprovalCard()?.brand||vaultPayment?.brand||""}
+function approvalCardDisabled(){
+  const chosen=selectedApprovalCard();
+  if(chosen)return chosen.agentEnabled!==true;
+  if(approvalCardId())return false;
+  if(vaultPayment&&typeof vaultPayment.agentEnabled==="boolean")return vaultPayment.agentEnabled!==true;
+  const bound=validCardId(vaultPayment?.cardId);
+  const card=bound&&savedCards?savedCards.find(item=>item.id===bound):null;
+  return card?card.agentEnabled!==true:false;
+}
 function approvalCvvLength(brand){return String(brand||"").toLowerCase()==="amex"?4:3}
 function approvalCvvDigits(value){return RePay.digits(value).replace(/\D/g,"").slice(0,4)}
 function validApprovalCvv(value,brand){const digits=approvalCvvDigits(value);return digits.length===approvalCvvLength(brand)}
@@ -1022,7 +1032,10 @@ function vaultApproval(){
   cvv.i.addEventListener("input",()=>{cvv.i.value=approvalCvvDigits(cvv.i.value).slice(0,cvv.i.maxLength);vaultApprovalCvv=cvv.i.value;if(vaultApprovalCvvError){vaultApprovalCvvError="";message.hidden=true;message.textContent="";paintApprovalCvvNote()}});
   const message=el("p","approval-cvv-message",vaultApprovalCvvError);message.hidden=!vaultApprovalCvvError;
   const passkeyMessage=el("p","approval-passkey-message",vaultApprovalPasskeyNote);passkeyMessage.hidden=!vaultApprovalPasskeyNote;
-  const cardMessage=el("p","approval-card-message",vaultApprovalCardError);cardMessage.hidden=!vaultApprovalCardError;
+  const cardBlocked=approvalOpen(vaultPayment)&&!approvalDecision&&approvalCardDisabled();
+  if(!cardBlocked&&vaultApprovalCardError===apiErrorMessage({code:"card_not_allowed"}))vaultApprovalCardError="";
+  const cardErrorText=vaultApprovalCardError||(cardBlocked?apiErrorMessage({code:"card_not_allowed"}):"");
+  const cardMessage=el("p","approval-card-message",cardErrorText);cardMessage.hidden=!cardErrorText;
   const changeCard=btn(t("تغيير البطاقة","Change card"),()=>{history.pushState({},"","/cards/?select=1&return="+encodeURIComponent("/approval/"+pendingTransfer+"/"));render();window.scrollTo(0,0)},"approval-change-card");
   const clearCvv=()=>{vaultApprovalCvv="";cvv.i.value=""};
   const showCvvError=text=>{vaultApprovalCvvError=text;message.hidden=false;message.textContent=text;paintApprovalCvvNote()};
@@ -1030,6 +1043,7 @@ function vaultApproval(){
   const decide=async decision=>{
     if(approvalDecision||vaultApprovalBusy)return;
     const code=approvalCvvDigits(cvv.i.value).slice(0,cvv.i.maxLength);
+    if(decision==="approve"&&approvalCardDisabled()){vaultApprovalCardError=apiErrorMessage({code:"card_not_allowed"});cardMessage.hidden=false;cardMessage.textContent=vaultApprovalCardError;paintApprovalCvvNote();return}
     if(decision==="approve"&&!validApprovalCvv(code,approvalPayBrand())){showCvvError(approvalCvvMessage(approvalPayBrand()));return}
     vaultApprovalBusy=true;
     try{

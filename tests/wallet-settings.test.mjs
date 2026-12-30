@@ -2063,8 +2063,21 @@ test('approval card picker returns the chosen card and sends cardId only on appr
   blocked.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
   blocked.root.querySelector('.approval-actions .primary').click();
   await settled();await settled();await settled();
-  assert.equal(blocked.root.querySelector('.approval-card-message').textContent,'لا يمكن استخدام هذه البطاقة');
+  assert.equal(blocked.root.querySelector('.approval-card-message').textContent,'فعّل الشراء عبر الوكيل لهذه البطاقة ثم حاول مرة ثانية');
   assert.ok(blocked.root.querySelector('.approval-actions .primary'));
+
+  const disabledQuote={...quote,agentEnabled:false};
+  const disabled=runtime('en','/approval/',{api:vaultApi([],path=>{
+    if(path==='/api/wallet/approvals/'+vaultApprovalId)return disabledQuote;
+    throw Error('unexpected '+path);
+  }),search:'?id='+vaultApprovalId});
+  await settled();await settled();await settled();
+  assert.equal(disabled.root.querySelector('.approval-card-message').textContent,'Enable agent purchases for this card, then try again');
+  disabled.root.querySelector('input').value='123';
+  disabled.root.querySelector('input').dispatchEvent({type:'input',inputType:'insertText'});
+  disabled.root.querySelector('.approval-actions .primary').click();
+  await settled();
+  assert.equal(disabled.root.querySelector('.approval-card-message').hidden,false);
 
   const fallbackCalls=[];
   let attempts=0;

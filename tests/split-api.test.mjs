@@ -207,7 +207,11 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   await assert.rejects(r.api("/api/wallet/vault/cards/"+id,{method:"GET"}));
   await assert.rejects(r.api("/api/wallet/vault/cards/"+id,{method:"POST"}));
   await r.api("/api/wallet/vault/cards/"+id,{method:"PATCH",data:{agentEnabled:true,cvv:"123"}});
-  assert.deepEqual(JSON.parse(calls.find(c=>c.path==="/api/wallet/vault/cards/"+id&&c.method==="PATCH").body),{agentEnabled:true});
+  const patched=calls.find(c=>c.path==="/api/wallet/vault/cards/"+id&&c.method==="PATCH");
+  assert.deepEqual(JSON.parse(patched.body),{agentEnabled:true});
+  assert.equal(patched.headers.Authorization,"Bearer "+A);
+  assert.equal(patched.headers.Origin,"https://wallet.repay.sa");
+  assert.equal(patched.headers["X-CSRF-Token"],C);
   assert.equal(Object.keys(await r.api("/api/wallet/vault/cards/"+id,{method:"DELETE"})).length,0);
   await assert.rejects(r.api("/api/wallet/approvals/"+id,{method:"POST"}));
   await assert.rejects(r.api("/api/wallet/approvals/"+id+"/decision"));
@@ -227,6 +231,20 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   assert.equal(challengePost.headers["X-CSRF-Token"],C);
   assert.equal([...r.storage.values()].some(v=>String(v).includes(pan)),false);
   assert.equal([...r.storage.values()].some(v=>String(v).includes("123456")),false);
+});
+
+test("approval and card toggle contract errors expose card_not_allowed, invalid_cvv, and invalid_agent_enabled",async()=>{
+  const id="a".repeat(32);
+  const r=run(async(url,opts)=>{
+    if(url.pathname==="/api/session")return json({csrfToken:C,sessionToken:A});
+    if(url.pathname==="/api/wallet/vault/cards/"+id&&opts.method==="PATCH")return json({error:"invalid_agent_enabled"},400);
+    if(url.pathname==="/api/wallet/approvals/"+id+"/decision")return json({status:"invalid_cvv"},400);
+    if(url.pathname==="/api/wallet/approvals/"+id+"/assertion-options")return json({error:"card_not_allowed"},400);
+    throw Error("unexpected "+url.pathname);
+  });
+  await assert.rejects(r.api("/api/wallet/vault/cards/"+id,{method:"PATCH",data:{agentEnabled:true}}),e=>e.status===400&&e.code==="invalid_agent_enabled");
+  await assert.rejects(r.api("/api/wallet/approvals/"+id+"/decision",{method:"POST",data:{decision:"approve"}}),e=>e.status===400&&e.code==="invalid_cvv");
+  await assert.rejects(r.api("/api/wallet/approvals/"+id+"/assertion-options",{method:"POST",data:{}}),e=>e.status===400&&e.code==="card_not_allowed");
 });
 
 test("duplicate vault card 409 error field is exposed as card_already_registered",async()=>{
