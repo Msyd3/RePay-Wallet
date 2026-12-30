@@ -168,6 +168,8 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
     if(url.pathname==="/api/wallet/passkeys/register/options"&&opts.method==="POST")return json({challenge:"AQID"});
     if(url.pathname==="/api/wallet/passkeys/register/verify"&&opts.method==="POST")return json({status:"registered"});
     if(url.pathname==="/api/wallet/vault/agent-grant")return json({grant:B,expiresInSeconds:43200});
+    if(url.pathname==="/api/wallet/payments")return json({items:[],nextCursor:null});
+    if(url.pathname==="/api/wallet/payments/pay_1")return json({id:"pay_1",status:"success",amountMinor:100,currency:"SAR"});
     throw Error("unexpected "+url.pathname);
   });
   assert.equal((await r.api("/api/wallet/vault/status")).enabled,true);
@@ -191,6 +193,13 @@ test("vault and approval routes use pinned split auth, Origin, CSRF, and never s
   await assert.rejects(r.api("/api/wallet/passkeys/register/options"));
   await assert.rejects(r.api("/api/wallet/agents/connections",{method:"POST",data:{}}));
   await assert.rejects(r.api("/api/wallet/oauth/requests/req_1/decision"));
+  await assert.rejects(r.api("/api/wallet/payments",{method:"POST",data:{}}));
+  await assert.rejects(r.api("/api/wallet/payments?limit=99"));
+  await assert.rejects(r.api("/api/wallet/payments?cursor=ok&extra=1"));
+  await assert.rejects(r.api("/api/profile?limit=20"));
+  assert.deepEqual(await r.api("/api/wallet/payments?limit=20&cursor=next_1"),{items:[],nextCursor:null});
+  assert.equal((await r.api("/api/wallet/payments/pay_1")).id,"pay_1");
+  assert.equal(calls.find(c=>c.path==="/api/wallet/payments").origin,"https://mcp.repay.sa");
   assert.equal((await r.api("/api/wallet/vault/agent-grant",{method:"POST",data:{}})).grant,B);
   await assert.rejects(r.api("/api/wallet/vault/status",{method:"POST"}));
   await assert.rejects(r.api("/api/wallet/vault/cards",{method:"DELETE"}));

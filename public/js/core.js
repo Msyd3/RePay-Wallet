@@ -43,7 +43,20 @@ window.RePay = (() => {
   const split = location.origin === "https://wallet.repay.sa";
   const splitOrigin = "https://mcp.repay.sa";
   const tokenPattern = /^[0-9a-f]{64}$/;
-  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent)|\/[a-f0-9]{32}\/name)?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?|vault\/(?:status|cards(?:\/[a-f0-9]{32})?|agent-grant)|passkeys\/register\/(?:options|verify)|approvals\/[a-f0-9]{32}(?:\/(?:decision|challenge|assertion-options))?|agents\/connections(?:\/[A-Za-z0-9_-]{1,160})?|oauth\/requests\/[A-Za-z0-9_-]{1,160}(?:\/decision)?))$/;
+  const splitRoutes = /^\/api\/(?:session|profile(?:\/(?:(?:email|phone)\/(?:request|verify)|deletion))?|auth\/(?:logout|register|check|otp\/(?:request|resend|verify)|deletion\/restore)|subscriptions(?:\/search|\/[a-f0-9]{32})?|wallet\/(?:test-cards(?:\/(?:remove|primary|agent)|\/[a-f0-9]{32}\/name)?|transfer-reviews\/[0-9a-f]{32}(?:\/acknowledge)?|vault\/(?:status|cards(?:\/[a-f0-9]{32})?|agent-grant)|passkeys\/register\/(?:options|verify)|approvals\/[a-f0-9]{32}(?:\/(?:decision|challenge|assertion-options))?|agents\/connections(?:\/[A-Za-z0-9_-]{1,160})?|oauth\/requests\/[A-Za-z0-9_-]{1,160}(?:\/decision)?|payments(?:\/[A-Za-z0-9_-]{1,160})?))$/;
+  const splitDestination = path => {
+    if (typeof path !== "string" || !path.startsWith("/api/") || path.includes("#") || path.includes("\\") || path.includes("..")) throw Error("Invalid wallet API destination");
+    const url = new URL(path, splitOrigin);
+    if (url.origin !== splitOrigin || path !== url.pathname + url.search || !splitRoutes.test(url.pathname)) throw Error("Invalid wallet API destination");
+    if (url.search) {
+      if (url.pathname !== "/api/wallet/payments") throw Error("Invalid wallet API destination");
+      const keys = [...url.searchParams.keys()];
+      if (!keys.length || keys.some(key => key !== "limit" && key !== "cursor") || new Set(keys).size !== keys.length) throw Error("Invalid wallet API destination");
+      if (url.searchParams.has("limit") && !/^(?:[1-9]|[1-4]\d|50)$/.test(url.searchParams.get("limit") || "")) throw Error("Invalid wallet API destination");
+      if (url.searchParams.has("cursor") && !/^[A-Za-z0-9_-]{1,160}$/.test(url.searchParams.get("cursor") || "")) throw Error("Invalid wallet API destination");
+    }
+    return url;
+  };
   const vaultCardPath = "/api/wallet/vault/cards";
   const vaultCardBody = data => {
     if (!data || typeof data !== "object") return data;
@@ -89,8 +102,7 @@ window.RePay = (() => {
     return error;
   }
   async function splitRequest(path, method, data) {
-    if (!splitRoutes.test(path)) throw Error("Unsupported wallet API route");
-    const url = new URL(path, splitOrigin);
+    const url = splitDestination(path);
     const headers = { Accept: "application/json", Origin: "https://wallet.repay.sa" };
     if (access) headers.Authorization = "Bearer " + access;
     if (method !== "GET") {
@@ -142,26 +154,28 @@ window.RePay = (() => {
   async function api(path, { method = "GET", data } = {}) {
     if (split) {
       checkExpiry();
-      if (typeof path !== "string" || !splitRoutes.test(path)) throw Error("Invalid wallet API destination");
-      if(restricted&&!["/api/session","/api/auth/deletion/restore","/api/auth/logout"].includes(path))throw Error("Restricted deletion session");
-      if(path==="/api/auth/deletion/restore"&&!restricted)throw Error("Fresh deletion proof required");
-      if(path==="/api/subscriptions"&&!["GET","POST"].includes(method)||path==="/api/subscriptions/search"&&method!=="POST"||/^\/api\/subscriptions\/[a-f0-9]{32}$/.test(path)&&!["PATCH","DELETE"].includes(method))throw Error("Invalid subscription method");
-      if(["/api/profile/deletion","/api/auth/deletion/restore"].includes(path)&&method!=="POST")throw Error("Invalid account deletion method");
-      if(/^\/api\/wallet\/test-cards\/[a-f0-9]{32}\/name$/.test(path)&&method!=="PATCH")throw Error("Invalid card name method");
-      if(path==="/api/wallet/vault/status"&&method!=="GET")throw Error("Invalid vault status method");
-      if(path==="/api/wallet/vault/cards"&&!["GET","POST"].includes(method))throw Error("Invalid vault cards method");
-      if(/^\/api\/wallet\/vault\/cards\/[a-f0-9]{32}$/.test(path)&&method!=="DELETE")throw Error("Invalid vault card delete method");
-      if(path==="/api/wallet/vault/agent-grant"&&method!=="POST")throw Error("Invalid agent grant method");
-      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}$/.test(path)&&method!=="GET")throw Error("Invalid approval method");
-      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}\/decision$/.test(path)&&method!=="POST")throw Error("Invalid approval decision method");
-      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}\/challenge$/.test(path)&&!["GET","POST"].includes(method))throw Error("Invalid approval challenge method");
-      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}\/assertion-options$/.test(path)&&method!=="POST")throw Error("Invalid approval assertion method");
-      if(["/api/wallet/passkeys/register/options","/api/wallet/passkeys/register/verify"].includes(path)&&method!=="POST")throw Error("Invalid passkey method");
-      if(path==="/api/wallet/agents/connections"&&method!=="GET")throw Error("Invalid agent connections method");
-      if(/^\/api\/wallet\/agents\/connections\/[A-Za-z0-9_-]{1,160}$/.test(path)&&method!=="DELETE")throw Error("Invalid agent disconnect method");
-      if(/^\/api\/wallet\/oauth\/requests\/[A-Za-z0-9_-]{1,160}$/.test(path)&&method!=="GET")throw Error("Invalid oauth request method");
-      if(/^\/api\/wallet\/oauth\/requests\/[A-Za-z0-9_-]{1,160}\/decision$/.test(path)&&method!=="POST")throw Error("Invalid oauth decision method");
-      if (path === "/api/session") {
+      const destination=splitDestination(path);
+      const route=destination.pathname;
+      if(restricted&&!["/api/session","/api/auth/deletion/restore","/api/auth/logout"].includes(route))throw Error("Restricted deletion session");
+      if(route==="/api/auth/deletion/restore"&&!restricted)throw Error("Fresh deletion proof required");
+      if(route==="/api/subscriptions"&&!["GET","POST"].includes(method)||route==="/api/subscriptions/search"&&method!=="POST"||/^\/api\/subscriptions\/[a-f0-9]{32}$/.test(route)&&!["PATCH","DELETE"].includes(method))throw Error("Invalid subscription method");
+      if(["/api/profile/deletion","/api/auth/deletion/restore"].includes(route)&&method!=="POST")throw Error("Invalid account deletion method");
+      if(/^\/api\/wallet\/test-cards\/[a-f0-9]{32}\/name$/.test(route)&&method!=="PATCH")throw Error("Invalid card name method");
+      if(route==="/api/wallet/vault/status"&&method!=="GET")throw Error("Invalid vault status method");
+      if(route==="/api/wallet/vault/cards"&&!["GET","POST"].includes(method))throw Error("Invalid vault cards method");
+      if(/^\/api\/wallet\/vault\/cards\/[a-f0-9]{32}$/.test(route)&&method!=="DELETE")throw Error("Invalid vault card delete method");
+      if(route==="/api/wallet/vault/agent-grant"&&method!=="POST")throw Error("Invalid agent grant method");
+      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}$/.test(route)&&method!=="GET")throw Error("Invalid approval method");
+      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}\/decision$/.test(route)&&method!=="POST")throw Error("Invalid approval decision method");
+      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}\/challenge$/.test(route)&&!["GET","POST"].includes(method))throw Error("Invalid approval challenge method");
+      if(/^\/api\/wallet\/approvals\/[a-f0-9]{32}\/assertion-options$/.test(route)&&method!=="POST")throw Error("Invalid approval assertion method");
+      if(["/api/wallet/passkeys/register/options","/api/wallet/passkeys/register/verify"].includes(route)&&method!=="POST")throw Error("Invalid passkey method");
+      if(route==="/api/wallet/agents/connections"&&method!=="GET")throw Error("Invalid agent connections method");
+      if(/^\/api\/wallet\/agents\/connections\/[A-Za-z0-9_-]{1,160}$/.test(route)&&method!=="DELETE")throw Error("Invalid agent disconnect method");
+      if(/^\/api\/wallet\/oauth\/requests\/[A-Za-z0-9_-]{1,160}$/.test(route)&&method!=="GET")throw Error("Invalid oauth request method");
+      if(/^\/api\/wallet\/oauth\/requests\/[A-Za-z0-9_-]{1,160}\/decision$/.test(route)&&method!=="POST")throw Error("Invalid oauth decision method");
+      if((route==="/api/wallet/payments"||/^\/api\/wallet\/payments\/[A-Za-z0-9_-]{1,160}$/.test(route))&&method!=="GET")throw Error("Invalid payments method");
+      if (route === "/api/session") {
         if (method !== "GET") throw Error("Invalid session method");
         return splitSession();
       }

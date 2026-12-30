@@ -24,6 +24,8 @@
 | POST | `/api/wallet/approvals/{id}/assertion-options` | اختياري `{cardId}`. إن حُذف يُربط التحدي ببطاقة الدفع الحالية. 404 يعني أن الخادم لم ينشر التحقق بعد |
 | POST | `/api/wallet/approvals/{id}/decision` | `{merchantId,amountMinor,currency,quoteVersion,decision:"approve"\|"deny",cvv?,cardId?,webauthn}` للموافقة. `cardId` يجب أن يطابق البطاقة المربوطة في assertion-options. الرفض لا يرسل `cvv` أو `cardId` أو `webauthn`. أخطاء 400: `webauthn_required` و`webauthn_invalid` و`card_not_allowed` |
 | GET | `/api/wallet/agents/connections` | `[{id,clientName,createdAt,lastUsedAt}]`. 404 إذا لم يُنشر الربط بعد |
+| GET | `/api/wallet/payments?limit=&cursor=` | `{items:[{id,createdAt,updatedAt,status,failureReason,failureLabel:{ar,en},agent:{name,verified,agentKey},merchantName,merchantHost,productName,amountMinor,currency,brand,last4,paymentReference,approvalUrl}],nextCursor}`. 404 يُبقي سجل العمليات غير متاح |
+| GET | `/api/wallet/payments/{id}` | تفاصيل عملية وكيل واحدة |
 | DELETE | `/api/wallet/agents/connections/{id}` | فصل وكيل مربوط |
 | GET | `/api/wallet/oauth/requests/{id}` | `{requestId,clientName,clientUri?,logoUri?,redirectHost,scopes:['wallet.pay'],expiresAt}` |
 | POST | `/api/wallet/oauth/requests/{id}/decision` | `{decision:"allow"\|"deny"}` → `{redirectUrl}` |
