@@ -2521,3 +2521,39 @@ for(const lang of ['ar','en'])test(lang+' transactions empty payments stay empty
   assert.equal(root.querySelectorAll('.txn').length,0);
   assert.match(root.textContent,lang==='ar'?/لا توجد عمليات حاليًا لعرضها/:/No activity to display yet/);
 });
+
+
+test('direct browser payment sends only a prepared URL and exact total, then opens wallet approval',async()=>{
+  const id='a'.repeat(32);
+  const requests=[];
+  const api=async(path,opts)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User'};
+    if(path==='/api/wallet/payments/prepare'){requests.push(JSON.parse(JSON.stringify(opts)));return {status:'pending',amountMinor:5400,currency:'SAR',approvalUrl:'https://wallet.repay.sa/approval/'+id+'/'}}
+    throw Error('Unexpected API');
+  };
+  const {root,location,storage,session}=runtime('ar','/pay/',{api});
+  await settled();await settled();
+  const fields=root.querySelectorAll('input');assert.equal(fields.length,2);
+  fields[0].value='https://reviewed-merchant.example/checkouts/fixture';
+  fields[1].value='٥٤';
+  root.querySelector('.primary').click();await settled();await settled();
+  assert.deepEqual(requests,[{method:'POST',data:{checkoutUrl:'https://reviewed-merchant.example/checkouts/fixture',amountMinor:5400,currency:'SAR'}}]);
+  assert.equal(location.assigned,'/approval/?id='+id);
+  assert.equal([...storage.values(),...session.values()].some(v=>String(v).includes('checkouts/fixture')),false);
+});
+test('direct browser payment does not send a non-HTTPS checkout or open an unverified approval',async()=>{
+  let prepareCalls=0;
+  const api=async(path)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User'};
+    if(path==='/api/wallet/payments/prepare'){prepareCalls++;return {status:'pending',amountMinor:1,currency:'SAR',approvalUrl:'https://unreviewed.example/approval/'+'a'.repeat(32)}}
+    throw Error('Unexpected API');
+  };
+  const {root,location}=runtime('en','/pay/',{api});
+  await settled();await settled();
+  const fields=root.querySelectorAll('input');fields[0].value='http://reviewed-merchant.example/checkout';fields[1].value='54';
+  root.querySelector('.primary').click();await settled();assert.equal(prepareCalls,0);
+  fields[0].value='https://reviewed-merchant.example/checkout';root.querySelector('.primary').click();await settled();
+  assert.equal(prepareCalls,1);assert.equal(location.assigned,undefined);
+});

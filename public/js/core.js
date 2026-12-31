@@ -112,7 +112,7 @@ window.RePay = (() => {
     }
     const body = requestBody(path, method, data);
     const response = await fetch(url, { method, headers, credentials: "omit", mode: "cors",
-      redirect: "error", cache: "no-store", ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(15000) });
+      redirect: "error", cache: "no-store", ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(path==="/api/wallet/payments/prepare"?45000:15000) });
     if (!response.ok) {
       if (restricted && (response.status===401||response.status===410)){const error=await apiError(response);reset();throw error}
       if (verified && response.status === 401 && path !== "/api/auth/otp/verify" && path !== "/api/profile/email/verify" && path !== "/api/profile/phone/verify") {
@@ -176,7 +176,8 @@ window.RePay = (() => {
       if(/^\/api\/wallet\/agents\/connections\/[A-Za-z0-9_-]{1,160}$/.test(route)&&method!=="DELETE")throw Error("Invalid agent disconnect method");
       if(/^\/api\/wallet\/oauth\/requests\/[A-Za-z0-9_-]{1,160}$/.test(route)&&method!=="GET")throw Error("Invalid oauth request method");
       if(/^\/api\/wallet\/oauth\/requests\/[A-Za-z0-9_-]{1,160}\/decision$/.test(route)&&method!=="POST")throw Error("Invalid oauth decision method");
-      if((route==="/api/wallet/payments"||/^\/api\/wallet\/payments\/[A-Za-z0-9_-]{1,160}$/.test(route))&&method!=="GET")throw Error("Invalid payments method");
+      if(route==="/api/wallet/payments/prepare"&&method!=="POST")throw Error("Invalid preparation method");
+      if(route!=="/api/wallet/payments/prepare"&&(route==="/api/wallet/payments"||/^\/api\/wallet\/payments\/[A-Za-z0-9_-]{1,160}$/.test(route))&&method!=="GET")throw Error("Invalid payments method");
       if(/^\/api\/wallet\/handoff\/[a-f0-9]{32}$/.test(route)&&method!=="GET")throw Error("Invalid handoff method");
       if(/^\/api\/wallet\/handoff\/[a-f0-9]{32}\/(?:stream|events)$/.test(route)&&method!=="GET")throw Error("Invalid handoff stream method");
       if(/^\/api\/wallet\/handoff\/[a-f0-9]{32}\/(?:input|complete)$/.test(route)&&method!=="POST")throw Error("Invalid handoff write method");
