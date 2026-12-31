@@ -415,3 +415,6 @@ button,input,select,textarea,a,label{touch-action:manipulation}
 .handoff-demo-label{font-size:12px;color:var(--muted)}
 .handoff-demo-value{font-size:16px;font-weight:500;overflow-wrap:anywhere}
 .handoff-demo-submit{margin-top:4px}
+
+.handoff-privacy-caption,.handoff-merchant-link{font-size:13px;line-height:1.5;color:var(--muted);text-align:center;margin:0}
+.handoff-merchant-link{display:block;color:var(--text);text-decoration:underline;text-underline-offset:3px;padding:8px}
