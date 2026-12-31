@@ -1845,6 +1845,43 @@ function handoffApprovalUrl(value){
   const id=raw.match(/^\/approval\/([a-f0-9]{32})\/?$/)?.[1]||(raw.match(/^\/approval\/?\?([^#]*)$/)?reviewId(new URLSearchParams(raw.split("?")[1]||"").get("id")):null);
   return id?"/approval/?id="+id:null;
 }
+function parseHandoffDemoStep(value){return ["sign_in","register","verify","delivery"].includes(value)?value:null}
+function renderHandoffDemo(id){
+  // Only the server's isolated merchant fixture may opt into these demo sheets.
+  // No editable credentials, OTP, or real personal information are collected.
+  const step=handoff.demoStep;
+  const panel=el("section","handoff-demo");
+  const title={sign_in:t("تسجيل الدخول","Sign in"),register:t("إنشاء حساب","Create an account"),verify:t("التحقق","Verification"),delivery:t("بيانات التوصيل","Delivery details")}[step];
+  panel.append(el("div","handoff-demo-tag",t("تجربة آمنة · Sandbox","Secure demo · Sandbox")),el("h1","handoff-demo-title",title),
+    el("p","handoff-demo-note",t("بيانات تجريبية فقط لهذه العملية، لا تدخل بيانات حقيقية","Test data for this purchase only. Do not enter real information")));
+  const fields=["sign_in","register"].includes(step)?[[t("الحساب التجريبي","Demo account"),"demo@example.test"]]
+    :step==="verify"?[[t("التحقق التجريبي","Demo verification"),t("لا يتطلب رمزًا حقيقيًا","No real code required")]]
+    :[[t("العنوان","Street address"),"1 Demo Street"],[t("المدينة","City"),"Demo City"]];
+  for(const [label,value] of fields){
+    const item=el("div","handoff-demo-field");
+    item.append(el("span","handoff-demo-label",label),el("div","handoff-demo-value",value));panel.append(item);
+  }
+  const advance=async(action)=>{
+    if(handoffBusy)return;handoffBusy=true;render();
+    try{
+      const result=await walletRequest("/api/wallet/handoff/"+id+"/complete",{method:"POST",data:{demoStep:action}});
+      if(result?.status==="needs_customer_action"&&parseHandoffDemoStep(result.demoStep)){
+        handoff={...handoff,status:result.status,reason:typeof result.reason==="string"?result.reason:handoff.reason,demoStep:parseHandoffDemoStep(result.demoStep)};handoffBusy=false;render();return;
+      }
+      const next=result?.status==="pending"?handoffApprovalUrl(result.approvalUrl):null;
+      if(next){stopHandoff();location.assign(next);return}
+      handoffBusy=false;toast(t("تعذر إكمال الخطوة التجريبية","Could not complete demo step"));render();
+    }catch(error){handoffBusy=false;if(error?.status===404||error?.status===410)handoffError="expired";else toast(t("تعذر إكمال الخطوة التجريبية","Could not complete demo step"));render()}
+  };
+  const submit=primary(handoffBusy?t("جارٍ المتابعة…","Continuing…"):({sign_in:t("متابعة بحساب تجريبي","Continue with demo account"),register:t("إنشاء الحساب التجريبي","Create demo account"),verify:t("تحقق تجريبي","Verify demo"),delivery:t("تأكيد العنوان التجريبي","Confirm demo address")}[step]),()=>advance(step));
+  submit.classList.add("handoff-demo-submit");submit.disabled=handoffBusy;
+  panel.append(submit);
+  if(step==="sign_in"){
+    const create=secondary(t("ما عندك حساب؟ تسجيل تجريبي","No account? Demo sign-up"),()=>advance("create_account"));
+    create.classList.add("handoff-demo-create");create.disabled=handoffBusy;panel.append(create);
+  }
+  root.append(panel);
+}
 function handoffScreen(){
   const id=handoffId();
   root.classList.remove("fig-shell");
@@ -1856,7 +1893,7 @@ function handoffScreen(){
     handoffLoading=true;
     walletRequest("/api/wallet/handoff/"+id).then(payload=>{
       if(payload?.id!==id||typeof payload.status!=="string")throw Error();
-      handoff={id,status:payload.status,reason:typeof payload.reason==="string"?payload.reason:"",merchantHost:typeof payload.merchantHost==="string"?payload.merchantHost:"",expiresAt:typeof payload.expiresAt==="string"?payload.expiresAt:"",viewport:payload.viewport};
+      handoff={id,status:payload.status,reason:typeof payload.reason==="string"?payload.reason:"",merchantHost:typeof payload.merchantHost==="string"?payload.merchantHost:"",expiresAt:typeof payload.expiresAt==="string"?payload.expiresAt:"",viewport:payload.viewport,demoStep:parseHandoffDemoStep(payload.demoStep)};
       if(payload.status==="expired"||(handoff.expiresAt&&Date.parse(handoff.expiresAt)<=Date.now()))handoffError="expired";
     }).catch(error=>{handoff=null;handoffError=error?.status===404||error?.status===410?"expired":"error"}).finally(()=>{handoffLoading=false;if(page()==="handoff"&&handoffId()===id)render()});
   }
@@ -1870,6 +1907,7 @@ function handoffScreen(){
   if(handoffLoading||!handoff&&!handoffError){root.append(note(t("جارٍ تحميل المتجر…","Loading the store…")));return}
   if(handoffError==="expired"){root.append(note(t("انتهت صلاحية جلسة المتجر","This store session has expired")));return}
   if(handoffError){root.append(note(t("تعذر فتح جلسة المتجر","Could not open the store session")),primary(t("إعادة المحاولة","Retry"),()=>{handoffError="";handoff=null;render()}));return}
+  if(handoff.demoStep){stopHandoff();renderHandoffDemo(id);return}
   const stage=el("div","handoff-stage");
   const frame=image(handoffFrame||"","handoff-frame",handoff.merchantHost||t("المتجر","Store"));
   frame.hidden=!handoffFrame;

@@ -2298,6 +2298,41 @@ for(const lang of ['ar','en'])test(lang+' handoff shows the store, reason, and c
   await settled();await settled();
   assert.equal(page.location.redirects.at(-1),'/approval/?id='+handoffId);
 });
+for(const lang of ['ar','en'])test(lang+' sandbox handoff only sends demo step, not credentials or personal fields',async()=>{
+  const calls=[];let step='sign_in';
+  const api=async(path,options)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    if(path==='/api/wallet/handoff/'+handoffId)return {id:handoffId,status:'needs_customer_action',reason:'merchant_login_required',merchantHost:'127.0.0.1',expiresAt:new Date(Date.now()+5*60*1000).toISOString(),demoStep:step};
+    if(path==='/api/wallet/handoff/'+handoffId+'/complete'&&options?.method==='POST'){
+      calls.push(options.data);
+      if(step==='sign_in'&&options.data.demoStep==='create_account'){step='register';return {status:'needs_customer_action',reason:'merchant_signup_required',demoStep:step}}
+      if(step==='register'){step='sign_in';return {status:'needs_customer_action',reason:'merchant_login_required',demoStep:step}}
+      if(step==='sign_in'){step='verify';return {status:'needs_customer_action',reason:'merchant_verification_required',demoStep:step}}
+      if(step==='verify'){step='delivery';return {status:'needs_customer_action',reason:'merchant_details_required',demoStep:step}}
+      return {status:'pending',approvalUrl:'https://wallet.repay.sa/approval/'+handoffId+'/'};
+    }
+    if(path==='/api/wallet/vault/status'){const error=Error('missing');error.status=404;throw error}
+    if(path==='/api/wallet/test-cards')return {backend:'legacy',cards:[]};
+    throw Error('unexpected '+path);
+  };
+  const page=runtime(lang,'/handoff/'+handoffId+'/',{api});
+  await settled();await settled();await settled();
+  assert.ok(page.root.querySelector('.handoff-demo'));
+  assert.equal(page.root.querySelector('.handoff-text'),null);
+  assert.match(page.root.textContent,/demo@example\.test/);
+  page.root.querySelector('.handoff-demo-create').click();await settled();await settled();
+  assert.match(page.root.textContent,lang==='ar'?/إنشاء الحساب التجريبي/:/Create demo account/);
+  page.root.querySelector('.handoff-demo-submit').click();await settled();await settled();
+  assert.ok(page.root.querySelector('.handoff-demo-create'));
+  page.root.querySelector('.handoff-demo-submit').click();await settled();await settled();
+  assert.match(page.root.textContent,lang==='ar'?/لا يتطلب رمزًا حقيقيًا/:/No real code required/);
+  page.root.querySelector('.handoff-demo-submit').click();await settled();await settled();
+  assert.match(page.root.textContent,/1 Demo Street/);
+  page.root.querySelector('.handoff-demo-submit').click();await settled();await settled();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{demoStep:'create_account'},{demoStep:'register'},{demoStep:'sign_in'},{demoStep:'verify'},{demoStep:'delivery'}]);
+  assert.equal(page.location.redirects.at(-1),'/approval/?id='+handoffId);
+});
 for(const lang of ['ar','en'])test(lang+' transactions open a store handoff and show its reason',async()=>{
   const api=async(path)=>{
     if(path==='/api/session')return {csrfToken:'test'};
