@@ -46,7 +46,7 @@ function runtime(locale='en',initial='/',{preview=false,api,legalVersion=undefin
   const history={get state(){return stack[i].state},pushState(state,_,url){stack.splice(++i);stack.push({state,url:new URL(url,location.href).href});sync()},replaceState(state,_,url){stack[i]={state,url:new URL(url,location.href).href};sync()},back(){if(i>0){i--;sync();listeners.popstate?.()}}};
   function sync(){const u=new URL(stack[i].url);location.pathname=u.pathname;location.search=u.search}
   const storage=new Map(),session=new Map(),intervals=[];let clockOffset=0;const realNow=Date.now;const FakeDate=class extends Date{static now(){return realNow()+clockOffset}};
-  const context={document,location,history,URLSearchParams,atob,btoa,navigator:{language:deviceLanguage||(locale==='ar'?'ar-SA':'en-US'),languages:[deviceLanguage||(locale==='ar'?'ar-SA':'en-US')],credentials},localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?(storedLanguage===undefined?locale:storedLanguage):null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn,...(projectOtp?{RePayPixel:{project(rootEl,screen){if(screen!=='otp')return;const src=rootEl.querySelector('.link-button');if(!src)return;const wrap=document.createElement('div');wrap.dataset.name='Resend';const p=document.createElement('p');p.textContent=src.textContent;wrap.append(p);wrap.setAttribute('aria-disabled',String(src.disabled));wrap.tabIndex=src.disabled?-1:0;wrap.addEventListener('click',()=>{if(!src.disabled)src.click()});src.remove();rootEl.append(wrap)}}}:{})},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length},clearInterval(){},sessionStorage:{getItem:k=>session.has(k)?session.get(k):null,setItem:(k,v)=>session.set(k,String(v)),removeItem:k=>session.delete(k)},Date:FakeDate,console,queueMicrotask};
+  const context={document,location,history,URL,URLSearchParams,atob,btoa,navigator:{language:deviceLanguage||(locale==='ar'?'ar-SA':'en-US'),languages:[deviceLanguage||(locale==='ar'?'ar-SA':'en-US')],credentials},localStorage:{getItem:k=>storage.has(k)?storage.get(k):(k.includes('lang')||k.includes('locale')?(storedLanguage===undefined?locale:storedLanguage):null),setItem:(k,v)=>storage.set(k,v)},RePay:{api,digits:v=>String(v).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-0x660)),safeId:x=>{if(!x)throw Error('Invalid ID');return x}},matchMedia:()=>({addEventListener(){}}),window:{scrollTo(){},addEventListener:(k,fn)=>listeners[k]=fn,...(projectOtp?{RePayPixel:{project(rootEl,screen){if(screen!=='otp')return;const src=rootEl.querySelector('.link-button');if(!src)return;const wrap=document.createElement('div');wrap.dataset.name='Resend';const p=document.createElement('p');p.textContent=src.textContent;wrap.append(p);wrap.setAttribute('aria-disabled',String(src.disabled));wrap.tabIndex=src.disabled?-1:0;wrap.addEventListener('click',()=>{if(!src.disabled)src.click()});src.remove();rootEl.append(wrap)}}}:{})},setTimeout:(fn)=>{timers.push(fn);return timers.length},clearTimeout(){},setInterval:(fn,ms)=>{intervals.push({fn,ms});return intervals.length},clearInterval(){},sessionStorage:{getItem:k=>session.has(k)?session.get(k):null,setItem:(k,v)=>session.set(k,String(v)),removeItem:k=>session.delete(k)},Date:FakeDate,console,queueMicrotask};
   vm.createContext(context);
   // Load the real core first so notifications use the shared RePay.toast;
   // only the API surface is mocked.
@@ -2297,6 +2297,70 @@ for(const lang of ['ar','en'])test(lang+' handoff shows the store, reason, and c
   page.root.querySelector('.handoff-done').click();
   await settled();await settled();
   assert.equal(page.location.redirects.at(-1),'/approval/?id='+handoffId);
+});
+for(const lang of ['ar','en'])test(lang+' sandbox handoff only sends demo step, not credentials or personal fields',async()=>{
+  const calls=[];let step='sign_in';
+  const api=async(path,options)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User',phone:'+966511111111'};
+    if(path==='/api/wallet/handoff/'+handoffId)return {id:handoffId,status:'needs_customer_action',reason:'merchant_login_required',merchantHost:'127.0.0.1',expiresAt:new Date(Date.now()+5*60*1000).toISOString(),demoStep:step,demoFields:['email','unexpected_secret']};
+    if(path==='/api/wallet/handoff/'+handoffId+'/complete'&&options?.method==='POST'){
+      calls.push(options.data);
+      if(step==='sign_in'){step='verify';return {status:'needs_customer_action',reason:'merchant_verification_required',demoStep:step,demoFields:['verification']}}
+      if(step==='verify'){step='delivery';return {status:'needs_customer_action',reason:'merchant_details_required',demoStep:step,demoFields:['street','city','postal_code']}}
+      return {status:'pending',approvalUrl:'https://wallet.repay.sa/approval/'+handoffId+'/'};
+    }
+    if(path==='/api/wallet/vault/status'){const error=Error('missing');error.status=404;throw error}
+    if(path==='/api/wallet/test-cards')return {backend:'legacy',cards:[]};
+    throw Error('unexpected '+path);
+  };
+  const page=runtime(lang,'/handoff/'+handoffId+'/',{api});
+  await settled();await settled();await settled();
+  assert.ok(page.root.querySelector('.handoff-demo'));
+  assert.equal(page.root.querySelector('.handoff-text'),null);
+  assert.match(page.root.textContent,/demo@example\.test/);
+  assert.equal(page.root.querySelector('.handoff-demo-create'),null);
+  assert.ok(page.root.querySelector('.handoff-privacy-caption'));
+  assert.equal(page.root.querySelectorAll('.handoff-demo-field').length,1);
+  assert.doesNotMatch(page.root.textContent,/unexpected_secret/);
+  page.root.querySelector('.handoff-demo-submit').click();await settled();await settled();
+  assert.match(page.root.textContent,lang==='ar'?/لا يتطلب رمزًا حقيقيًا/:/No real code required/);
+  page.root.querySelector('.handoff-demo-submit').click();await settled();await settled();
+  assert.match(page.root.textContent,/1 Demo Street/);
+  assert.match(page.root.textContent,/00000/);
+  assert.equal(page.root.querySelectorAll('.handoff-demo-field').length,3);
+  page.root.querySelector('.handoff-demo-submit').click();await settled();await settled();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[{demoStep:'sign_in'},{demoStep:'verify'},{demoStep:'delivery'}]);
+  assert.equal(page.location.redirects.at(-1),'/approval/?id='+handoffId);
+});
+test('merchant sign-up link points only to the checkout hostname',async()=>{
+  const api=async(path)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User'};
+    if(path==='/api/wallet/handoff/'+handoffId)return {id:handoffId,status:'needs_customer_action',reason:'merchant_login_required',merchantHost:'shop.example',merchantSiteUrl:'https://shop.example/',expiresAt:new Date(Date.now()+5*60*1000).toISOString()};
+    if(path==='/api/wallet/vault/status'){const error=Error('missing');error.status=404;throw error}
+    if(path==='/api/wallet/test-cards')return {backend:'legacy',cards:[]};
+    throw Error('unexpected '+path);
+  };
+  const page=runtime('en','/handoff/'+handoffId+'/',{api});
+  await settled();await settled();await settled();
+  const link=page.root.querySelector('.handoff-merchant-link');
+  assert.ok(link);assert.equal(link.href,'https://shop.example/');assert.equal(link.rel,'noopener noreferrer');
+});
+test('sandbox merchant asks for phone instead of email without editable secret fields',async()=>{
+  const api=async(path)=>{
+    if(path==='/api/session')return {csrfToken:'test'};
+    if(path==='/api/profile')return {fullName:'Verified User'};
+    if(path==='/api/wallet/handoff/'+handoffId)return {id:handoffId,status:'needs_customer_action',reason:'merchant_login_required',merchantHost:'demo.example.test',demoStep:'sign_in',demoFields:['phone','password'],expiresAt:new Date(Date.now()+5*60*1000).toISOString()};
+    if(path==='/api/wallet/vault/status'){const error=Error('missing');error.status=404;throw error}
+    if(path==='/api/wallet/test-cards')return {backend:'legacy',cards:[]};
+    throw Error('unexpected '+path);
+  };
+  const page=runtime('en','/handoff/'+handoffId+'/',{api});
+  await settled();await settled();await settled();
+  assert.match(page.root.textContent,/050 000 0000/);assert.doesNotMatch(page.root.textContent,/demo@example/);
+  assert.equal(page.root.querySelectorAll('.handoff-demo-field').length,1);
+  assert.equal(page.root.querySelector('.handoff-text'),null);
 });
 for(const lang of ['ar','en'])test(lang+' transactions open a store handoff and show its reason',async()=>{
   const api=async(path)=>{

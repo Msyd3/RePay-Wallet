@@ -1845,6 +1845,66 @@ function handoffApprovalUrl(value){
   const id=raw.match(/^\/approval\/([a-f0-9]{32})\/?$/)?.[1]||(raw.match(/^\/approval\/?\?([^#]*)$/)?reviewId(new URLSearchParams(raw.split("?")[1]||"").get("id")):null);
   return id?"/approval/?id="+id:null;
 }
+function parseHandoffDemoStep(value){return ["sign_in","verify","delivery"].includes(value)?value:null}
+function parseHandoffDemoFields(step,values){
+  const allowed={sign_in:["email","phone"],verify:["verification"],delivery:["street","city","postal_code"]}[step]||[];
+  return Array.isArray(values)?[...new Set(values.filter(value=>allowed.includes(value)))]:[];
+}
+function safeHandoffMerchantSite(raw,host){
+  try{
+    if(typeof raw!=="string"||typeof host!=="string")return null;
+    const url=new URL(raw);
+    return url.protocol==="https:"&&!url.username&&!url.password&&!url.port&&url.hostname===host&&url.pathname==="/"&&!url.search&&!url.hash&&!host.endsWith(".test")?url.href:null;
+  }catch{return null}
+}
+function appendMerchantSignupLink(container){
+  const url=safeHandoffMerchantSite(handoff?.merchantSiteUrl,handoff?.merchantHost);
+  if(url){
+    const link=el("a","handoff-merchant-link",t("ما عندك حساب؟ سجّل في موقع المتجر","No account? Register on the merchant site"));
+    link.href=url;link.target="_blank";link.rel="noopener noreferrer";container.append(link);
+  }
+}
+function renderHandoffDemo(id){
+  // Only the server's isolated merchant fixture may opt into these demo sheets.
+  // No editable credentials, OTP, or real personal information are collected.
+  const step=handoff.demoStep;
+  const panel=el("section","handoff-demo");
+  const title={sign_in:t("تسجيل الدخول","Sign in"),verify:t("التحقق","Verification"),delivery:t("بيانات التوصيل","Delivery details")}[step];
+  panel.append(el("div","handoff-demo-tag",t("تجربة آمنة · Sandbox","Secure demo · Sandbox")),el("h1","handoff-demo-title",title),
+    el("p","handoff-demo-note",t("بيانات تجريبية فقط لهذه العملية، لا تدخل بيانات حقيقية","Test data for this purchase only. Do not enter real information")));
+  const catalog={
+    email:[t("البريد الإلكتروني","Email"),"demo@example.test"],
+    phone:[t("رقم الجوال","Phone number"),"050 000 0000"],
+    verification:[t("التحقق التجريبي","Demo verification"),t("لا يتطلب رمزًا حقيقيًا","No real code required")],
+    street:[t("العنوان","Street address"),"1 Demo Street"],
+    city:[t("المدينة","City"),"Demo City"],
+    postal_code:[t("الرمز البريدي","Postal code"),"00000"]
+  };
+  const fields=handoff.demoFields.map(key=>catalog[key]);
+  for(const [label,value] of fields){
+    const item=el("div","handoff-demo-field");
+    item.append(el("span","handoff-demo-label",label),el("div","handoff-demo-value",value));panel.append(item);
+  }
+  const advance=async(action)=>{
+    if(handoffBusy)return;handoffBusy=true;render();
+    try{
+      const result=await walletRequest("/api/wallet/handoff/"+id+"/complete",{method:"POST",data:{demoStep:action}});
+      if(result?.status==="needs_customer_action"&&parseHandoffDemoStep(result.demoStep)){
+        handoff={...handoff,status:result.status,reason:typeof result.reason==="string"?result.reason:handoff.reason,demoStep:parseHandoffDemoStep(result.demoStep),demoFields:parseHandoffDemoFields(result.demoStep,result.demoFields)};handoffBusy=false;render();return;
+      }
+      const next=result?.status==="pending"?handoffApprovalUrl(result.approvalUrl):null;
+      if(next){stopHandoff();location.assign(next);return}
+      handoffBusy=false;toast(t("تعذر إكمال الخطوة التجريبية","Could not complete demo step"));render();
+    }catch(error){handoffBusy=false;if(error?.status===404||error?.status===410)handoffError="expired";else toast(t("تعذر إكمال الخطوة التجريبية","Could not complete demo step"));render()}
+  };
+  const submit=primary(handoffBusy?t("جارٍ المتابعة…","Continuing…"):({sign_in:t("متابعة بحساب تجريبي","Continue with demo account"),verify:t("تحقق تجريبي","Verify demo"),delivery:t("تأكيد العنوان التجريبي","Confirm demo address")}[step]),()=>advance(step));
+  submit.classList.add("handoff-demo-submit");submit.disabled=handoffBusy;
+  panel.append(el("p","handoff-privacy-caption",t("تُستخدم البيانات لإكمال هذه العملية فقط، ولا تُحفظ كلمات المرور أو رموز التحقق لدى ري باي","Information is used only for this purchase. RePay does not store passwords or verification codes")),submit);
+  if(step==="sign_in"){
+    panel.append(el("p","handoff-demo-note",t("إذا ما عندك حساب، سجّل في موقع المتجر ثم ارجع هنا","New to the store? Register on its website, then return here")));
+  }
+  root.append(panel);
+}
 function handoffScreen(){
   const id=handoffId();
   root.classList.remove("fig-shell");
@@ -1856,7 +1916,7 @@ function handoffScreen(){
     handoffLoading=true;
     walletRequest("/api/wallet/handoff/"+id).then(payload=>{
       if(payload?.id!==id||typeof payload.status!=="string")throw Error();
-      handoff={id,status:payload.status,reason:typeof payload.reason==="string"?payload.reason:"",merchantHost:typeof payload.merchantHost==="string"?payload.merchantHost:"",expiresAt:typeof payload.expiresAt==="string"?payload.expiresAt:"",viewport:payload.viewport};
+      handoff={id,status:payload.status,reason:typeof payload.reason==="string"?payload.reason:"",merchantHost:typeof payload.merchantHost==="string"?payload.merchantHost:"",expiresAt:typeof payload.expiresAt==="string"?payload.expiresAt:"",viewport:payload.viewport,demoStep:parseHandoffDemoStep(payload.demoStep),demoFields:parseHandoffDemoFields(payload.demoStep,payload.demoFields),merchantSiteUrl:typeof payload.merchantSiteUrl==="string"?payload.merchantSiteUrl:""};
       if(payload.status==="expired"||(handoff.expiresAt&&Date.parse(handoff.expiresAt)<=Date.now()))handoffError="expired";
     }).catch(error=>{handoff=null;handoffError=error?.status===404||error?.status===410?"expired":"error"}).finally(()=>{handoffLoading=false;if(page()==="handoff"&&handoffId()===id)render()});
   }
@@ -1870,6 +1930,7 @@ function handoffScreen(){
   if(handoffLoading||!handoff&&!handoffError){root.append(note(t("جارٍ تحميل المتجر…","Loading the store…")));return}
   if(handoffError==="expired"){root.append(note(t("انتهت صلاحية جلسة المتجر","This store session has expired")));return}
   if(handoffError){root.append(note(t("تعذر فتح جلسة المتجر","Could not open the store session")),primary(t("إعادة المحاولة","Retry"),()=>{handoffError="";handoff=null;render()}));return}
+  if(handoff.demoStep){stopHandoff();renderHandoffDemo(id);return}
   const stage=el("div","handoff-stage");
   const frame=image(handoffFrame||"","handoff-frame",handoff.merchantHost||t("المتجر","Store"));
   frame.hidden=!handoffFrame;
@@ -1891,13 +1952,14 @@ function handoffScreen(){
     if(handoffBusy)return;handoffBusy=true;render();
     try{
       const result=await walletRequest("/api/wallet/handoff/"+id+"/complete",{method:"POST",data:{}});
-      if(result?.status==="needs_customer_action"){handoff={...handoff,status:result.status,reason:typeof result.reason==="string"?result.reason:handoff.reason};handoffBusy=false;render();return}
+      if(result?.status==="needs_customer_action"){handoff={...handoff,status:result.status,reason:typeof result.reason==="string"?result.reason:handoff.reason,merchantSiteUrl:typeof result.merchantSiteUrl==="string"?result.merchantSiteUrl:handoff.merchantSiteUrl};handoffBusy=false;render();return}
       const next=result?.status==="pending"?handoffApprovalUrl(result.approvalUrl):null;
       if(next){stopHandoff();location.assign(next);return}
       handoffBusy=false;toast(t("تعذر إكمال خطوة المتجر","Could not finish the store step"));render();
     }catch(error){handoffBusy=false;if(error?.status===404||error?.status===410){handoffError="expired";render();return}toast(t("تعذر إكمال خطوة المتجر","Could not finish the store step"));render()}
   });
   done.classList.add("handoff-done");
+  if(["merchant_login_required","merchant_signup_required"].includes(handoff.reason))appendMerchantSignupLink(root);
   root.append(done);
   if(!handoffStream&&typeof RePay.openHandoff==="function")handoffStream=RePay.openHandoff(id,onHandoffMessage);
 }

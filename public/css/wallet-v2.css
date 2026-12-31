@@ -407,3 +407,14 @@ button,input,select,textarea,a,label{touch-action:manipulation}
 .handoff-loading,.handoff-paused{position:absolute;inset:0;display:grid;place-items:center;padding:16px;text-align:center;font-weight:700;background:#fff}
 .handoff-text{flex:0 0 auto}
 .handoff-done{position:sticky;bottom:0;margin-top:auto;margin-bottom:calc(24px + env(safe-area-inset-bottom))}
+
+.handoff-demo{width:min(100%,440px);margin:auto;display:flex;flex-direction:column;gap:14px;overflow:auto;padding:12px 4px max(24px,env(safe-area-inset-bottom));box-sizing:border-box}
+.handoff-demo-title{font-size:clamp(24px,6vw,32px);line-height:1.18;margin:0;text-align:center}
+.handoff-demo-tag,.handoff-demo-note{font-size:14px;line-height:1.5;text-align:center;color:var(--muted);margin:0}
+.handoff-demo-field{padding:14px 16px;border-radius:14px;background:var(--surface);display:flex;flex-direction:column;gap:6px}
+.handoff-demo-label{font-size:12px;color:var(--muted)}
+.handoff-demo-value{font-size:16px;font-weight:500;overflow-wrap:anywhere}
+.handoff-demo-submit{margin-top:4px}
+
+.handoff-privacy-caption,.handoff-merchant-link{font-size:13px;line-height:1.5;color:var(--muted);text-align:center;margin:0}
+.handoff-merchant-link{display:block;color:var(--text);text-decoration:underline;text-underline-offset:3px;padding:8px}
