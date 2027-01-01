@@ -42,7 +42,7 @@ function clearPersistedOtp(){resendDeadline=0;try{for(const k of ["repay-otp-cha
 function setChallenge(id,force=false){const next=RePay.safeId(id);if(force||next!==challenge||!resendDeadline)resendDeadline=Date.now()+RESEND_COOLDOWN_MS;challenge=next;persistOtp()}
 try{const savedChallenge=RePay.safeId(sessionStorage.getItem("repay-otp-challenge"));if(savedChallenge){challenge=savedChallenge;resendDeadline=Number(sessionStorage.getItem("repay-otp-deadline"))||0;const ctx=JSON.parse(sessionStorage.getItem("repay-otp-context")||"null");if(ctx){maskedOtpPhone=ctx.maskedOtpPhone||null;maskedOtpEmail=ctx.maskedOtpEmail||null;authOrigin=ctx.authOrigin||authOrigin;phoneLink=ctx.phoneLink||null;emailChange=ctx.emailChange||null}}}catch{}
 const t=(ar,en)=>lang==="ar"?ar:en;
-const routes=["profile","agents","cards","transactions","subscriptions","add-card","approval","login","register","otp","deletion","oauth-consent","handoff"];
+const routes=["pay","profile","agents","cards","transactions","subscriptions","add-card","approval","login","register","otp","deletion","oauth-consent","handoff"];
 const page=()=>{const p=location.pathname.replace(/^\/|\/$/g,"").replace(/\.html$/,"");if(p==="cards/add")return "add-card";if(p==="cards"&&history.state?.cardDetailId)return "card-detail";if(p==="summary")return "approval";if(p==="oauth/consent")return "oauth-consent";if(p==="handoff"||/^handoff\/[a-f0-9]{32}$/.test(p))return "handoff";if(/^approval\/[a-f0-9]{32}\/verify$/.test(p)||p==="approval"&&verifyRequested&&pendingTransfer)return "approval-verify";if(/^approval\/[a-f0-9]{32}$/.test(p))return "approval";if(/^transactions\/[A-Za-z0-9_-]{1,160}$/.test(p))return "transactions";return routes.includes(p)?p:"profile"};
 const oauthRequestId=()=>{const id=new URLSearchParams(location.search).get("request");return /^[A-Za-z0-9_-]{1,160}$/.test(id||"")?id:null};
 function el(tag, cls="", value=""){const x=document.createElement(tag);if(cls)x.className=cls;if(value)x.textContent=value;return x}
@@ -105,7 +105,7 @@ function handoffId(){const path=location.pathname.match(/^\/handoff\/([a-f0-9]{3
 function savedHandoffReturn(){try{const id=sessionStorage.getItem("repay-handoff-return");return reviewId(id)}catch{return null}}
 function rememberHandoffReturn(){const id=handoffId();if(id)try{sessionStorage.setItem("repay-handoff-return",id)}catch{}}
 function clearHandoffReturn(){try{sessionStorage.removeItem("repay-handoff-return")}catch{}}
-function afterLoginPage(){return savedHandoffReturn()?"handoff":savedOauthReturn()?"oauth-consent":pendingTransfer?"approval":"profile"}
+function afterLoginPage(){if(savedHandoffReturn())return "handoff";if(savedOauthReturn())return "oauth-consent";if(pendingTransfer)return "approval";try{if(sessionStorage.getItem("repay-pay-return")==="1"){sessionStorage.removeItem("repay-pay-return");return "pay"}}catch{}return "profile"}
 function group(...rows){return append(el("section","group"),...rows)}
 function row(label,value,action){const content=action?btn("",action,"row"):el("div","row");const val=el("div","value");if(value)append(val,el("span","",value));return append(content,el("strong","",label),val)}
 function avatar(id="",small=false){return /^remoji-(0[1-9]|10)$/.test(id)?image("/assets/avatars/"+id+".png","avatar",t("الصورة الشخصية","Avatar")):el("span","avatar avatar-default")}
@@ -1963,7 +1963,53 @@ function handoffScreen(){
   root.append(done);
   if(!handoffStream&&typeof RePay.openHandoff==="function")handoffStream=RePay.openHandoff(id,onHandoffMessage);
 }
-function render(){syncApprovalId();syncWalletBusy();if(resendTimer){clearInterval(resendTimer);resendTimer=null}if(page()!=="handoff")stopHandoff();applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(startupFailure){sessionUnavailable();return}if(deletionPending&&page()!=="deletion"){go("deletion",true);return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={profile:profileScreen,agents:agentsScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,"approval-verify":approvalVerify,"oauth-consent":oauthConsentScreen,handoff:handoffScreen,login,register,otp,deletion:deletionScreen};screens[page()]();if(!["login","register"].includes(page()))window.RePayPixel?.project(root,page()==="approval-verify"&&root.querySelector("input")?"otp":page(),lang,false,approvalDecision);}
+
+function directPaymentScreen(){
+  root.append(nav("profile"),title(t("الدفع عبر ري باي","Pay with RePay")));
+  if(!profile){
+    root.append(muted(t("سجّل الدخول لاستخدام بطاقتك المحفوظة.","Sign in to use your saved card.")),
+      primary(t("تسجيل الدخول","Sign in"),()=>{try{sessionStorage.setItem("repay-pay-return","1")}catch{}go("login")}));
+    return;
+  }
+  // A transferable checkout link may contain a merchant's session secret.
+  // Accept only an HTTPS URL supplied by the user; never put it in history, storage or logs.
+  const checkout=field(t("رابط صفحة الدفع الجاهزة","Prepared checkout link"),"","url");
+  checkout.i.setAttribute("maxlength","500");checkout.i.setAttribute("spellcheck","false");
+  const amount=field(t("الإجمالي النهائي (ريال سعودي)","Final total (SAR)"),"","text");
+  amount.i.inputMode="decimal";
+  root.append(muted(t("جهّز السلة والتوصيل في المتجر أولًا، ثم أدخل رابط الدفع والإجمالي النهائي.","Prepare your cart and delivery on the merchant first, then enter the checkout link and final total.")),checkout.l,amount.l);
+  let busy=false;
+  const submit=primary(t("متابعة إلى التأكيد","Continue to approval"),async()=>{
+    if(busy)return;
+    let link;
+    try{link=new URL(checkout.i.value.trim());if(link.protocol!=="https:"||link.username||link.password||link.hash||link.port||link.href.length>500)throw Error()}catch{toast(t("أدخل رابط دفع HTTPS صالحًا","Enter a valid HTTPS checkout link"));return}
+    const raw=RePay.digits(amount.i.value.trim()).replace(/٫/g,".");
+    if(!/^\d+(?:\.\d{1,2})?$/.test(raw)){toast(t("أدخل إجماليًا صحيحًا بالريال","Enter a valid SAR total"));return}
+    const [whole,fraction=""]=raw.split(".");
+    const minor=Number(whole)*100+Number(fraction.padEnd(2,"0"));
+    if(!Number.isSafeInteger(minor)||minor<=0){toast(t("أدخل إجماليًا صحيحًا بالريال","Enter a valid SAR total"));return}
+    busy=true;submit.disabled=true;checkout.i.disabled=true;amount.i.disabled=true;
+    try{
+      const response=await walletRequest("/api/wallet/payments/prepare",{method:"POST",data:{checkoutUrl:link.href,amountMinor:minor,currency:"SAR"}});
+      if(!root.contains?.(submit)&&!submit.isConnected)return;
+      if(response?.status==="no_saved_card"){checkout.i.value="";go("add-card");return}
+      const next=response?.status==="pending"&&response.amountMinor===minor&&response.currency==="SAR"?handoffApprovalUrl(response.approvalUrl):null;
+      if(next){checkout.i.value="";location.assign(next);return}
+      toast(t("تعذر تجهيز طلب الدفع، لم تُنفّذ أي عملية","Payment could not be prepared; no payment was submitted"));
+    }catch(error){
+      const code=error?.code;
+      toast(code==="merchant_integration_required"?t("تكامل الدفع لهذا المتجر غير معتمد بعد","This merchant integration is not ready"):
+        code==="amount_mismatch"?t("تغيّر المبلغ النهائي. راجع الإجمالي لدى المتجر","The final total changed. Review it on the merchant"):
+        code==="agent_purchase_disabled"||code==="card_selection_required"?t("راجع البطاقة الأساسية وتفعيل الشراء عبر الوكيل","Review your default card and agent purchase setting"):
+        code==="agent_checkout_unavailable"||code==="checkout_form_not_found"?t("جلسة الدفع غير قابلة للنقل أو نموذج البطاقة غير متاح","Checkout cannot be transferred or the card form is unavailable"):
+        error?.status===404?t("الدفع المباشر غير متاح حاليًا","Direct payment is not available yet"):
+        t("تعذر الاتصال. تحقق من العمليات قبل إعادة المحاولة","Unable to connect. Check your payments before retrying"));
+    }finally{busy=false;submit.disabled=false;checkout.i.disabled=false;amount.i.disabled=false}
+  });
+  root.append(actions(submit));
+}
+
+function render(){syncApprovalId();syncWalletBusy();if(resendTimer){clearInterval(resendTimer);resendTimer=null}if(page()!=="handoff")stopHandoff();applyLanguage();root.replaceChildren();root.classList.remove("registration-form","auth-native","fig-shell");root.dataset.screen=page();if(loading){root.append(loadingLogo());return}if(startupFailure){sessionUnavailable();return}if(deletionPending&&page()!=="deletion"){go("deletion",true);return}if(profile?.registrationRequired){completeRegistration();return}if(!loading&&!profile&&page()==="profile"){go("login",true);return}const screens={pay:directPaymentScreen,profile:profileScreen,agents:agentsScreen,cards:cardsScreen,"card-detail":cardDetailScreen,transactions:transactionScreen,subscriptions:subscriptionScreen,"add-card":addCard,approval,"approval-verify":approvalVerify,"oauth-consent":oauthConsentScreen,handoff:handoffScreen,login,register,otp,deletion:deletionScreen};screens[page()]();if(!["login","register","pay"].includes(page()))window.RePayPixel?.project(root,page()==="approval-verify"&&root.querySelector("input")?"otp":page(),lang,false,approvalDecision);}
 matchMedia("(min-width:600px)").addEventListener("change",()=>{closeSheet(false);render()});window.addEventListener("popstate",()=>{closeSheet(false);render()});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&modal)closeSheet();if(e.key==="Tab"&&modal){const nodes=[...modal.querySelectorAll("button:not(:disabled),input:not(:disabled),[role=button]:not([aria-disabled=true])")];if(nodes.length&&e.shiftKey&&document.activeElement===nodes[0]){e.preventDefault();nodes.at(-1).focus()}else if(nodes.length&&!e.shiftKey&&document.activeElement===nodes.at(-1)){e.preventDefault();nodes[0].focus()}}});
 window.addEventListener("repay-session-expired",()=>{deletionPending=null;subscriptionController.reset();profile=null;savedCards=null;cardLoadError=false;challenge=null;signupData=null;phoneLink=null;emailChange=null;maskedOtpPhone=null;maskedOtpEmail=null;transferReview=null;transferError=false;approvalDecision=null;vaultEnabled=false;vaultStatusLoaded=false;clearVaultPayment();resetPayments();go("login",true);toast(t("انتهت جلستك، سجل الدخول من جديد","Session expired, sign in again"));});
 // A transport outage is not an authentication verdict. Never enter login
